@@ -147,7 +147,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
         style={{
           position: 'fixed',
           inset: 0,
-          background: 'rgba(0,0,0,0.60)',
+          background: 'var(--t-scrim)',
           backdropFilter: 'blur(4px)',
           zIndex: 300,
         }}
@@ -169,10 +169,10 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
           maxHeight: 'calc(100vh - 64px)',
           display: 'flex',
           flexDirection: 'column',
-          background: 'linear-gradient(180deg, #141720 0%, #0f1117 100%)',
-          border: '1px solid rgba(255,255,255,0.10)',
+          background: 'linear-gradient(180deg, #141720 0%, var(--t-canvas) 100%)',
+          border: '1px solid var(--t-line)',
           borderRadius: 16,
-          boxShadow: '0 24px 64px rgba(0,0,0,0.60), 0 0 0 1px rgba(255,255,255,0.04)',
+          boxShadow: '0 24px 64px color-mix(in srgb, var(--u-shadow) 60%, transparent), 0 0 0 1px var(--t-line-soft)',
         }}
       >
         {/* Header */}
@@ -182,7 +182,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
             alignItems: 'center',
             justifyContent: 'space-between',
             padding: '18px 20px 14px',
-            borderBottom: '1px solid rgba(255,255,255,0.07)',
+            borderBottom: '1px solid var(--t-line-soft)',
             flexShrink: 0,
           }}
         >
@@ -192,22 +192,22 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                 width: 36,
                 height: 36,
                 borderRadius: 10,
-                background: 'linear-gradient(135deg, rgba(59,130,246,0.20) 0%, rgba(129,140,248,0.12) 100%)',
-                border: '1px solid rgba(59,130,246,0.24)',
+                background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 20%, transparent) 0%, color-mix(in srgb, var(--t-violet) 12%, transparent) 100%)',
+                border: '1px solid color-mix(in srgb, var(--t-accent) 24%, transparent)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#60a5fa',
+                color: 'var(--t-accent-text)',
                 flexShrink: 0,
               }}
             >
               <UserPlus size={17} strokeWidth={2} />
             </div>
             <div>
-              <div style={{ fontSize: '1rem', fontWeight: 700, color: '#f1f5f9', letterSpacing: '-0.02em' }}>
+              <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.02em' }}>
                 New Conversation
               </div>
-              <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 2 }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--t-text-dim)', marginTop: 2 }}>
                 Start a direct message or group chat
               </div>
             </div>
@@ -223,14 +223,14 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'rgba(255,255,255,0.04)',
-              border: '1px solid rgba(255,255,255,0.08)',
-              color: '#64748b',
+              background: 'var(--t-hover)',
+              border: '1px solid var(--t-line)',
+              color: 'var(--t-text-dim)',
               cursor: 'pointer',
               transition: 'background 0.15s, color 0.15s',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; e.currentTarget.style.color = '#f1f5f9'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = '#64748b'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--t-pressed)'; e.currentTarget.style.color = 'var(--t-text)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--t-hover)'; e.currentTarget.style.color = 'var(--t-text-dim)'; }}
           >
             <X size={14} strokeWidth={2} />
           </button>
@@ -243,8 +243,8 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
           <div
             style={{
               display: 'flex',
-              background: 'rgba(255,255,255,0.04)',
-              border: '1px solid rgba(255,255,255,0.07)',
+              background: 'var(--t-hover)',
+              border: '1px solid var(--t-line-soft)',
               borderRadius: 10,
               padding: 3,
             }}
@@ -264,10 +264,10 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                   fontWeight: 600,
                   transition: 'background 0.15s, color 0.15s',
                   background: convType === t
-                    ? 'linear-gradient(135deg, rgba(59,130,246,0.22) 0%, rgba(129,140,248,0.14) 100%)'
+                    ? 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 22%, transparent) 0%, color-mix(in srgb, var(--t-violet) 14%, transparent) 100%)'
                     : 'transparent',
-                  color: convType === t ? '#f1f5f9' : '#64748b',
-                  boxShadow: convType === t ? '0 0 0 1px rgba(59,130,246,0.25)' : 'none',
+                  color: convType === t ? 'var(--t-text)' : 'var(--t-text-faint)',
+                  boxShadow: convType === t ? '0 0 0 1px color-mix(in srgb, var(--t-accent) 25%, transparent)' : 'none',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -294,7 +294,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
             <div>
               <label
                 htmlFor="group-name"
-                style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.08em' }}
+                style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--t-text-dim)', display: 'block', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.08em' }}
               >
                 Group Name
               </label>
@@ -308,9 +308,9 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                   width: '100%',
                   padding: '9px 12px',
                   borderRadius: 9,
-                  background: 'rgba(255,255,255,0.04)',
-                  border: '1px solid rgba(255,255,255,0.09)',
-                  color: '#f1f5f9',
+                  background: 'var(--t-hover)',
+                  border: '1px solid var(--t-line)',
+                  color: 'var(--t-text)',
                   fontSize: '0.875rem',
                   outline: 'none',
                   fontFamily: 'inherit',
@@ -334,29 +334,29 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                     gap: 5,
                     padding: '4px 8px 4px 6px',
                     borderRadius: 20,
-                    background: 'rgba(59,130,246,0.14)',
-                    border: '1px solid rgba(59,130,246,0.28)',
-                    color: '#93c5fd',
+                    background: 'color-mix(in srgb, var(--t-accent) 14%, transparent)',
+                    border: '1px solid color-mix(in srgb, var(--t-accent) 28%, transparent)',
+                    color: 'var(--t-accent-text)',
                     fontSize: '0.75rem',
                     fontWeight: 500,
                     cursor: 'pointer',
                     transition: 'background 0.12s',
                   }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.24)'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.14)'; }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--t-accent) 24%, transparent)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--t-accent) 14%, transparent)'; }}
                 >
                   <span
                     style={{
                       width: 18,
                       height: 18,
                       borderRadius: '50%',
-                      background: 'rgba(59,130,246,0.30)',
+                      background: 'color-mix(in srgb, var(--t-accent) 30%, transparent)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       fontSize: '0.6rem',
                       fontWeight: 700,
-                      color: '#93c5fd',
+                      color: 'var(--t-accent-text)',
                       flexShrink: 0,
                     }}
                   >
@@ -375,7 +375,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
           <div>
             <label
               htmlFor="user-search"
-              style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.08em' }}
+              style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--t-text-dim)', display: 'block', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.08em' }}
             >
               {convType === 'direct' ? 'Select Person' : 'Add Members'}
             </label>
@@ -384,8 +384,8 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
-                background: 'rgba(255,255,255,0.04)',
-                border: '1px solid rgba(255,255,255,0.09)',
+                background: 'var(--t-hover)',
+                border: '1px solid var(--t-line)',
                 borderRadius: 9,
                 padding: '0 12px',
                 marginBottom: 8,
@@ -393,7 +393,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                 width: '100%',
               }}
             >
-              <Search size={14} strokeWidth={2} style={{ color: '#475569', flexShrink: 0 }} />
+              <Search size={14} strokeWidth={2} style={{ color: 'var(--t-text-faint)', flexShrink: 0 }} />
               <input
                 id="user-search"
                 ref={searchRef}
@@ -406,7 +406,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                   padding: '9px 0',
                   background: 'transparent',
                   border: 'none',
-                  color: '#f1f5f9',
+                  color: 'var(--t-text)',
                   fontSize: '0.875rem',
                   outline: 'none',
                   fontFamily: 'inherit',
@@ -424,17 +424,17 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                 flexDirection: 'column',
                 gap: 2,
                 scrollbarWidth: 'thin',
-                scrollbarColor: 'rgba(255,255,255,0.06) transparent',
+                scrollbarColor: 'var(--t-text-faint) transparent',
               }}
             >
               {isLoadingDir && (
                 <div style={{ display: 'flex', justifyContent: 'center', padding: 24 }}>
-                  <div style={{ width: 20, height: 20, border: '2px solid rgba(255,255,255,0.08)', borderTopColor: '#3b82f6', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+                  <div style={{ width: 20, height: 20, border: '2px solid var(--t-line)', borderTopColor: 'var(--t-accent-line)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
                 </div>
               )}
 
               {!isLoadingDir && filtered.length === 0 && (
-                <div style={{ fontSize: '0.8rem', color: '#334155', padding: '12px 4px', textAlign: 'center' }}>
+                <div style={{ fontSize: '0.8rem', color: 'var(--t-text-faint)', padding: '12px 4px', textAlign: 'center' }}>
                   No users found
                 </div>
               )}
@@ -454,7 +454,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                       borderRadius: 9,
                       border: '1px solid transparent',
                       background: isSelected
-                        ? 'rgba(59,130,246,0.10)'
+                        ? 'color-mix(in srgb, var(--t-accent) 10%, transparent)'
                         : 'transparent',
                       cursor: 'pointer',
                       textAlign: 'left',
@@ -462,7 +462,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                       transition: 'background 0.12s',
                     }}
                     onMouseEnter={(e) => {
-                      if (!isSelected) e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
+                      if (!isSelected) e.currentTarget.style.background = 'var(--t-hover)';
                     }}
                     onMouseLeave={(e) => {
                       if (!isSelected) e.currentTarget.style.background = 'transparent';
@@ -474,14 +474,14 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                         width: 32,
                         height: 32,
                         borderRadius: '50%',
-                        background: 'rgba(99,102,241,0.15)',
-                        border: '1px solid rgba(99,102,241,0.25)',
+                        background: 'color-mix(in srgb, var(--t-violet) 15%, transparent)',
+                        border: '1px solid color-mix(in srgb, var(--t-violet) 25%, transparent)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         fontSize: '0.8rem',
                         fontWeight: 700,
-                        color: '#818cf8',
+                        color: 'var(--t-violet)',
                         flexShrink: 0,
                         userSelect: 'none',
                       }}
@@ -491,10 +491,10 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
 
                     {/* Info */}
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: '0.85rem', fontWeight: 500, color: '#f1f5f9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {u.name}
                       </div>
-                      <div style={{ fontSize: '0.7rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--t-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {u.extension_number
                           ? u.assigned_did
                             ? `ext. ${u.extension_number} · ${formatPhoneNumber(u.assigned_did)}`
@@ -513,12 +513,12 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
                           width: 20,
                           height: 20,
                           borderRadius: '50%',
-                          background: '#3b82f6',
+                          background: 'var(--t-accent)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           flexShrink: 0,
-                          color: '#fff',
+                          color: 'var(--t-text-strong)',
                         }}
                       >
                         <Check size={11} strokeWidth={2.5} />
@@ -536,9 +536,9 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
               style={{
                 padding: '10px 14px',
                 borderRadius: 9,
-                background: 'rgba(239,68,68,0.08)',
-                border: '1px solid rgba(239,68,68,0.20)',
-                color: '#f87171',
+                background: 'color-mix(in srgb, var(--t-danger-solid) 8%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--t-danger-solid) 20%, transparent)',
+                color: 'var(--t-danger-fg)',
                 fontSize: '0.8rem',
               }}
             >
@@ -554,7 +554,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
             justifyContent: 'flex-end',
             gap: 10,
             padding: '14px 20px 18px',
-            borderTop: '1px solid rgba(255,255,255,0.07)',
+            borderTop: '1px solid var(--t-line-soft)',
             flexShrink: 0,
           }}
         >
@@ -564,16 +564,16 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
             style={{
               padding: '8px 18px',
               borderRadius: 9,
-              background: 'rgba(255,255,255,0.04)',
-              border: '1px solid rgba(255,255,255,0.09)',
-              color: '#64748b',
+              background: 'var(--t-hover)',
+              border: '1px solid var(--t-line)',
+              color: 'var(--t-text-dim)',
               fontSize: '0.85rem',
               fontWeight: 500,
               cursor: 'pointer',
               transition: 'background 0.15s, color 0.15s',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; e.currentTarget.style.color = '#94a3b8'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = '#64748b'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--t-pressed)'; e.currentTarget.style.color = 'var(--t-text-dim)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--t-hover)'; e.currentTarget.style.color = 'var(--t-text-dim)'; }}
           >
             Cancel
           </button>
@@ -585,16 +585,16 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
               padding: '8px 20px',
               borderRadius: 9,
               background: canCreate && !isCreating
-                ? 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)'
-                : 'rgba(255,255,255,0.06)',
+                ? 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-accent) 100%)'
+                : 'var(--t-pressed)',
               border: 'none',
-              color: canCreate && !isCreating ? '#fff' : '#334155',
+              color: canCreate && !isCreating ? 'var(--t-text-strong)' : 'var(--t-line-strong)',
               fontSize: '0.85rem',
               fontWeight: 600,
               cursor: canCreate && !isCreating ? 'pointer' : 'not-allowed',
               transition: 'background 0.15s, opacity 0.15s',
               opacity: canCreate && !isCreating ? 1 : 0.6,
-              boxShadow: canCreate && !isCreating ? '0 2px 10px rgba(59,130,246,0.30)' : 'none',
+              boxShadow: canCreate && !isCreating ? '0 2px 10px color-mix(in srgb, var(--t-accent) 30%, transparent)' : 'none',
               display: 'flex',
               alignItems: 'center',
               gap: 6,
@@ -602,7 +602,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
           >
             {isCreating ? (
               <>
-                <div style={{ width: 13, height: 13, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
+                <div style={{ width: 13, height: 13, border: '2px solid var(--t-line-strong)', borderTopColor: 'var(--t-line-strong)', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
                 Creating...
               </>
             ) : (

@@ -48,10 +48,10 @@ export function fmtAssignedDate(iso: string | undefined): string {
 // ── Quality colour helpers ───────────────────────────────────────────────────
 
 export function mosLabel(mos: number | null | undefined): { text: string; color: string; dot: string } {
-  if (mos == null) return { text: '—', color: '#4a5568', dot: '#4a5568' };
-  if (mos >= 4.0) return { text: 'Great', color: '#22c55e', dot: '#22c55e' };
-  if (mos >= 3.0) return { text: 'OK', color: '#f59e0b', dot: '#f59e0b' };
-  return { text: 'Poor', color: '#ef4444', dot: '#ef4444' };
+  if (mos == null) return { text: '—', color: 'var(--t-text-faint)', dot: 'var(--t-line-strong)' };
+  if (mos >= 4.0) return { text: 'Great', color: 'var(--t-ok-fg)', dot: 'var(--t-ok-solid)' };
+  if (mos >= 3.0) return { text: 'OK', color: 'var(--t-warn-fg)', dot: 'var(--t-warn-solid)' };
+  return { text: 'Poor', color: 'var(--t-danger-fg)', dot: 'var(--t-danger-solid)' };
 }
 
 export function carrierDisplayName(carrier: string | null | undefined): string {
@@ -64,10 +64,10 @@ export function carrierDisplayName(carrier: string | null | undefined): string {
 }
 
 export function callStatusInfo(cdr: Cdr): { label: string; bg: string; color: string; border: string } {
-  const GREEN = { bg: 'rgba(34,197,94,0.12)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.2)' };
-  const AMBER = { bg: 'rgba(245,158,11,0.12)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.2)' };
-  const RED = { bg: 'rgba(239,68,68,0.12)', color: '#f87171', border: '1px solid rgba(239,68,68,0.2)' };
-  const BLUE = { bg: 'rgba(59,130,246,0.12)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.2)' };
+  const GREEN = { bg: 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)', color: 'var(--t-ok-fg)', border: '1px solid color-mix(in srgb, var(--t-ok-solid) 20%, transparent)' };
+  const AMBER = { bg: 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)', color: 'var(--t-warn-fg)', border: '1px solid color-mix(in srgb, var(--t-warn-solid) 20%, transparent)' };
+  const RED = { bg: 'color-mix(in srgb, var(--t-danger-solid) 12%, transparent)', color: 'var(--t-danger-fg)', border: '1px solid color-mix(in srgb, var(--t-danger-solid) 20%, transparent)' };
+  const BLUE = { bg: 'color-mix(in srgb, var(--t-accent) 12%, transparent)', color: 'var(--t-accent-text)', border: '1px solid color-mix(in srgb, var(--t-accent) 20%, transparent)' };
 
   const cause = (cdr.hangup_cause ?? '').toUpperCase();
 

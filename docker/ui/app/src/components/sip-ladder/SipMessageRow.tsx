@@ -153,7 +153,7 @@ export function SipMessageRow({
   const rowOpacity = isRetrans ? 0.4 : 1;
 
   // Row hover background
-  const rowBg = isExpanded ? 'rgba(59,130,246,0.06)' : 'transparent';
+  const rowBg = isExpanded ? 'color-mix(in srgb, var(--t-accent) 6%, transparent)' : 'transparent';
 
   return (
     <tr
@@ -170,7 +170,7 @@ export function SipMessageRow({
         }
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.background = isExpanded ? 'rgba(59,130,246,0.06)' : 'transparent';
+        e.currentTarget.style.background = isExpanded ? 'color-mix(in srgb, var(--t-accent) 6%, transparent)' : 'transparent';
       }}
       title={message.original.raw_msg ? 'Click to view packet details' : undefined}
     >

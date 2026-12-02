@@ -22,7 +22,7 @@ function CallerAvatar({ name, number }: { name: string | null; number: string })
           position: 'absolute',
           inset: -16,
           borderRadius: '50%',
-          border: '2px solid rgba(34,197,94,0.50)',
+          border: '2px solid color-mix(in srgb, var(--t-ok-solid) 50%, transparent)',
           animation: 'banner-ripple 1.8s 0.0s ease-out infinite',
         }}
       />
@@ -32,7 +32,7 @@ function CallerAvatar({ name, number }: { name: string | null; number: string })
           position: 'absolute',
           inset: -16,
           borderRadius: '50%',
-          border: '2px solid rgba(34,197,94,0.35)',
+          border: '2px solid color-mix(in srgb, var(--t-ok-solid) 35%, transparent)',
           animation: 'banner-ripple 1.8s 0.6s ease-out infinite',
         }}
       />
@@ -42,7 +42,7 @@ function CallerAvatar({ name, number }: { name: string | null; number: string })
           position: 'absolute',
           inset: -16,
           borderRadius: '50%',
-          border: '2px solid rgba(34,197,94,0.20)',
+          border: '2px solid color-mix(in srgb, var(--t-ok-solid) 20%, transparent)',
           animation: 'banner-ripple 1.8s 1.2s ease-out infinite',
         }}
       />
@@ -54,16 +54,16 @@ function CallerAvatar({ name, number }: { name: string | null; number: string })
           width: 52,
           height: 52,
           borderRadius: '50%',
-          background: 'linear-gradient(135deg, #1d4ed8 0%, #4f46e5 50%, #7c3aed 100%)',
+          background: 'linear-gradient(135deg, var(--t-accent-hover) 0%, #4f46e5 50%, var(--t-violet) 100%)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           fontSize: '1.1rem',
           fontWeight: 700,
-          color: '#fff',
+          color: 'var(--t-text-strong)',
           letterSpacing: '-0.03em',
           zIndex: 1,
-          boxShadow: '0 0 0 3px rgba(34,197,94,0.40)',
+          boxShadow: '0 0 0 3px color-mix(in srgb, var(--t-ok-solid) 40%, transparent)',
           animation: 'banner-avatar-glow 2s ease-in-out infinite',
         }}
       >
@@ -80,8 +80,8 @@ function CallerAvatar({ name, number }: { name: string | null; number: string })
           width: 22,
           height: 22,
           borderRadius: '50%',
-          background: '#22c55e',
-          border: '2px solid #0f172a',
+          background: 'var(--t-ok-solid)',
+          border: '2px solid var(--t-line)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -118,7 +118,7 @@ function SoundWave() {
           style={{
             width: 3,
             borderRadius: 2,
-            background: 'rgba(134,239,172,0.9)',
+            background: 'color-mix(in srgb, var(--t-ok-solid) 90%, transparent)',
             height: `${pct}%`,
             animation: `banner-wave 0.85s ease-in-out ${i * 0.11}s infinite alternate`,
           }}
@@ -140,7 +140,7 @@ function AcceptButton({ onAnswer }: { onAnswer: () => void }) {
           position: 'absolute',
           inset: -8,
           borderRadius: 28,
-          background: 'rgba(34,197,94,0.25)',
+          background: 'color-mix(in srgb, var(--t-ok-solid) 25%, transparent)',
           animation: 'banner-accept-ripple 1.4s 0.0s ease-out infinite',
         }}
       />
@@ -150,7 +150,7 @@ function AcceptButton({ onAnswer }: { onAnswer: () => void }) {
           position: 'absolute',
           inset: -8,
           borderRadius: 28,
-          background: 'rgba(34,197,94,0.15)',
+          background: 'color-mix(in srgb, var(--t-ok-solid) 15%, transparent)',
           animation: 'banner-accept-ripple 1.4s 0.5s ease-out infinite',
         }}
       />
@@ -167,14 +167,14 @@ function AcceptButton({ onAnswer }: { onAnswer: () => void }) {
           gap: 8,
           padding: '10px 22px',
           borderRadius: 24,
-          background: 'linear-gradient(135deg, #16a34a 0%, #22c55e 100%)',
+          background: 'linear-gradient(135deg, var(--t-ok-solid) 0%, var(--t-ok-solid) 100%)',
           border: 'none',
-          color: '#fff',
+          color: 'var(--t-text-on-accent)',
           fontSize: '0.85rem',
           fontWeight: 700,
           cursor: 'pointer',
           letterSpacing: '-0.01em',
-          boxShadow: '0 4px 16px rgba(34,197,94,0.50)',
+          boxShadow: '0 4px 16px color-mix(in srgb, var(--t-ok-solid) 50%, transparent)',
           animation: 'banner-accept-pulse 1.4s ease-in-out infinite',
           transition: 'transform 0.1s',
         }}
@@ -199,8 +199,8 @@ const BANNER_STYLES = `
   }
 
   @keyframes banner-avatar-glow {
-    0%, 100% { box-shadow: 0 0 0 3px rgba(34,197,94,0.40); }
-    50%       { box-shadow: 0 0 0 5px rgba(34,197,94,0.65), 0 0 20px rgba(34,197,94,0.25); }
+    0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--t-ok-solid) 40%, transparent); }
+    50%       { box-shadow: 0 0 0 5px color-mix(in srgb, var(--t-ok-solid) 65%, transparent), 0 0 20px color-mix(in srgb, var(--t-ok-solid) 25%, transparent); }
   }
 
   @keyframes banner-ring-icon {
@@ -223,8 +223,8 @@ const BANNER_STYLES = `
   }
 
   @keyframes banner-accept-pulse {
-    0%, 100% { box-shadow: 0 4px 16px rgba(34,197,94,0.50); }
-    50%       { box-shadow: 0 4px 28px rgba(34,197,94,0.80), 0 0 40px rgba(34,197,94,0.25); }
+    0%, 100% { box-shadow: 0 4px 16px color-mix(in srgb, var(--t-ok-solid) 50%, transparent); }
+    50%       { box-shadow: 0 4px 28px color-mix(in srgb, var(--t-ok-solid) 80%, transparent), 0 0 40px color-mix(in srgb, var(--t-ok-solid) 25%, transparent); }
   }
 
   @keyframes banner-slide-down {
@@ -238,9 +238,9 @@ const BANNER_STYLES = `
   }
 
   @keyframes phonePulse {
-    0%   { box-shadow: 0 0 0 0   rgba(99,102,241,0.7); }
-    70%  { box-shadow: 0 0 0 14px rgba(99,102,241,0);  }
-    100% { box-shadow: 0 0 0 0   rgba(99,102,241,0);   }
+    0%   { box-shadow: 0 0 0 0   color-mix(in srgb, var(--t-violet) 70%, transparent); }
+    70%  { box-shadow: 0 0 0 14px color-mix(in srgb, var(--t-violet) 0%, transparent);  }
+    100% { box-shadow: 0 0 0 0   color-mix(in srgb, var(--t-violet) 0%, transparent);   }
   }
 
   @keyframes slideDown {
@@ -277,11 +277,11 @@ export function IncomingCallBanner() {
           alignItems: 'center',
           gap: 0,
           // Animated gradient background
-          background: 'linear-gradient(135deg, #0a1628 0%, #0f1f0f 30%, #0d1b2a 60%, #0f172a 100%)',
+          background: 'linear-gradient(135deg, #0a1628 0%, #0f1f0f 30%, #0d1b2a 60%, var(--t-canvas) 100%)',
           backgroundSize: '300% 300%',
           animation: 'banner-slide-down 0.28s cubic-bezier(0.34,1.56,0.64,1), banner-bg-sweep 4s ease-in-out infinite',
-          borderBottom: '1px solid rgba(34,197,94,0.30)',
-          boxShadow: '0 4px 40px rgba(0,0,0,0.70), 0 1px 0 rgba(34,197,94,0.15)',
+          borderBottom: '1px solid color-mix(in srgb, var(--t-ok-solid) 30%, transparent)',
+          boxShadow: '0 4px 40px color-mix(in srgb, var(--u-shadow) 70%, transparent), 0 1px 0 color-mix(in srgb, var(--t-ok-solid) 15%, transparent)',
         }}
       >
         {/* Left accent bar */}
@@ -290,7 +290,7 @@ export function IncomingCallBanner() {
           style={{
             width: 4,
             alignSelf: 'stretch',
-            background: 'linear-gradient(180deg, #22c55e 0%, #16a34a 100%)',
+            background: 'linear-gradient(180deg, var(--t-ok-solid) 0%, var(--t-ok-solid) 100%)',
             flexShrink: 0,
           }}
         />
@@ -316,7 +316,7 @@ export function IncomingCallBanner() {
               <div
                 style={{
                   fontSize: '0.68rem',
-                  color: '#86efac',
+                  color: 'var(--t-ok-fg)',
                   fontWeight: 700,
                   textTransform: 'uppercase',
                   letterSpacing: '0.12em',
@@ -334,7 +334,7 @@ export function IncomingCallBanner() {
                     width: 6,
                     height: 6,
                     borderRadius: '50%',
-                    background: '#22c55e',
+                    background: 'var(--t-ok-solid)',
                     animation: 'banner-accept-pulse 1.2s ease-in-out infinite',
                     flexShrink: 0,
                   }}
@@ -360,7 +360,7 @@ export function IncomingCallBanner() {
               <div
                 style={{
                   fontSize: displayName ? '0.82rem' : '1.05rem',
-                  color: displayName ? '#94a3b8' : '#f1f5f9',
+                  color: displayName ? 'var(--t-text-dim)' : 'var(--t-text)',
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                   fontWeight: 600,
                   letterSpacing: '0.04em',
@@ -389,9 +389,9 @@ export function IncomingCallBanner() {
                 gap: 7,
                 padding: '9px 18px',
                 borderRadius: 22,
-                background: 'rgba(239,68,68,0.12)',
-                border: '1px solid rgba(239,68,68,0.30)',
-                color: '#fca5a5',
+                background: 'color-mix(in srgb, var(--t-danger-solid) 12%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--t-danger-solid) 30%, transparent)',
+                color: 'var(--t-danger-fg)',
                 fontSize: '0.82rem',
                 fontWeight: 700,
                 cursor: 'pointer',
@@ -399,11 +399,11 @@ export function IncomingCallBanner() {
                 transition: 'background 0.15s, transform 0.1s',
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'rgba(239,68,68,0.22)';
+                e.currentTarget.style.background = 'color-mix(in srgb, var(--t-danger-solid) 22%, transparent)';
                 e.currentTarget.style.transform = 'scale(1.03)';
               }}
               onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'rgba(239,68,68,0.12)';
+                e.currentTarget.style.background = 'color-mix(in srgb, var(--t-danger-solid) 12%, transparent)';
                 e.currentTarget.style.transform = 'scale(1)';
               }}
             >

@@ -23,7 +23,7 @@ export function GlassTable({ entries, canEdit, isAdmin }: GlassTableProps) {
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ background: 'rgba(255,255,255,0.025)' }}>
+            <tr style={{ background: 'var(--t-hover)' }}>
               <th style={th}>Status</th>
               <th style={th}>DID</th>
               {isAdmin && <th style={th}>Customer</th>}
@@ -48,7 +48,7 @@ export function GlassTable({ entries, canEdit, isAdmin }: GlassTableProps) {
                 <td style={td}><ForwardToEditor entry={e} canEdit={canEdit} size="sm" /></td>
                 <td style={{ ...td, color: GLASS.textMuted }}>{e.ring_timeout ?? 30}s</td>
                 <td style={td}>
-                  <GlassChip label={e.pass_caller_id ? 'Pass-thru' : 'Show DID'} color={e.pass_caller_id ? GLASS.accent : GLASS.textMuted} />
+                  <GlassChip label={e.pass_caller_id ? 'Pass-thru' : 'Show DID'} color={e.pass_caller_id ? GLASS.accentText : GLASS.textMuted} />
                 </td>
               </tr>
             ))}

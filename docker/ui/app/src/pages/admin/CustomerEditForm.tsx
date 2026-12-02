@@ -16,7 +16,7 @@ interface CustomerEditFormProps {
 const sectionLabelStyle: React.CSSProperties = {
   fontSize: '0.62rem',
   fontWeight: 700,
-  color: '#3b82f6',
+  color: 'var(--t-accent-text)',
   textTransform: 'uppercase',
   letterSpacing: '0.1em',
   marginBottom: 16,
@@ -161,7 +161,7 @@ export function CustomerEditForm({ customer, onCancel, onSaved }: CustomerEditFo
           style={{
             marginTop: 24,
             paddingTop: 24,
-            borderTop: '1px solid rgba(42,47,69,0.6)',
+            borderTop: '1px solid var(--t-line)',
           }}
         >
           <div style={sectionLabelStyle}>CPS Tier</div>
@@ -195,7 +195,7 @@ export function CustomerEditForm({ customer, onCancel, onSaved }: CustomerEditFo
           gap: 8,
           marginTop: 24,
           paddingTop: 20,
-          borderTop: '1px solid rgba(42,47,69,0.6)',
+          borderTop: '1px solid var(--t-line)',
         }}
       >
         <Button

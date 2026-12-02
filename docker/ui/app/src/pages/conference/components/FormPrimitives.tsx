@@ -26,7 +26,7 @@ export function FormField({
         }}
       >
         {label}
-        {required && <span style={{ color: GLASS.danger, marginLeft: 2 }}>*</span>}
+        {required && <span style={{ color: GLASS.dangerText, marginLeft: 2 }}>*</span>}
       </label>
       {children}
     </div>
@@ -51,8 +51,8 @@ export function ToggleField({
         gap: 9,
         padding: '9px 13px',
         borderRadius: 10,
-        background: value ? hexToRgba(GLASS.accent, 0.1) : 'rgba(255,255,255,0.03)',
-        border: `1px solid ${value ? hexToRgba(GLASS.accent, 0.28) : 'rgba(255,255,255,0.08)'}`,
+        background: value ? hexToRgba(GLASS.accent, 0.1) : 'var(--t-hover)',
+        border: `1px solid ${value ? hexToRgba(GLASS.accent, 0.28) : 'var(--t-pressed)'}`,
         cursor: 'pointer',
         userSelect: 'none',
         transition: 'all 0.15s',
@@ -64,7 +64,7 @@ export function ToggleField({
           width: 28,
           height: 16,
           borderRadius: 8,
-          background: value ? GLASS.accent : 'rgba(255,255,255,0.14)',
+          background: value ? GLASS.accent : 'color-mix(in srgb, var(--t-text) 14%, transparent)',
           position: 'relative',
           transition: 'background 0.2s',
           flexShrink: 0,
@@ -80,11 +80,11 @@ export function ToggleField({
             borderRadius: '50%',
             background: '#fff',
             transition: 'left 0.2s',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+            boxShadow: '0 1px 3px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
           }}
         />
       </div>
-      <span style={{ fontSize: '0.78rem', fontWeight: 600, color: value ? '#93c5fd' : GLASS.textMuted }}>
+      <span style={{ fontSize: '0.78rem', fontWeight: 600, color: value ? 'var(--t-accent-text)' : GLASS.textMuted }}>
         {label}
       </span>
     </div>

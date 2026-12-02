@@ -50,8 +50,8 @@ const MAX_CPS: Record<string, number> = { trunk: 5, api: 15 };
 function getTierAccent(tierType: TierType, tierName: string): string {
   if (tierType === 'trunk') return GLASS.warning;       // amber
   if (tierName.includes('standard')) return GLASS.accent; // blue
-  if (tierName.includes('premium')) return '#a855f7';     // purple
-  return '#8b5cf6';                                       // violet
+  if (tierName.includes('premium')) return 'var(--t-violet)';     // purple
+  return 'var(--t-violet)';                                       // violet
 }
 
 export function TierCard({ tier, tierType, fullWidth = false, index = 0 }: TierCardProps) {
@@ -84,12 +84,12 @@ export function TierCard({ tier, tierType, fullWidth = false, index = 0 }: TierC
         {/* CPS + progress bar */}
         <div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginBottom: 10 }}>
-            <span style={{ fontSize: '1.8rem', fontWeight: 800, color: GLASS.text, fontVariantNumeric: 'tabular-nums', lineHeight: 1, textShadow: '0 1px 12px rgba(0,0,0,0.5)' }}>
+            <span style={{ fontSize: '1.8rem', fontWeight: 800, color: GLASS.text, fontVariantNumeric: 'tabular-nums', lineHeight: 1, textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 50%, transparent)' }}>
               {tier.cps_limit}
             </span>
             <span style={{ fontSize: '0.78rem', fontWeight: 600, color: GLASS.textMuted }}>CPS</span>
           </div>
-          <div style={{ height: 6, borderRadius: 4, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+          <div style={{ height: 6, borderRadius: 4, background: 'var(--t-pressed)', overflow: 'hidden' }}>
             <div
               style={{
                 height: '100%',
@@ -117,7 +117,7 @@ export function TierCard({ tier, tierType, fullWidth = false, index = 0 }: TierC
         {featureItems.length > 0 && (
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {featureItems.map((item) => (
-              <li key={item} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '0.8rem', color: '#a0aec0' }}>
+              <li key={item} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '0.8rem', color: 'var(--t-text-dim)' }}>
                 <span style={{ color: accent, marginTop: 2, flexShrink: 0 }}>&#x2713;</span>
                 {item}
               </li>
@@ -127,7 +127,7 @@ export function TierCard({ tier, tierType, fullWidth = false, index = 0 }: TierC
 
         {/* Trunk upgrade note */}
         {isTrunkMaxed && (
-          <p style={{ fontSize: '0.73rem', color: GLASS.textMuted, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 12, marginTop: 'auto' }}>
+          <p style={{ fontSize: '0.73rem', color: GLASS.textMuted, borderTop: '1px solid var(--t-line)', paddingTop: 12, marginTop: 'auto' }}>
             Trunk CPS is fixed at 5. Purchase additional call paths for more concurrent capacity.
           </p>
         )}

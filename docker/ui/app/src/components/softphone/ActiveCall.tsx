@@ -64,7 +64,7 @@ export function ActiveCallView() {
 
   if (!activeCall) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 200, color: '#334155', fontSize: '0.875rem' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 200, color: 'var(--t-text-faint)', fontSize: '0.875rem' }}>
         No active call
       </div>
     );
@@ -94,13 +94,13 @@ export function ActiveCallView() {
             width: 72,
             height: 72,
             borderRadius: '50%',
-            background: 'linear-gradient(135deg, rgba(59,130,246,0.25) 0%, rgba(99,102,241,0.25) 100%)',
-            border: '2px solid rgba(99,102,241,0.30)',
+            background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 25%, transparent) 0%, color-mix(in srgb, var(--t-violet) 25%, transparent) 100%)',
+            border: '2px solid color-mix(in srgb, var(--t-violet) 30%, transparent)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             fontSize: '1.75rem',
-            color: '#818cf8',
+            color: 'var(--t-violet)',
             fontWeight: 700,
             // Pulse animation when ringing or dialing
             animation: (state === 'ringing' || state === 'dialing') ? 'pulse 1.5s ease-in-out infinite' : 'none',
@@ -117,11 +117,11 @@ export function ActiveCallView() {
             width: 14,
             height: 14,
             borderRadius: '50%',
-            background: state === 'active' ? '#22c55e'
-              : state === 'held' ? '#f59e0b'
-              : state === 'ended' ? '#ef4444'
-              : '#3b82f6',
-            border: '2px solid #0f1117',
+            background: state === 'active' ? 'var(--t-ok-solid)'
+              : state === 'held' ? 'var(--t-warn-solid)'
+              : state === 'ended' ? 'var(--t-danger-solid)'
+              : 'var(--t-accent)',
+            border: '2px solid var(--t-line)',
           }}
         />
       </div>
@@ -129,14 +129,14 @@ export function ActiveCallView() {
       {/* Caller info */}
       <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 4 }}>
         {displayName && (
-          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#f1f5f9', letterSpacing: '-0.02em' }}>
+          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.02em' }}>
             {displayName}
           </div>
         )}
-        <div style={{ fontSize: displayName ? '0.875rem' : '1.1rem', color: displayName ? '#64748b' : '#f1f5f9', fontFamily: 'monospace', fontWeight: 600 }}>
+        <div style={{ fontSize: displayName ? '0.875rem' : '1.1rem', color: displayName ? 'var(--t-text-dim)' : 'var(--t-text)', fontFamily: 'monospace', fontWeight: 600 }}>
           {remoteNumber}
         </div>
-        <div style={{ fontSize: '0.8rem', color: state === 'active' ? '#22c55e' : '#94a3b8', fontWeight: 600, letterSpacing: '0.02em', fontVariantNumeric: 'tabular-nums' }}>
+        <div style={{ fontSize: '0.8rem', color: state === 'active' ? 'var(--t-ok-solid)' : 'var(--t-text-dim)', fontWeight: 600, letterSpacing: '0.02em', fontVariantNumeric: 'tabular-nums' }}>
           {stateLabel}
         </div>
       </div>
@@ -149,7 +149,7 @@ export function ActiveCallView() {
             onClick={() => muted ? unmuteCall() : muteCall()}
             label={muted ? 'Unmute' : 'Mute'}
             active={muted}
-            activeColor="#ef4444"
+            activeColor="var(--t-danger-fg)"
             disabled={state !== 'active'}
           >
             <IconMic muted={muted} />
@@ -160,7 +160,7 @@ export function ActiveCallView() {
             onClick={() => held ? unholdCall() : holdCall()}
             label={held ? 'Resume' : 'Hold'}
             active={held}
-            activeColor="#f59e0b"
+            activeColor="var(--t-warn-fg)"
             disabled={state !== 'active' && state !== 'held'}
           >
             {held ? <IconPlay /> : <IconPause />}
@@ -171,7 +171,7 @@ export function ActiveCallView() {
             onClick={() => setShowDtmf(true)}
             label="Keypad"
             active={false}
-            activeColor="#3b82f6"
+            activeColor="var(--t-accent-text)"
             disabled={state !== 'active'}
           >
             <IconKeypad />
@@ -183,7 +183,7 @@ export function ActiveCallView() {
             type="button"
             onClick={() => setShowDtmf(false)}
             className="sp-back-btn"
-            style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '0.75rem', textAlign: 'left', padding: '0 4px' }}
+            style={{ background: 'none', border: 'none', color: 'var(--t-text-dim)', cursor: 'pointer', fontSize: '0.75rem', textAlign: 'left', padding: '0 4px' }}
           >
             ← Back to controls
           </button>
@@ -205,11 +205,11 @@ export function ActiveCallView() {
           width: 64,
           height: 64,
           borderRadius: '50%',
-          background: 'linear-gradient(135deg, #dc2626 0%, #ef4444 100%)',
+          background: 'linear-gradient(135deg, var(--t-danger-solid) 0%, var(--t-danger-solid) 100%)',
           border: 'none',
-          color: '#fff',
+          color: 'var(--t-text-on-accent)',
           cursor: state === 'ended' ? 'not-allowed' : 'pointer',
-          boxShadow: '0 4px 20px rgba(239,68,68,0.50)',
+          boxShadow: '0 4px 20px color-mix(in srgb, var(--t-danger-solid) 50%, transparent)',
           opacity: state === 'ended' ? 0.5 : 1,
         }}
       >
@@ -250,17 +250,17 @@ function ActionButton({ onClick, label, active, activeColor, disabled, children 
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: active ? `${activeColor}20` : 'rgba(255,255,255,0.06)',
-          border: `1px solid ${active ? `${activeColor}50` : 'rgba(255,255,255,0.08)'}`,
-          color: active ? activeColor : '#94a3b8',
+          background: active ? `color-mix(in srgb, ${activeColor} 13%, transparent)` : 'var(--t-pressed)',
+          border: `1px solid ${active ? `color-mix(in srgb, ${activeColor} 31%, transparent)` : 'var(--t-pressed)'}`,
+          color: active ? activeColor : 'var(--t-text-dim)',
           cursor: disabled ? 'not-allowed' : 'pointer',
           opacity: disabled ? 0.4 : 1,
-          boxShadow: active ? `0 0 14px ${activeColor}40` : 'none',
+          boxShadow: active ? `0 0 14px color-mix(in srgb, ${activeColor} 25%, transparent)` : 'none',
         }}
       >
         {children}
       </button>
-      <span style={{ fontSize: '0.65rem', color: active ? activeColor : '#475569', fontWeight: 500 }}>
+      <span style={{ fontSize: '0.65rem', color: active ? activeColor : 'var(--t-text-faint)', fontWeight: 500 }}>
         {label}
       </span>
     </div>
@@ -285,9 +285,9 @@ function DtmfPad() {
           style={{
             height: 40,
             borderRadius: 8,
-            background: 'rgba(255,255,255,0.05)',
-            border: '1px solid rgba(255,255,255,0.08)',
-            color: '#e2e8f0',
+            background: 'var(--t-hover)',
+            border: '1px solid var(--t-line)',
+            color: 'var(--t-text)',
             fontSize: '1rem',
             fontWeight: 600,
             cursor: 'pointer',

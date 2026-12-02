@@ -63,8 +63,8 @@ export function AccountDetailView({ customer, onEdit, onDelete }: AccountDetailV
         </SectionPanel>
       )}
       {showApi && (
-        <SectionPanel accent="#a855f7">
-          <CustomerApiSection customerId={customer.id} accent="#a855f7" />
+        <SectionPanel accent="var(--t-violet)">
+          <CustomerApiSection customerId={customer.id} accent="var(--t-violet)" />
         </SectionPanel>
       )}
       {showTrunk && (
@@ -73,8 +73,8 @@ export function AccountDetailView({ customer, onEdit, onDelete }: AccountDetailV
         </SectionPanel>
       )}
       {showUcaas && (
-        <SectionPanel accent="#0ea5e9">
-          <CustomerUcaasSection customerId={customer.id} accent="#0ea5e9" />
+        <SectionPanel accent="var(--t-accent-line)">
+          <CustomerUcaasSection customerId={customer.id} accent="var(--t-accent-line)" />
         </SectionPanel>
       )}
 

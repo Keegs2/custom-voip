@@ -84,7 +84,7 @@ export function ForwardToEditor({ entry, canEdit, size }: ForwardToEditorProps) 
       <span style={editorValue(big, ed.flash)}>{fmt(entry.forward_to)}</span>
       {canEdit && (
         <span aria-hidden style={editorPencil(big, ed.hovered)}>
-          <IconPencil color={GLASS.accent} big={big} />
+          <IconPencil color={GLASS.accentText} big={big} />
         </span>
       )}
     </div>

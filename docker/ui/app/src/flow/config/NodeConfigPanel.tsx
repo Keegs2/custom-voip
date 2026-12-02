@@ -49,7 +49,7 @@ export function NodeConfigPanel() {
 
   if (!node || !selectedId) {
     return (
-      <div style={{ padding: 16, fontSize: '0.78rem', color: '#64748b' }}>
+      <div style={{ padding: 16, fontSize: '0.78rem', color: 'var(--t-text-dim)' }}>
         Select a node to edit its settings.
       </div>
     );
@@ -58,7 +58,7 @@ export function NodeConfigPanel() {
   const nodeType = (node.type ?? 'say') as NodeType;
   const config = node.data.config;
   const meta = NODE_META[nodeType];
-  const accent = meta?.accent ?? '#3b82f6';
+  const accent = meta?.accent ?? 'var(--t-accent)';
 
   // Narrowed setter — merges a partial patch into this node's config arm.
   const set = (patch: Partial<NodeConfig>) => updateNodeConfig(selectedId, patch);
@@ -73,7 +73,7 @@ export function NodeConfigPanel() {
           alignItems: 'center',
           gap: 8,
           padding: '12px 14px',
-          borderBottom: '1px solid rgba(42,47,69,0.6)',
+          borderBottom: '1px solid var(--t-line)',
         }}
       >
         <span
@@ -87,12 +87,12 @@ export function NodeConfigPanel() {
             fontSize: '0.78rem',
             fontWeight: 800,
             color: accent,
-            background: `${accent}1f`,
+            background: `color-mix(in srgb, ${accent} 12%, transparent)`,
           }}
         >
           {meta?.glyph ?? '•'}
         </span>
-        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}>
+        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--t-text)' }}>
           {meta?.label ?? nodeType}
         </span>
       </div>
@@ -108,7 +108,7 @@ export function NodeConfigPanel() {
         )}
 
         {config.type === 'entry' && (
-          <p style={{ fontSize: '0.74rem', color: '#94a3b8', lineHeight: 1.5 }}>
+          <p style={{ fontSize: '0.74rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
             The Entry node is where inbound calls begin. Bind the DID in the
             toolbar above. Connect it to the first verb of your flow.
           </p>
@@ -167,7 +167,7 @@ export function NodeConfigPanel() {
             </FormField>
 
             <div>
-              <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#4a5568', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+              <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--t-text-faint)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
                 Options (each adds a handle)
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
@@ -183,8 +183,8 @@ export function NodeConfigPanel() {
                       fontSize: '0.74rem',
                       fontWeight: 700,
                       color: accent,
-                      background: `${accent}1f`,
-                      border: `1px solid ${accent}55`,
+                      background: `color-mix(in srgb, ${accent} 12%, transparent)`,
+                      border: `1px solid color-mix(in srgb, ${accent} 33%, transparent)`,
                       cursor: 'pointer',
                     }}
                   >
@@ -204,9 +204,9 @@ export function NodeConfigPanel() {
                       borderRadius: 6,
                       fontSize: '0.74rem',
                       fontWeight: 700,
-                      color: '#94a3b8',
-                      background: 'rgba(26,29,39,0.9)',
-                      border: '1px solid rgba(42,47,69,0.8)',
+                      color: 'var(--t-text-dim)',
+                      background: 'var(--t-surface)',
+                      border: '1px solid var(--t-line)',
                       cursor: 'pointer',
                     }}
                   >
@@ -451,7 +451,7 @@ export function NodeConfigPanel() {
                     </button>
                     <button
                       type="button"
-                      style={{ ...legBtn, color: '#ef4444' }}
+                      style={{ ...legBtn, color: 'var(--t-danger-fg)' }}
                       title="Remove destination"
                       onClick={() => set({ legs: config.legs.filter((_, j) => j !== i) })}
                     >
@@ -542,7 +542,7 @@ export function NodeConfigPanel() {
                     </button>
                     <button
                       type="button"
-                      style={{ ...legBtn, color: '#ef4444' }}
+                      style={{ ...legBtn, color: 'var(--t-danger-fg)' }}
                       title="Remove endpoint"
                       onClick={() => set({ endpoints: config.endpoints.filter((_, j) => j !== i) })}
                     >
@@ -587,9 +587,9 @@ export function NodeConfigPanel() {
                         borderRadius: 6,
                         fontSize: '0.7rem',
                         fontWeight: 700,
-                        color: on ? '#fbbf24' : '#94a3b8',
-                        background: on ? 'rgba(251,191,36,0.14)' : 'rgba(26,29,39,0.9)',
-                        border: `1px solid ${on ? 'rgba(251,191,36,0.5)' : 'rgba(42,47,69,0.8)'}`,
+                        color: on ? 'var(--t-warn-fg)' : 'var(--t-text-dim)',
+                        background: on ? 'color-mix(in srgb, var(--t-warn-solid) 14%, transparent)' : 'var(--t-surface)',
+                        border: `1px solid ${on ? 'color-mix(in srgb, var(--t-warn-solid) 50%, transparent)' : 'var(--t-tint)'}`,
                         cursor: 'pointer',
                       }}
                     >
@@ -618,7 +618,7 @@ export function NodeConfigPanel() {
                 <option key={tz} value={tz}>{tz}</option>
               ))}
             </FormField>
-            <p style={{ fontSize: '0.72rem', color: '#94a3b8', lineHeight: 1.5 }}>
+            <p style={{ fontSize: '0.72rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
               Calls inside this window take the “In window” branch; all others take
               “Otherwise”.
             </p>
@@ -642,7 +642,7 @@ export function NodeConfigPanel() {
               placeholder="+16175551234"
               hint="Match one exact caller number. Provide a prefix and/or an exact match."
             />
-            <p style={{ fontSize: '0.72rem', color: '#94a3b8', lineHeight: 1.5 }}>
+            <p style={{ fontSize: '0.72rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
               Matching callers take the “Match” branch; everyone else takes “No
               match”.
             </p>
@@ -665,19 +665,19 @@ export function NodeConfigPanel() {
               onChange={(e) => set({ mailbox: e.target.value })}
               placeholder="(optional — defaults to the extension)"
             />
-            <p style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+            <p style={{ fontSize: '0.74rem', color: 'var(--t-text-dim)' }}>
               Terminal fallback — the caller is sent to voicemail if no one answers.
             </p>
           </>
         )}
 
         {config.type === 'hangup' && (
-          <p style={{ fontSize: '0.74rem', color: '#94a3b8' }}>Ends the call. No configuration.</p>
+          <p style={{ fontSize: '0.74rem', color: 'var(--t-text-dim)' }}>Ends the call. No configuration.</p>
         )}
       </div>
 
       {nodeType !== 'entry' && (
-        <div style={{ padding: 12, borderTop: '1px solid rgba(42,47,69,0.6)' }}>
+        <div style={{ padding: 12, borderTop: '1px solid var(--t-line)' }}>
           <Button variant="danger" size="sm" onClick={() => removeNode(selectedId)} className="w-full">
             Delete node
           </Button>
@@ -692,7 +692,7 @@ const checkboxRow: React.CSSProperties = {
   alignItems: 'center',
   gap: 8,
   fontSize: '0.76rem',
-  color: '#cbd5e1',
+  color: 'var(--t-text)',
   cursor: 'pointer',
 };
 
@@ -707,7 +707,7 @@ function swap<T>(arr: T[], i: number, j: number): T[] {
 const legsHeader: React.CSSProperties = {
   fontSize: '0.68rem',
   fontWeight: 700,
-  color: '#4a5568',
+  color: 'var(--t-text-faint)',
   textTransform: 'uppercase',
   letterSpacing: '0.05em',
   marginBottom: 6,
@@ -718,7 +718,7 @@ const legIndex: React.CSSProperties = {
   textAlign: 'center',
   fontSize: '0.7rem',
   fontWeight: 700,
-  color: '#64748b',
+  color: 'var(--t-text-dim)',
   flexShrink: 0,
 };
 
@@ -727,9 +727,9 @@ const legInput: React.CSSProperties = {
   padding: '0 8px',
   borderRadius: 7,
   fontSize: '0.76rem',
-  color: '#e2e8f0',
-  background: '#1e2130',
-  border: '1px solid #2a2f45',
+  color: 'var(--t-text)',
+  background: 'var(--t-surface-raised)',
+  border: '1px solid var(--t-line)',
   outline: 'none',
 };
 
@@ -739,9 +739,9 @@ const legBtn: React.CSSProperties = {
   borderRadius: 7,
   fontSize: '0.78rem',
   fontWeight: 700,
-  color: '#94a3b8',
-  background: 'rgba(26,29,39,0.9)',
-  border: '1px solid rgba(42,47,69,0.8)',
+  color: 'var(--t-text-dim)',
+  background: 'var(--t-surface)',
+  border: '1px solid var(--t-line)',
   cursor: 'pointer',
   flexShrink: 0,
 };
@@ -752,8 +752,8 @@ const addLegBtn: React.CSSProperties = {
   borderRadius: 8,
   fontSize: '0.74rem',
   fontWeight: 700,
-  color: '#34d399',
-  background: 'rgba(52,211,153,0.12)',
-  border: '1px solid rgba(52,211,153,0.4)',
+  color: 'var(--t-ok-fg)',
+  background: 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)',
+  border: '1px solid color-mix(in srgb, var(--t-ok-solid) 40%, transparent)',
   cursor: 'pointer',
 };

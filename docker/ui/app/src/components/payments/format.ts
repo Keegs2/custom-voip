@@ -70,9 +70,9 @@ export function fmtMicro(dollars: number): string {
 
 /** The three rails, each with a label + accent used everywhere they appear. */
 export const RAIL_META: Record<PaymentRail, { label: string; short: string; color: string }> = {
-  card: { label: 'Card (Stripe)', short: 'Card', color: GLASS.accent },
-  stablecoin: { label: 'Stablecoin (USDC)', short: 'Stablecoin', color: GLASS.accentSecondary },
-  machine: { label: 'Machine (x402 / MPP)', short: 'Machine', color: '#a78bfa' },
+  card: { label: 'Card (Stripe)', short: 'Card', color: GLASS.accentText },
+  stablecoin: { label: 'Stablecoin (USDC)', short: 'Stablecoin', color: GLASS.accentText },
+  machine: { label: 'Machine (x402 / MPP)', short: 'Machine', color: 'var(--t-violet)' },
 };
 
 /**

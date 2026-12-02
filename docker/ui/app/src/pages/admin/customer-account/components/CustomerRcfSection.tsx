@@ -40,7 +40,7 @@ const inlineSaveBtn: React.CSSProperties = {
   borderRadius: 6,
   border: 'none',
   background: GLASS.success,
-  color: '#fff',
+  color: 'var(--t-text-on-accent)',
   cursor: 'pointer',
   flexShrink: 0,
   lineHeight: 1,
@@ -286,8 +286,8 @@ function RcfForwardInput({
         display: 'inline-flex',
         alignItems: 'center',
         width: 160,
-        color: saved ? '#4ade80' : GLASS.text,
-        borderColor: saved ? hexToRgba(GLASS.success, 0.55) : 'rgba(255,255,255,0.12)',
+        color: saved ? 'var(--t-ok-fg)' : GLASS.text,
+        borderColor: saved ? hexToRgba(GLASS.success, 0.55) : 'var(--t-pressed)',
         boxShadow: saved ? `0 0 0 3px ${hexToRgba(GLASS.success, 0.14)}` : 'none',
         cursor: 'pointer',
         userSelect: 'none',
@@ -409,8 +409,8 @@ function RcfMaxChannelsInput({
         width: 80,
         cursor: 'pointer',
         userSelect: 'none',
-        color: hasLimit ? '#4ade80' : GLASS.textFaint,
-        borderColor: hasLimit ? hexToRgba(GLASS.success, 0.35) : 'rgba(255,255,255,0.12)',
+        color: hasLimit ? 'var(--t-ok-fg)' : GLASS.textFaint,
+        borderColor: hasLimit ? hexToRgba(GLASS.success, 0.35) : 'var(--t-pressed)',
         fontStyle: hasLimit ? 'normal' : 'italic',
         fontSize: '0.78rem',
       }}
@@ -455,7 +455,7 @@ function RcfEntryRow({
           style={{
             fontFamily: 'monospace',
             fontSize: '0.92rem',
-            color: '#4ade80',
+            color: 'var(--t-ok-fg)',
             fontWeight: 600,
             letterSpacing: '0.3px',
             whiteSpace: 'nowrap',
@@ -471,7 +471,7 @@ function RcfEntryRow({
       </div>
 
       {/* Divider */}
-      <div style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.08)', flexShrink: 0 }} />
+      <div style={{ width: 1, alignSelf: 'stretch', background: 'var(--t-pressed)', flexShrink: 0 }} />
 
       {/* Middle: Forward To */}
       <div style={{ flex: '1 1 auto', minWidth: 0 }}>
@@ -492,11 +492,11 @@ function RcfEntryRow({
       >
         <GlassChip
           label={entry.enabled ? 'Active' : 'Off'}
-          color={entry.enabled ? GLASS.success : GLASS.textFaint}
+          color={entry.enabled ? GLASS.successText : GLASS.textFaint}
           dot={entry.enabled}
         />
 
-        <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.08)' }} />
+        <div style={{ width: 1, height: 20, background: 'var(--t-pressed)' }} />
 
         <Button
           variant="ghost"

@@ -127,8 +127,8 @@ export const programmableVoiceGuide: ProductGuideData = {
                 fontSize: '0.74rem',
                 fontWeight: 700,
                 color: ACCENT,
-                background: 'rgba(192,132,252,0.1)',
-                border: '1px solid rgba(192,132,252,0.28)',
+                background: 'color-mix(in srgb, var(--t-violet) 10%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--t-violet) 28%, transparent)',
                 borderRadius: 6,
                 padding: '4px 9px',
               }}

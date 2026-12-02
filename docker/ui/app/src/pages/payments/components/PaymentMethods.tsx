@@ -31,7 +31,7 @@ export function PaymentMethods({ methods, onAdd, onDelete, deletingId }: Payment
             <DemoBadge size="xs" label="Demo · tokens only" />
           </div>
           <p style={sectionDesc}>
-            Card details are collected only inside a Stripe-hosted element. We store nothing but the <code style={{ fontFamily: 'ui-monospace, monospace', color: GLASS.accentSecondary }}>pm_…</code> token — never a card number.
+            Card details are collected only inside a Stripe-hosted element. We store nothing but the <code style={{ fontFamily: 'ui-monospace, monospace', color: GLASS.accentText }}>pm_…</code> token — never a card number.
           </p>
         </div>
         <button type="button" onClick={onAdd} style={ghostBtn(GLASS.accent, true)}>
@@ -52,7 +52,7 @@ export function PaymentMethods({ methods, onAdd, onDelete, deletingId }: Payment
             color: GLASS.textMuted,
           }}
         >
-          <span style={{ color: GLASS.accent }}><IconCard /></span>
+          <span style={{ color: GLASS.accentText }}><IconCard /></span>
           <div style={{ fontSize: '0.85rem' }}>No cards yet. Add a demo card to enable card top-ups and auto-recharge.</div>
         </div>
       ) : (
@@ -67,7 +67,7 @@ export function PaymentMethods({ methods, onAdd, onDelete, deletingId }: Payment
                 <div style={{ fontSize: '0.72rem', color: GLASS.textMuted, marginTop: 2 }}>
                   {m.brand} · exp {String(m.exp_month).padStart(2, '0')}/{String(m.exp_year).slice(-2)}
                   {m.is_default && (
-                    <span style={{ marginLeft: 8, color: GLASS.accent, fontWeight: 700, fontSize: '0.66rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    <span style={{ marginLeft: 8, color: GLASS.accentText, fontWeight: 700, fontSize: '0.66rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                       Default
                     </span>
                   )}
@@ -88,7 +88,7 @@ export function PaymentMethods({ methods, onAdd, onDelete, deletingId }: Payment
                   alignItems: 'center',
                   justifyContent: 'center',
                   background: 'transparent',
-                  border: '1px solid rgba(255,255,255,0.10)',
+                  border: '1px solid var(--t-line)',
                   color: GLASS.textMuted,
                   cursor: deletingId === m.id ? 'not-allowed' : 'pointer',
                   opacity: deletingId === m.id ? 0.5 : 1,

@@ -31,7 +31,7 @@ export function WebhookSecretPanel({ customerId }: { customerId: number | undefi
   return (
     <GlassPanel padding="22px 24px" style={{ marginBottom: 22 }}>
       <div style={secretTitleRow}>
-        <KeyRound size={16} style={{ color: GLASS.warning, flexShrink: 0 }} />
+        <KeyRound size={16} style={{ color: GLASS.warningText, flexShrink: 0 }} />
         <span style={secretTitle}>Webhook Signing Secret</span>
       </div>
       <p style={secretBlurb}>

@@ -29,13 +29,13 @@ export function QuickActions({ data }: QuickActionsProps) {
   const didSearchUrl = extension?.did ? `/admin/did-search?did=${encodeURIComponent(extension.did)}` : '/admin/did-search';
 
   return (
-    <SectionCard accent="#a855f7" title="Quick Actions" icon={<IconZap />}>
+    <SectionCard accent="var(--t-violet)" title="Quick Actions" icon={<IconZap />}>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <ActionLink to={`/admin/customers/${user.customer_id}`} accent={GLASS.accent}>
           <IconUsers size={14} />View Customer<IconExternal />
         </ActionLink>
 
-        <ActionLink to={didSearchUrl} accent="#0ea5e9">
+        <ActionLink to={didSearchUrl} accent="var(--t-accent-line)">
           <IconSearch size={14} />View in DID Lookup
         </ActionLink>
 

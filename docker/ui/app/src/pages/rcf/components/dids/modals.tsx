@@ -25,34 +25,34 @@ export function RequestModal({ did, onConfirm, onCancel, isPending }: RequestMod
   if (!did) return null;
   return (
     <div style={modalOverlay(false)} onClick={(e) => { if (e.target === e.currentTarget && !isPending) onCancel(); }}>
-      <div style={{ background: 'linear-gradient(145deg, rgba(26,29,39,0.98) 0%, rgba(19,21,29,0.99) 100%)', border: '1px solid rgba(59,130,246,0.22)', borderRadius: 18, padding: '32px 32px 28px', maxWidth: 420, width: '100%', position: 'relative', boxShadow: '0 24px 64px -8px rgba(0,0,0,0.75), 0 0 0 1px rgba(59,130,246,0.08)', animation: 'glass-rise 0.2s ease' }}>
-        <div style={{ position: 'absolute', top: 0, left: 48, right: 48, height: 2, background: 'linear-gradient(90deg, transparent, rgba(59,130,246,0.65), transparent)', borderRadius: '0 0 2px 2px' }} />
+      <div style={{ background: 'linear-gradient(145deg, var(--t-surface) 0%, var(--t-surface) 100%)', border: '1px solid color-mix(in srgb, var(--t-accent) 22%, transparent)', borderRadius: 18, padding: '32px 32px 28px', maxWidth: 420, width: '100%', position: 'relative', boxShadow: '0 24px 64px -8px color-mix(in srgb, var(--u-shadow) 75%, transparent), 0 0 0 1px color-mix(in srgb, var(--t-accent) 8%, transparent)', animation: 'glass-rise 0.2s ease' }}>
+        <div style={{ position: 'absolute', top: 0, left: 48, right: 48, height: 2, background: 'linear-gradient(90deg, transparent, color-mix(in srgb, var(--t-accent) 65%, transparent), transparent)', borderRadius: '0 0 2px 2px' }} />
 
-        <div style={{ width: 52, height: 52, borderRadius: 13, background: 'linear-gradient(135deg, rgba(59,130,246,0.18) 0%, rgba(59,130,246,0.08) 100%)', border: '1px solid rgba(59,130,246,0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20, boxShadow: '0 0 20px rgba(59,130,246,0.18)' }}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth={1.6} style={{ width: 26, height: 26 }}>
+        <div style={{ width: 52, height: 52, borderRadius: 13, background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 18%, transparent) 0%, color-mix(in srgb, var(--t-accent) 8%, transparent) 100%)', border: '1px solid color-mix(in srgb, var(--t-accent) 28%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20, boxShadow: '0 0 20px color-mix(in srgb, var(--t-accent) 18%, transparent)' }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="var(--t-accent-line)" strokeWidth={1.6} style={{ width: 26, height: 26 }}>
             <path d="M3 5a2 2 0 0 1 2-2h3.28a1 1 0 0 1 .948.684l1.498 4.493a1 1 0 0 1-.502 1.21l-2.257 1.13a11.042 11.042 0 0 0 5.516 5.516l1.13-2.257a1 1 0 0 1 1.21-.502l4.493 1.498a1 1 0 0 1 .684.949V19a2 2 0 0 1-2 2h-1C9.716 21 3 14.284 3 6V5z" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
 
-        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#e2e8f0', marginBottom: 8, letterSpacing: '-0.02em' }}>Request this number?</div>
-        <div style={{ fontSize: '0.84rem', color: '#64748b', marginBottom: 20, lineHeight: 1.6 }}>
-          You are requesting <span style={{ fontFamily: 'monospace', color: '#60a5fa', fontWeight: 600 }}>{fmt(did.did)}</span>
+        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--t-text)', marginBottom: 8, letterSpacing: '-0.02em' }}>Request this number?</div>
+        <div style={{ fontSize: '0.84rem', color: 'var(--t-text-dim)', marginBottom: 20, lineHeight: 1.6 }}>
+          You are requesting <span style={{ fontFamily: 'monospace', color: 'var(--t-accent-text)', fontWeight: 600 }}>{fmt(did.did)}</span>
           {did.city || did.state ? <> {' '}({[did.city, did.state].filter(Boolean).join(', ')})</> : null}
           {' '}for your account. An admin will review and approve the assignment.
         </div>
 
-        <div style={{ padding: '12px 16px', borderRadius: 10, background: 'rgba(245,158,11,0.07)', border: '1px solid rgba(245,158,11,0.18)', marginBottom: 24, fontSize: '0.78rem', lineHeight: 1.5 }}>
-          <span style={{ color: '#fbbf24', fontWeight: 600 }}>Note: </span>
+        <div style={{ padding: '12px 16px', borderRadius: 10, background: 'color-mix(in srgb, var(--t-warn-solid) 7%, transparent)', border: '1px solid color-mix(in srgb, var(--t-warn-solid) 18%, transparent)', marginBottom: 24, fontSize: '0.78rem', lineHeight: 1.5 }}>
+          <span style={{ color: 'var(--t-warn-fg)', fontWeight: 600 }}>Note: </span>
           <span style={{ color: '#78716c' }}>This number will be marked as pending until an administrator approves the request. You will be notified once it is assigned.</span>
         </div>
 
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-          <button type="button" onClick={onCancel} disabled={isPending} style={{ padding: '9px 20px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.04)', color: '#64748b', fontSize: '0.83rem', fontWeight: 500, cursor: isPending ? 'not-allowed' : 'pointer', fontFamily: 'inherit', transition: 'background 0.15s, color 0.15s', opacity: isPending ? 0.5 : 1 }}>Cancel</button>
-          <button type="button" onClick={() => onConfirm(did)} disabled={isPending} style={{ padding: '9px 22px', borderRadius: 9, border: 'none', background: isPending ? 'rgba(59,130,246,0.35)' : 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)', color: '#fff', fontSize: '0.83rem', fontWeight: 700, cursor: isPending ? 'not-allowed' : 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 7, boxShadow: isPending ? 'none' : '0 4px 16px rgba(59,130,246,0.35)', transition: 'background 0.15s, box-shadow 0.15s', letterSpacing: '-0.01em' }}>
+          <button type="button" onClick={onCancel} disabled={isPending} style={{ padding: '9px 20px', borderRadius: 9, border: '1px solid var(--t-line)', background: 'var(--t-hover)', color: 'var(--t-text-dim)', fontSize: '0.83rem', fontWeight: 500, cursor: isPending ? 'not-allowed' : 'pointer', fontFamily: 'inherit', transition: 'background 0.15s, color 0.15s', opacity: isPending ? 0.5 : 1 }}>Cancel</button>
+          <button type="button" onClick={() => onConfirm(did)} disabled={isPending} style={{ padding: '9px 22px', borderRadius: 9, border: 'none', background: isPending ? 'color-mix(in srgb, var(--t-accent) 35%, transparent)' : 'linear-gradient(135deg, var(--t-accent) 0%, var(--t-accent-hover) 100%)', color: 'var(--t-text-strong)', fontSize: '0.83rem', fontWeight: 700, cursor: isPending ? 'not-allowed' : 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 7, boxShadow: isPending ? 'none' : '0 4px 16px color-mix(in srgb, var(--t-accent) 35%, transparent)', transition: 'background 0.15s, box-shadow 0.15s', letterSpacing: '-0.01em' }}>
             {isPending && (
               <svg viewBox="0 0 16 16" style={{ width: 13, height: 13, animation: 'glass-spin 0.7s linear infinite' }}>
-                <circle cx="8" cy="8" r="6" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth={2} />
-                <path d="M8 2a6 6 0 0 1 6 6" stroke="#fff" strokeWidth={2} fill="none" strokeLinecap="round" />
+                <circle cx="8" cy="8" r="6" fill="none" stroke="var(--t-line-strong)" strokeWidth={2} />
+                <path d="M8 2a6 6 0 0 1 6 6" stroke="var(--t-line-strong)" strokeWidth={2} fill="none" strokeLinecap="round" />
               </svg>
             )}
             {isPending ? 'Requesting…' : 'Confirm Request'}
@@ -121,31 +121,31 @@ export function ReleaseModal({ did, onConfirm, onCancel, isPending }: ReleaseMod
   if (!did) return null;
   return (
     <div style={modalOverlay(true)} onClick={(e) => { if (e.target === e.currentTarget && !isPending) onCancel(); }}>
-      <div style={{ background: 'linear-gradient(145deg, rgba(26,29,39,0.99) 0%, rgba(19,21,29,1) 100%)', border: '1px solid rgba(239,68,68,0.22)', borderRadius: 18, padding: '32px 32px 28px', maxWidth: 440, width: '100%', position: 'relative', boxShadow: '0 24px 64px -8px rgba(0,0,0,0.80), 0 0 0 1px rgba(239,68,68,0.06)', animation: 'glass-rise 0.2s ease' }}>
-        <div style={{ position: 'absolute', top: 0, left: 48, right: 48, height: 2, background: 'linear-gradient(90deg, transparent, rgba(245,158,11,0.65), transparent)', borderRadius: '0 0 2px 2px' }} />
+      <div style={{ background: 'linear-gradient(145deg, var(--t-surface) 0%, var(--t-surface) 100%)', border: '1px solid color-mix(in srgb, var(--t-danger-solid) 22%, transparent)', borderRadius: 18, padding: '32px 32px 28px', maxWidth: 440, width: '100%', position: 'relative', boxShadow: '0 24px 64px -8px color-mix(in srgb, var(--u-shadow) 80%, transparent), 0 0 0 1px color-mix(in srgb, var(--t-danger-solid) 6%, transparent)', animation: 'glass-rise 0.2s ease' }}>
+        <div style={{ position: 'absolute', top: 0, left: 48, right: 48, height: 2, background: 'linear-gradient(90deg, transparent, color-mix(in srgb, var(--t-warn-solid) 65%, transparent), transparent)', borderRadius: '0 0 2px 2px' }} />
 
-        <div style={{ width: 52, height: 52, borderRadius: 13, background: 'linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(245,158,11,0.07) 100%)', border: '1px solid rgba(245,158,11,0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20, boxShadow: '0 0 20px rgba(245,158,11,0.14)' }}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" strokeWidth={1.7} style={{ width: 26, height: 26 }}>
+        <div style={{ width: 52, height: 52, borderRadius: 13, background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-warn-solid) 16%, transparent) 0%, color-mix(in srgb, var(--t-warn-solid) 7%, transparent) 100%)', border: '1px solid color-mix(in srgb, var(--t-warn-solid) 28%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20, boxShadow: '0 0 20px color-mix(in srgb, var(--t-warn-solid) 14%, transparent)' }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="var(--t-warn-solid)" strokeWidth={1.7} style={{ width: 26, height: 26 }}>
             <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" strokeLinecap="round" strokeLinejoin="round" />
             <line x1="12" y1="9" x2="12" y2="13" strokeLinecap="round" />
             <line x1="12" y1="17" x2="12.01" y2="17" strokeLinecap="round" />
           </svg>
         </div>
 
-        <div style={{ fontSize: '1.08rem', fontWeight: 700, color: '#e2e8f0', marginBottom: 6, letterSpacing: '-0.02em' }}>Release Number</div>
-        <div style={{ fontFamily: 'monospace', fontSize: '1.25rem', fontWeight: 800, color: '#60a5fa', letterSpacing: '0.04em', marginBottom: 16 }}>{fmt(did.did)}</div>
+        <div style={{ fontSize: '1.08rem', fontWeight: 700, color: 'var(--t-text)', marginBottom: 6, letterSpacing: '-0.02em' }}>Release Number</div>
+        <div style={{ fontFamily: 'monospace', fontSize: '1.25rem', fontWeight: 800, color: 'var(--t-accent-text)', letterSpacing: '0.04em', marginBottom: 16 }}>{fmt(did.did)}</div>
 
-        <div style={{ padding: '13px 16px', borderRadius: 10, background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.18)', marginBottom: 18, fontSize: '0.81rem', lineHeight: 1.6 }}>
-          <span style={{ color: '#fbbf24', fontWeight: 600 }}>Warning: </span>
+        <div style={{ padding: '13px 16px', borderRadius: 10, background: 'color-mix(in srgb, var(--t-warn-solid) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--t-warn-solid) 18%, transparent)', marginBottom: 18, fontSize: '0.81rem', lineHeight: 1.6 }}>
+          <span style={{ color: 'var(--t-warn-fg)', fontWeight: 600 }}>Warning: </span>
           <span style={{ color: '#a3a090' }}>Releasing this number will immediately stop call forwarding. The number will return to the available pool and may be claimed by another customer.</span>
         </div>
 
-        <div style={{ fontSize: '0.83rem', color: '#64748b', marginBottom: 24, lineHeight: 1.55 }}>
-          Are you sure you want to release <span style={{ fontFamily: 'monospace', color: '#94a3b8', fontWeight: 600 }}>{fmt(did.did)}</span>?
+        <div style={{ fontSize: '0.83rem', color: 'var(--t-text-dim)', marginBottom: 24, lineHeight: 1.55 }}>
+          Are you sure you want to release <span style={{ fontFamily: 'monospace', color: 'var(--t-text-dim)', fontWeight: 600 }}>{fmt(did.did)}</span>?
         </div>
 
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-          <button type="button" onClick={onCancel} disabled={isPending || holdPhase === 'done'} style={{ padding: '9px 20px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.04)', color: '#64748b', fontSize: '0.83rem', fontWeight: 500, cursor: (isPending || holdPhase === 'done') ? 'not-allowed' : 'pointer', fontFamily: 'inherit', transition: 'background 0.15s, color 0.15s', opacity: (isPending || holdPhase === 'done') ? 0.5 : 1 }}>Cancel</button>
+          <button type="button" onClick={onCancel} disabled={isPending || holdPhase === 'done'} style={{ padding: '9px 20px', borderRadius: 9, border: '1px solid var(--t-line)', background: 'var(--t-hover)', color: 'var(--t-text-dim)', fontSize: '0.83rem', fontWeight: 500, cursor: (isPending || holdPhase === 'done') ? 'not-allowed' : 'pointer', fontFamily: 'inherit', transition: 'background 0.15s, color 0.15s', opacity: (isPending || holdPhase === 'done') ? 0.5 : 1 }}>Cancel</button>
 
           <button
             type="button"
@@ -162,9 +162,9 @@ export function ReleaseModal({ did, onConfirm, onCancel, isPending }: ReleaseMod
               overflow: 'hidden',
               padding: '9px 22px',
               borderRadius: 9,
-              border: holdPhase === 'holding' ? '1px solid rgba(239,68,68,0.55)' : '1px solid rgba(239,68,68,0.28)',
-              background: holdPhase === 'done' ? 'rgba(239,68,68,0.30)' : 'rgba(239,68,68,0.10)',
-              color: holdPhase === 'holding' ? '#fca5a5' : '#f87171',
+              border: holdPhase === 'holding' ? '1px solid color-mix(in srgb, var(--t-danger-solid) 55%, transparent)' : '1px solid color-mix(in srgb, var(--t-danger-solid) 28%, transparent)',
+              background: holdPhase === 'done' ? 'color-mix(in srgb, var(--t-danger-solid) 30%, transparent)' : 'color-mix(in srgb, var(--t-danger-solid) 10%, transparent)',
+              color: holdPhase === 'holding' ? 'var(--t-danger-solid)' : 'var(--t-danger-solid)',
               fontSize: '0.83rem',
               fontWeight: 700,
               cursor: (isPending || holdPhase === 'done') ? 'not-allowed' : 'pointer',
@@ -179,15 +179,15 @@ export function ReleaseModal({ did, onConfirm, onCancel, isPending }: ReleaseMod
               WebkitUserSelect: 'none',
               animation: holdPhase === 'holding' ? 'releaseButtonPulse 0.9s ease-in-out infinite' : 'none',
               transition: 'border-color 0.2s, color 0.2s, background 0.2s',
-              boxShadow: holdPhase === 'holding' ? '0 0 12px rgba(239,68,68,0.18), inset 0 0 0 1px rgba(239,68,68,0.06)' : '0 0 0 rgba(239,68,68,0)',
+              boxShadow: holdPhase === 'holding' ? '0 0 12px color-mix(in srgb, var(--t-danger-solid) 18%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--t-danger-solid) 6%, transparent)' : '0 0 0 color-mix(in srgb, var(--t-danger-solid) 0%, transparent)',
             }}
           >
-            <div aria-hidden style={{ position: 'absolute', top: 0, left: 0, bottom: 0, borderRadius: 9, background: 'linear-gradient(90deg, rgba(245,158,11,0.55) 0%, rgba(239,68,68,0.7) 100%)', width: `${holdProgress}%`, transition: holdPhase === 'idle' ? 'width 0.35s cubic-bezier(0.4,0,0.2,1)' : 'none', boxShadow: holdProgress > 2 && holdProgress < 100 ? '2px 0 16px 3px rgba(239,68,68,0.6), 0 0 24px rgba(245,158,11,0.3)' : 'none' }} />
+            <div aria-hidden style={{ position: 'absolute', top: 0, left: 0, bottom: 0, borderRadius: 9, background: 'linear-gradient(90deg, color-mix(in srgb, var(--t-warn-solid) 55%, transparent) 0%, color-mix(in srgb, var(--t-danger-solid) 70%, transparent) 100%)', width: `${holdProgress}%`, transition: holdPhase === 'idle' ? 'width 0.35s cubic-bezier(0.4,0,0.2,1)' : 'none', boxShadow: holdProgress > 2 && holdProgress < 100 ? '2px 0 16px 3px color-mix(in srgb, var(--t-danger-solid) 60%, transparent), 0 0 24px color-mix(in srgb, var(--t-warn-solid) 30%, transparent)' : 'none' }} />
             <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
               {(isPending || holdPhase === 'done') && (
                 <svg viewBox="0 0 16 16" style={{ width: 12, height: 12, animation: 'glass-spin 0.7s linear infinite', flexShrink: 0 }}>
-                  <circle cx="8" cy="8" r="6" fill="none" stroke="rgba(239,68,68,0.35)" strokeWidth={2} />
-                  <path d="M8 2a6 6 0 0 1 6 6" stroke="#ef4444" strokeWidth={2} fill="none" strokeLinecap="round" />
+                  <circle cx="8" cy="8" r="6" fill="none" stroke="color-mix(in srgb, var(--t-danger-solid) 35%, transparent)" strokeWidth={2} />
+                  <path d="M8 2a6 6 0 0 1 6 6" stroke="var(--t-danger-solid)" strokeWidth={2} fill="none" strokeLinecap="round" />
                 </svg>
               )}
               {holdLabel}
@@ -195,7 +195,7 @@ export function ReleaseModal({ did, onConfirm, onCancel, isPending }: ReleaseMod
           </button>
         </div>
 
-        <style>{`@keyframes releaseButtonPulse { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.30), inset 0 0 0 1px rgba(239,68,68,0.06); } 50% { box-shadow: 0 0 0 4px rgba(239,68,68,0.08), inset 0 0 0 1px rgba(239,68,68,0.10); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.00), inset 0 0 0 1px rgba(239,68,68,0.06); } }`}</style>
+        <style>{`@keyframes releaseButtonPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--t-danger-solid) 30%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--t-danger-solid) 6%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--t-danger-solid) 8%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--t-danger-solid) 10%, transparent); } 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--t-danger-solid) 0%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--t-danger-solid) 6%, transparent); } }`}</style>
       </div>
     </div>
   );

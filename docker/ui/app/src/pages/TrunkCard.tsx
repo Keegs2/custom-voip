@@ -54,7 +54,7 @@ const inlineSaveBtn: React.CSSProperties = {
   borderRadius: 7,
   border: 'none',
   background: `linear-gradient(135deg, ${GLASS.accent} 0%, ${hexToRgba(GLASS.accent, 0.78)} 100%)`,
-  color: '#fff',
+  color: 'var(--t-text-on-accent)',
   cursor: 'pointer',
   flexShrink: 0,
   lineHeight: 1,
@@ -66,8 +66,8 @@ const inlineCancelBtn: React.CSSProperties = {
   fontWeight: 600,
   padding: '5px 9px',
   borderRadius: 7,
-  border: '1px solid rgba(255,255,255,0.10)',
-  background: 'rgba(255,255,255,0.04)',
+  border: '1px solid var(--t-line)',
+  background: 'var(--t-hover)',
   color: GLASS.textMuted,
   cursor: 'pointer',
   flexShrink: 0,
@@ -123,7 +123,7 @@ function TrunkNameField({ trunk, canEdit }: { trunk: Trunk; canEdit: boolean }) 
     letterSpacing: '-0.01em',
     lineHeight: 1.3,
     color: GLASS.text,
-    textShadow: '0 1px 10px rgba(0,0,0,0.5)',
+    textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
   };
 
   if (!canEdit) {
@@ -155,7 +155,7 @@ function TrunkNameField({ trunk, canEdit }: { trunk: Trunk; canEdit: boolean }) 
             display: 'block',
             flex: 1,
             minWidth: 80,
-            background: 'rgba(8,10,15,0.55)',
+            background: 'var(--t-surface-sunken)',
             border: `1px solid ${hexToRgba(GLASS.accent, 0.5)}`,
             borderRadius: 8,
             outline: 'none',
@@ -203,7 +203,7 @@ function TrunkNameField({ trunk, canEdit }: { trunk: Trunk; canEdit: boolean }) 
         )}
       </div>
       {hovered && (
-        <div style={{ fontSize: '0.6rem', color: GLASS.accent, opacity: 0.6, marginTop: 2, letterSpacing: '0.03em' }}>
+        <div style={{ fontSize: '0.6rem', color: GLASS.accentText, opacity: 0.6, marginTop: 2, letterSpacing: '0.03em' }}>
           Click to rename
         </div>
       )}
@@ -269,19 +269,19 @@ export function TrunkCard({ trunk }: TrunkCardProps) {
           </div>
         </div>
         <div style={{ flexShrink: 0, marginTop: 2 }}>
-          <GlassChip label={trunk.enabled ? 'Active' : 'Disabled'} color={trunk.enabled ? GLASS.accent : GLASS.danger} dot />
+          <GlassChip label={trunk.enabled ? 'Active' : 'Disabled'} color={trunk.enabled ? GLASS.accentText : GLASS.danger} dot />
         </div>
       </div>
 
       {/* Stats grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', borderTop: '1px solid var(--t-line-soft)' }}>
         <StatBlock label="Channels">
           <span style={statBigValue}>
             {currentChannels}
             <span style={{ fontSize: '0.85rem', fontWeight: 500, color: GLASS.textMuted }}> / {maxChannels}</span>
           </span>
           <div
-            style={{ width: '100%', height: 4, borderRadius: 4, background: 'rgba(255,255,255,0.08)', marginTop: 8, overflow: 'hidden' }}
+            style={{ width: '100%', height: 4, borderRadius: 4, background: 'var(--t-pressed)', marginTop: 8, overflow: 'hidden' }}
             role="progressbar"
             aria-valuenow={utilPct}
             aria-valuemin={0}
@@ -329,8 +329,8 @@ export function TrunkCard({ trunk }: TrunkCardProps) {
           fontSize: '0.74rem',
           fontWeight: 600,
           color: toggleHover ? GLASS.text : GLASS.textMuted,
-          borderTop: '1px solid rgba(255,255,255,0.07)',
-          background: toggleHover ? 'rgba(255,255,255,0.03)' : 'transparent',
+          borderTop: '1px solid var(--t-line-soft)',
+          background: toggleHover ? 'var(--t-hover)' : 'transparent',
           cursor: 'pointer',
           fontFamily: 'inherit',
           transition: 'background 0.15s, color 0.15s',
@@ -377,9 +377,9 @@ function StatBlock({ label, children, last }: { label: string; children: React.R
       style={{
         display: 'flex',
         flexDirection: 'column',
-        background: 'rgba(255,255,255,0.02)',
+        background: 'var(--t-hover)',
         padding: '12px 16px',
-        borderRight: last ? 'none' : '1px solid rgba(255,255,255,0.05)',
+        borderRight: last ? 'none' : '1px solid var(--t-hover)',
       }}
     >
       <span style={{ fontSize: '0.66rem', fontWeight: 700, color: GLASS.textMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 8 }}>
@@ -440,7 +440,7 @@ function ExpandedSection({ trunkId, maxChannels, packageName, ips, dids, ipsLoad
   }
 
   return (
-    <div style={{ borderTop: '1px solid rgba(255,255,255,0.07)', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 22, background: 'rgba(8,10,15,0.35)' }}>
+    <div style={{ borderTop: '1px solid var(--t-line-soft)', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 22, background: 'var(--t-surface-sunken)' }}>
       {/* Authorized Customer PBX IPs */}
       <section>
         <SectionLabel>
@@ -496,7 +496,7 @@ function ExpandedSection({ trunkId, maxChannels, packageName, ips, dids, ipsLoad
               borderRadius: 8,
               border: `1px solid ${hexToRgba(GLASS.accent, 0.3)}`,
               background: hexToRgba(GLASS.accent, 0.12),
-              color: GLASS.accent,
+              color: GLASS.accentText,
               cursor: 'pointer',
               fontFamily: 'inherit',
               opacity: addIpMutation.isPending ? 0.5 : 1,
@@ -532,9 +532,9 @@ function ExpandedSection({ trunkId, maxChannels, packageName, ips, dids, ipsLoad
                   fontSize: '0.75rem',
                   fontFamily: MONO,
                   fontWeight: 600,
-                  background: 'rgba(255,255,255,0.04)',
+                  background: 'var(--t-hover)',
                   color: GLASS.text,
-                  border: '1px solid rgba(255,255,255,0.10)',
+                  border: '1px solid var(--t-line)',
                   padding: '4px 10px',
                   borderRadius: 7,
                 }}
@@ -570,8 +570,8 @@ function expandInput(width: number): React.CSSProperties {
     fontFamily: MONO,
     padding: '6px 11px',
     borderRadius: 8,
-    border: '1px solid rgba(255,255,255,0.10)',
-    background: 'rgba(8,10,15,0.5)',
+    border: '1px solid var(--t-line)',
+    background: 'var(--t-surface-sunken)',
     color: GLASS.text,
     outline: 'none',
     width,
@@ -594,8 +594,8 @@ function IpChip({ ip, onDelete }: { ip: TrunkIp; onDelete: () => void }) {
         display: 'inline-flex',
         alignItems: 'center',
         gap: 8,
-        background: 'rgba(255,255,255,0.04)',
-        border: '1px solid rgba(255,255,255,0.10)',
+        background: 'var(--t-hover)',
+        border: '1px solid var(--t-line)',
         borderRadius: 8,
         padding: '6px 12px',
         fontSize: '0.78rem',
@@ -618,7 +618,7 @@ function IpChip({ ip, onDelete }: { ip: TrunkIp; onDelete: () => void }) {
         style={{
           background: 'none',
           border: 'none',
-          color: hovered ? GLASS.danger : GLASS.textMuted,
+          color: hovered ? GLASS.dangerText : GLASS.textMuted,
           cursor: 'pointer',
           padding: '0 2px',
           fontSize: '1rem',

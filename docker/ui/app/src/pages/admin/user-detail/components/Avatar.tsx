@@ -18,8 +18,8 @@ export function Avatar({ name, size = 64 }: AvatarProps) {
         width: size,
         height: size,
         borderRadius: size * 0.25,
-        background: `linear-gradient(135deg, ${color}30 0%, ${color}18 100%)`,
-        border: `2px solid ${color}50`,
+        background: `linear-gradient(135deg, color-mix(in srgb, ${color} 19%, transparent) 0%, color-mix(in srgb, ${color} 9%, transparent) 100%)`,
+        border: `2px solid color-mix(in srgb, ${color} 31%, transparent)`,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -28,7 +28,7 @@ export function Avatar({ name, size = 64 }: AvatarProps) {
         color,
         flexShrink: 0,
         letterSpacing: '-0.02em',
-        boxShadow: `0 0 24px ${color}20`,
+        boxShadow: `0 0 24px color-mix(in srgb, ${color} 13%, transparent)`,
       }}
     >
       {name.charAt(0).toUpperCase()}

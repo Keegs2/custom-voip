@@ -34,11 +34,11 @@ export function autoRechargePosture(ar?: AutoRechargeSettings | null): AutoRecha
 export function rechargeChip(ar?: AutoRechargeSettings | null): { color: string; label: string } {
   switch (autoRechargePosture(ar)) {
     case 'armed':
-      return { color: GLASS.success, label: 'Auto-recharge armed' };
+      return { color: GLASS.successText, label: 'Auto-recharge armed' };
     case 'requires_action':
-      return { color: GLASS.warning, label: 'Action required' };
+      return { color: GLASS.warningText, label: 'Action required' };
     case 'failed':
-      return { color: GLASS.danger, label: 'Auto-recharge failed' };
+      return { color: GLASS.dangerText, label: 'Auto-recharge failed' };
     default:
       return { color: GLASS.textFaint, label: 'Auto-recharge off' };
   }
@@ -48,11 +48,11 @@ export function rechargeChip(ar?: AutoRechargeSettings | null): { color: string;
 export function rechargeChipShort(ar?: AutoRechargeSettings | null): { color: string; label: string } {
   switch (autoRechargePosture(ar)) {
     case 'armed':
-      return { color: GLASS.success, label: 'Armed' };
+      return { color: GLASS.successText, label: 'Armed' };
     case 'requires_action':
-      return { color: GLASS.warning, label: 'Action req.' };
+      return { color: GLASS.warningText, label: 'Action req.' };
     case 'failed':
-      return { color: GLASS.danger, label: 'Failed' };
+      return { color: GLASS.dangerText, label: 'Failed' };
     default:
       return { color: GLASS.textFaint, label: 'Off' };
   }

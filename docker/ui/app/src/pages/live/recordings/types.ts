@@ -17,7 +17,7 @@ export const KIND_OPTIONS: { value: KindFilter; label: string }[] = [
 
 /** Semantic chip colour per recording kind (status colour, not the page accent). */
 export const KIND_COLOR: Record<RecordingKind, string> = {
-  programmable: '#c084fc',
+  programmable: 'var(--t-violet)',
   call: GLASS.blue,
   conference: GLASS.green,
 };

@@ -44,7 +44,7 @@ export function QueueRow({ queue, index, isOpen, onToggle }: QueueRowProps) {
           color={GLASS.textFaint}
           style={{ transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)', transition: 'transform 0.2s', flexShrink: 0 }}
         />
-        <Users size={15} color={GLASS.blue} style={{ flexShrink: 0 }} />
+        <Users size={15} color={GLASS.accentText} style={{ flexShrink: 0 }} />
         <span style={{ flex: 1, fontSize: '0.9rem', fontWeight: 600, color: GLASS.text }}>{queue.name}</span>
         <span
           style={{
@@ -62,7 +62,7 @@ export function QueueRow({ queue, index, isOpen, onToggle }: QueueRowProps) {
         </span>
       </button>
       {isOpen && (
-        <div style={{ padding: '0 18px 16px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+        <div style={{ padding: '0 18px 16px', borderTop: '1px solid var(--t-line-soft)' }}>
           <QueueMembersPanel name={queue.name} />
         </div>
       )}

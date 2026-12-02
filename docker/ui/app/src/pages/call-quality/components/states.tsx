@@ -10,7 +10,7 @@ import { IconError } from './icons';
 export function ErrorBanner({ onRetry }: { onRetry: () => void }) {
   return (
     <GlassPanel padding="16px 20px" accent={GLASS.danger}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: GLASS.danger, fontSize: '0.85rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: GLASS.dangerText, fontSize: '0.85rem' }}>
         <IconError />
         <span style={{ color: GLASS.text }}>Unable to load CDR data. The CDR service may be unavailable.</span>
         <button
@@ -23,7 +23,7 @@ export function ErrorBanner({ onRetry }: { onRetry: () => void }) {
             borderRadius: 8,
             border: `1px solid ${hexToRgba(GLASS.danger, 0.4)}`,
             background: hexToRgba(GLASS.danger, 0.12),
-            color: GLASS.danger,
+            color: GLASS.dangerText,
             cursor: 'pointer',
             fontFamily: 'inherit',
           }}

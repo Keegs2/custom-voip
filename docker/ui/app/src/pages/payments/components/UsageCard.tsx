@@ -35,7 +35,7 @@ export function UsageCard({ usage }: { usage: UsageSummary }) {
       <div style={{ marginBottom: 18 }}>
         <div style={sectionEyebrow()}>Metered usage · money out</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ color: GLASS.accent }}><IconTrend /></span>
+          <span style={{ color: GLASS.accentText }}><IconTrend /></span>
           <h2 style={sectionTitle}>Usage</h2>
         </div>
         <p style={sectionDesc}>Metered spend by rail, aggregated from the ledger — mirrored to Stripe Meters for invoicing while the ledger stays authoritative.</p>

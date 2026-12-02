@@ -70,6 +70,6 @@ function pill(color: string, size: 'sm' | 'md') {
     letterSpacing: '0.05em',
     textTransform: 'uppercase' as const,
     whiteSpace: 'nowrap' as const,
-    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.1)',
+    boxShadow: 'inset 0 1px 0 var(--t-line-soft)',
   };
 }

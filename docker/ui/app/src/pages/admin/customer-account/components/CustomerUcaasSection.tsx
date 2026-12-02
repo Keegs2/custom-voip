@@ -69,11 +69,11 @@ function formatDid(did: string): string {
 // ---------------------------------------------------------------------------
 
 const PRESENCE_COLORS: Record<Extension['presence_status'], string> = {
-  available: '#22c55e',
-  busy: '#ef4444',
-  away: '#f59e0b',
-  dnd: '#a855f7',
-  offline: '#475569',
+  available: 'var(--t-ok-solid)',
+  busy: 'var(--t-danger-solid)',
+  away: 'var(--t-warn-solid)',
+  dnd: 'var(--t-violet)',
+  offline: 'var(--t-line-strong)',
 };
 
 function PresenceDot({ status }: { status: Extension['presence_status'] }) {
@@ -87,7 +87,7 @@ function PresenceDot({ status }: { status: Extension['presence_status'] }) {
         height: 8,
         borderRadius: '50%',
         background: color,
-        boxShadow: status !== 'offline' ? `0 0 5px ${color}99` : 'none',
+        boxShadow: status !== 'offline' ? `0 0 5px color-mix(in srgb, ${color} 60%, transparent)` : 'none',
         flexShrink: 0,
       }}
     />
@@ -173,7 +173,7 @@ function ExtensionRow({ ext, index, accent }: ExtensionRowProps) {
 
   const isAssigned = ext.user_id !== null;
   const isClickable = isAssigned;
-  const baseBg = index % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)';
+  const baseBg = index % 2 === 0 ? 'transparent' : 'var(--t-hover)';
 
   function handleClick() {
     if (isClickable) {
@@ -185,7 +185,7 @@ function ExtensionRow({ ext, index, accent }: ExtensionRowProps) {
     <tr
       onClick={isClickable ? handleClick : undefined}
       style={{
-        borderBottom: '1px solid rgba(255,255,255,0.04)',
+        borderBottom: '1px solid var(--t-line-soft)',
         background: baseBg,
         cursor: isClickable ? 'pointer' : 'default',
         transition: 'background 0.1s',
@@ -210,7 +210,7 @@ function ExtensionRow({ ext, index, accent }: ExtensionRowProps) {
       <td style={{ padding: '8px 14px', minWidth: 160 }}>
         {isAssigned ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ color: GLASS.success, flexShrink: 0 }}>
+            <span style={{ color: GLASS.successText, flexShrink: 0 }}>
               <UserCheckIcon />
             </span>
             <div style={{ minWidth: 0 }}>
@@ -245,13 +245,13 @@ function ExtensionRow({ ext, index, accent }: ExtensionRowProps) {
       <td style={{ padding: '8px 14px', textAlign: 'center' }}>
         <GlassChip
           label={ext.voicemail_enabled ? 'On' : 'Off'}
-          color={ext.voicemail_enabled ? GLASS.success : GLASS.textFaint}
+          color={ext.voicemail_enabled ? GLASS.successText : GLASS.textFaint}
         />
       </td>
 
       {/* DND */}
       <td style={{ padding: '8px 14px', textAlign: 'center' }}>
-        <GlassChip label={ext.dnd ? 'On' : 'Off'} color={ext.dnd ? '#a855f7' : GLASS.textFaint} />
+        <GlassChip label={ext.dnd ? 'On' : 'Off'} color={ext.dnd ? 'var(--t-violet)' : GLASS.textFaint} />
       </td>
 
       {/* Presence */}
@@ -285,7 +285,7 @@ interface CustomerUcaasSectionProps {
   accent?: string;
 }
 
-export function CustomerUcaasSection({ customerId, accent = '#0ea5e9' }: CustomerUcaasSectionProps) {
+export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line)' }: CustomerUcaasSectionProps) {
   const qc = useQueryClient();
   const { toastOk, toastErr } = useToast();
 
@@ -396,7 +396,7 @@ export function CustomerUcaasSection({ customerId, accent = '#0ea5e9' }: Custome
       {/* Extensions table */}
       {!isLoading && extensions.length > 0 && (
         <div style={{ ...tableShell, overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', color: '#cbd5e0' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', color: 'var(--t-text)' }}>
             <thead>
               <tr>
                 {COLUMNS.map((col) => (

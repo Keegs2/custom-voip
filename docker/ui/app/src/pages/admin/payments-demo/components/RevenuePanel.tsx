@@ -62,12 +62,12 @@ export function RevenuePanel({ summary }: { summary: PaymentsSummary }) {
             value={summary.revenue.total_revenue}
             format={(v) => fmtDollars(v)}
             style={{ fontSize: 'clamp(2rem, 5vw, 3.2rem)', fontWeight: 800, fontFamily: MONO, color: GLASS.text, letterSpacing: '-0.02em', lineHeight: 1 }}
-            flashColor="#bfdbfe"
+            flashColor="var(--t-accent-text)"
           />
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
             <GlassChip
               label={summary.reconciled ? 'Ledger reconciled' : 'Reconciliation drift'}
-              color={summary.reconciled ? GLASS.success : GLASS.danger}
+              color={summary.reconciled ? GLASS.successText : GLASS.danger}
               dot
             />
             <span style={{ fontSize: '0.72rem', color: GLASS.textFaint }}>
@@ -83,7 +83,7 @@ export function RevenuePanel({ summary }: { summary: PaymentsSummary }) {
           <AnimatedNumber
             value={summary.usage.total_usage}
             format={(v) => fmtDollars(v)}
-            style={{ fontSize: '1.5rem', fontWeight: 800, fontFamily: MONO, color: GLASS.accentSecondary }}
+            style={{ fontSize: '1.5rem', fontWeight: 800, fontFamily: MONO, color: GLASS.accentText }}
           />
         </div>
       </div>

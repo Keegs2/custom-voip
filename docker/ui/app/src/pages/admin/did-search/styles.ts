@@ -45,7 +45,7 @@ export function heroBadge(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(1.7rem, 3.4vw, 2.4rem)',
     fontWeight: 800,
@@ -53,7 +53,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.08,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -118,8 +118,8 @@ export function th(right = false): CSSProperties {
     letterSpacing: '0.08em',
     padding: '12px 16px',
     whiteSpace: 'nowrap',
-    background: 'rgba(255,255,255,0.025)',
-    borderBottom: '1px solid rgba(255,255,255,0.08)',
+    background: 'var(--t-hover)',
+    borderBottom: '1px solid var(--t-line)',
   };
 }
 
@@ -129,7 +129,7 @@ export function td(opts: { muted?: boolean; right?: boolean } = {}): CSSProperti
     fontSize: '0.82rem',
     color: opts.muted ? GLASS.textMuted : GLASS.text,
     textAlign: opts.right ? 'right' : 'left',
-    borderTop: '1px solid rgba(255,255,255,0.05)',
+    borderTop: '1px solid var(--t-line-soft)',
     verticalAlign: 'middle',
   };
 }
@@ -138,7 +138,7 @@ export const didCell: CSSProperties = {
   fontFamily: MONO,
   fontSize: '0.85rem',
   fontWeight: 700,
-  color: '#93c5fd',
+  color: 'var(--t-accent-text)',
   letterSpacing: '0.03em',
   whiteSpace: 'nowrap',
 };
@@ -161,7 +161,7 @@ export const panelToolbar: CSSProperties = {
   justifyContent: 'space-between',
   gap: 12,
   padding: '14px 18px',
-  borderBottom: '1px solid rgba(255,255,255,0.06)',
+  borderBottom: '1px solid var(--t-line-soft)',
 };
 
 export const countText: CSSProperties = { fontSize: '0.78rem', color: GLASS.textMuted };
@@ -175,7 +175,7 @@ export const filterBar: CSSProperties = {
   flexWrap: 'wrap',
   gap: 10,
   padding: '14px 18px',
-  borderBottom: '1px solid rgba(255,255,255,0.06)',
+  borderBottom: '1px solid var(--t-line-soft)',
   alignItems: 'center',
 };
 
@@ -189,11 +189,11 @@ export function searchWrap(focused: boolean, accent = GLASS.accent): CSSProperti
     gap: 8,
     padding: '8px 12px',
     borderRadius: 10,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -229,9 +229,9 @@ export function selectStyle(active: boolean): CSSProperties {
     appearance: 'none',
     padding: '8px 30px 8px 12px',
     borderRadius: 10,
-    border: '1px solid rgba(255,255,255,0.10)',
+    border: '1px solid var(--t-line)',
     background:
-      'rgba(255,255,255,0.04) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 10px center',
+      'var(--t-hover) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 10px center',
     color: active ? GLASS.text : GLASS.textFaint,
     fontSize: '0.8rem',
     fontFamily: 'inherit',
@@ -250,8 +250,8 @@ export const tabBarWrap: CSSProperties = {
   gap: 4,
   padding: 5,
   borderRadius: 14,
-  background: 'rgba(255,255,255,0.04)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   backdropFilter: 'blur(12px)',
   WebkitBackdropFilter: 'blur(12px)',
 };
@@ -283,14 +283,14 @@ export const groupHeader: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 9,
-  borderTop: '1px solid rgba(255,255,255,0.05)',
-  background: 'rgba(255,255,255,0.02)',
+  borderTop: '1px solid var(--t-line-soft)',
+  background: 'var(--t-hover)',
 };
 
 export const groupName: CSSProperties = {
   fontSize: '0.78rem',
   fontWeight: 700,
-  color: '#93c5fd',
+  color: 'var(--t-accent-text)',
   letterSpacing: '0.02em',
 };
 
@@ -361,6 +361,6 @@ export const dangerNote: CSSProperties = {
   border: `1px solid ${hexToRgba(GLASS.danger, 0.22)}`,
   borderRadius: 10,
   fontSize: '0.75rem',
-  color: '#f87171',
+  color: 'var(--t-danger-fg)',
   lineHeight: 1.55,
 };

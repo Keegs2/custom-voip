@@ -16,10 +16,10 @@ import { IconAgent, IconZap } from '../components/icons';
 import type { X402State, X402Step } from './hooks';
 
 const STEP_META: Record<X402Step['kind'], { color: string; side: 'agent' | 'endpoint'; arrow: string }> = {
-  request: { color: GLASS.accentSecondary, side: 'agent', arrow: '→' },
-  challenge: { color: GLASS.warning, side: 'endpoint', arrow: '←' },
-  retry: { color: GLASS.accentSecondary, side: 'agent', arrow: '→' },
-  settle: { color: GLASS.success, side: 'endpoint', arrow: '←' },
+  request: { color: GLASS.accentText, side: 'agent', arrow: '→' },
+  challenge: { color: GLASS.warningText, side: 'endpoint', arrow: '←' },
+  retry: { color: GLASS.accentText, side: 'agent', arrow: '→' },
+  settle: { color: GLASS.successText, side: 'endpoint', arrow: '←' },
 };
 
 function StepRow({ step, index }: { step: X402Step; index: number }) {
@@ -87,12 +87,12 @@ export function X402Visualizer({
             Crypto-native · USDC on Base
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ color: GLASS.accentSecondary }}><IconAgent /></span>
+            <span style={{ color: GLASS.accentText }}><IconAgent /></span>
             <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: GLASS.text, margin: 0 }}>x402 pay-per-request</h2>
             <DemoBadge size="xs" />
           </div>
           <p style={{ fontSize: '0.82rem', color: GLASS.textMuted, margin: '4px 0 0', lineHeight: 1.5, maxWidth: 560 }}>
-            An agent calls a metered endpoint → <strong style={{ color: GLASS.warning }}>402</strong> challenge → it signs a gasless EIP-3009 authorization → the endpoint settles a micro-charge to our ledger. Payer→payee direct; we never take custody.
+            An agent calls a metered endpoint → <strong style={{ color: GLASS.warningText }}>402</strong> challenge → it signs a gasless EIP-3009 authorization → the endpoint settles a micro-charge to our ledger. Payer→payee direct; we never take custody.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
@@ -104,8 +104,8 @@ export function X402Visualizer({
               style={{
                 padding: '9px 14px',
                 borderRadius: 11,
-                border: '1px solid rgba(255,255,255,0.12)',
-                background: 'rgba(255,255,255,0.03)',
+                border: '1px solid var(--t-line)',
+                background: 'var(--t-hover)',
                 color: GLASS.textMuted,
                 fontSize: '0.8rem',
                 fontWeight: 600,
@@ -151,11 +151,11 @@ export function X402Visualizer({
             textAlign: 'center',
             color: GLASS.textMuted,
             fontSize: '0.85rem',
-            border: '1px dashed rgba(255,255,255,0.12)',
+            border: '1px dashed var(--t-line)',
             borderRadius: 14,
           }}
         >
-          Press <strong style={{ color: GLASS.accentSecondary }}>Run 402 flow</strong> to watch an agent pay for a metered request in real time.
+          Press <strong style={{ color: GLASS.accentText }}>Run 402 flow</strong> to watch an agent pay for a metered request in real time.
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -179,14 +179,14 @@ export function X402Visualizer({
             border: `1px solid ${hexToRgba(GLASS.success, 0.3)}`,
           }}
         >
-          <GlassChip label="Settled" color={GLASS.success} dot />
+          <GlassChip label="Settled" color={GLASS.successText} dot />
           <span style={{ fontSize: '0.85rem', color: GLASS.text, fontWeight: 700, fontFamily: 'ui-monospace, monospace' }}>
             {fmtMicro(state.settlement.charged)} {state.settlement.asset}
           </span>
           <span style={{ fontSize: '0.72rem', color: GLASS.textMuted, fontFamily: 'ui-monospace, monospace' }}>
             {state.settlement.tx_hash.slice(0, 14)}…
           </span>
-          <span style={{ marginLeft: 'auto', fontSize: '0.66rem', color: GLASS.success, fontWeight: 700 }}>
+          <span style={{ marginLeft: 'auto', fontSize: '0.66rem', color: GLASS.successText, fontWeight: 700 }}>
             CDP VERIFIED
           </span>
         </div>

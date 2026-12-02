@@ -12,7 +12,7 @@ export function CommsHero() {
   return (
     <header style={heroWrap}>
       <div style={heroIconRing()}>
-        <IconHeadset size={34} color={GLASS.accent} />
+        <IconHeadset size={34} color={GLASS.accentText} />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
         <h1 style={heroTitle()}>Communications</h1>

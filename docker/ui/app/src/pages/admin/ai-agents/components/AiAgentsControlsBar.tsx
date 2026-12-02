@@ -32,9 +32,9 @@ export function AiAgentsControlsBar({ count, customers, customerId, onCustomerCh
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Bot size={18} style={{ color: GLASS.accent }} />
+            <Bot size={18} style={{ color: GLASS.accentText }} />
             <h2 style={sectionTitle}>AI Voice Agents</h2>
-            {count !== null && <GlassChip label={`${count} agent${count === 1 ? '' : 's'}`} color={GLASS.accent} />}
+            {count !== null && <GlassChip label={`${count} agent${count === 1 ? '' : 's'}`} color={GLASS.accentText} />}
           </div>
           <p style={sectionSubtitle}>In-boundary AI answering — speech, reasoning and voice you can keep entirely in your VPC.</p>
         </div>

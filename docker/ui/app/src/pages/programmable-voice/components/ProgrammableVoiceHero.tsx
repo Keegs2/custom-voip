@@ -12,8 +12,8 @@ export function ProgrammableVoiceHero({ title }: { title: string }) {
   return (
     <header style={{ marginBottom: 28 }}>
       <div style={heroBadge()}>
-        <span style={{ display: 'inline-flex', color: GLASS.accent }}><IconAPI size={13} /></span>
-        <span style={{ fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accent }}>
+        <span style={{ display: 'inline-flex', color: GLASS.accentText }}><IconAPI size={13} /></span>
+        <span style={{ fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accentText }}>
           Programmable Voice
         </span>
       </div>

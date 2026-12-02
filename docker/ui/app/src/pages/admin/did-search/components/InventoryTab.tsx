@@ -179,7 +179,7 @@ export function InventoryTab() {
 
         {/* Pagination */}
         {total > PAGE_SIZE && (
-          <div style={{ ...panelToolbar, borderBottom: 'none', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+          <div style={{ ...panelToolbar, borderBottom: 'none', borderTop: '1px solid var(--t-line-soft)' }}>
             <span style={{ ...countText, color: GLASS.textFaint }}>
               Showing {Math.min(offset + PAGE_SIZE, total).toLocaleString()} of {total.toLocaleString()}
             </span>

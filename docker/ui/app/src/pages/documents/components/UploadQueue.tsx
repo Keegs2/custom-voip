@@ -50,7 +50,7 @@ export function UploadQueue({ queue, onDismiss }: UploadQueueProps) {
             )}
           </div>
           {u.status === 'uploading' && (
-            <div style={{ height: 4, background: 'rgba(255,255,255,0.08)', borderRadius: 99, overflow: 'hidden' }}>
+            <div style={{ height: 4, background: 'var(--t-pressed)', borderRadius: 99, overflow: 'hidden' }}>
               <div
                 style={{
                   height: '100%',
@@ -64,7 +64,7 @@ export function UploadQueue({ queue, onDismiss }: UploadQueueProps) {
             </div>
           )}
           {u.status === 'error' && u.error && (
-            <div style={{ fontSize: '0.72rem', color: GLASS.danger, marginTop: 4 }}>{u.error}</div>
+            <div style={{ fontSize: '0.72rem', color: GLASS.dangerText, marginTop: 4 }}>{u.error}</div>
           )}
         </div>
       ))}

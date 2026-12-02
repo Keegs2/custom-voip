@@ -45,7 +45,7 @@ export function FilterBar({
     <div style={filterBar}>
       {/* Search */}
       <div style={searchWrap(focused)}>
-        <Search size={15} color={focused ? GLASS.accent : GLASS.textFaint} style={{ flexShrink: 0 }} />
+        <Search size={15} color={focused ? GLASS.accentText : GLASS.textFaint} style={{ flexShrink: 0 }} />
         <input
           type="text"
           value={search}

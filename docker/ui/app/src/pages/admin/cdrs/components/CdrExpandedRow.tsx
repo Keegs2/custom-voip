@@ -23,8 +23,8 @@ function fmtDateFull(iso: string | null | undefined): string {
 function DetailItem({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[0.65rem] font-bold uppercase tracking-[0.7px] text-[#94a3b8]">{label}</span>
-      <span className={'text-[0.82rem] text-[#e2e8f0] break-all' + (mono ? ' font-mono' : '')}>{value}</span>
+      <span className="text-[0.65rem] font-bold uppercase tracking-[0.7px] text-[color:var(--t-text-dim)]">{label}</span>
+      <span className={'text-[0.82rem] text-[color:var(--t-text)] break-all' + (mono ? ' font-mono' : '')}>{value}</span>
     </div>
   );
 }
@@ -43,8 +43,8 @@ export function CdrExpandedRow({ cdr, colSpan, onRated }: CdrExpandedRowProps) {
       <td
         colSpan={colSpan}
         style={{
-          background: 'rgba(255,255,255,0.025)',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          background: 'var(--t-hover)',
+          borderBottom: '1px solid var(--t-line-soft)',
           padding: '18px 24px',
           backdropFilter: 'blur(10px)',
           WebkitBackdropFilter: 'blur(10px)',
@@ -67,7 +67,7 @@ export function CdrExpandedRow({ cdr, colSpan, onRated }: CdrExpandedRowProps) {
 
         {(cdr.sbc_id || cdr.sip_from_user || cdr.sip_to_user || cdr.sip_user_agent || cdr.network_addr) && (
           <div className="mt-4 pt-3 border-t border-white/10">
-            <p className="text-[0.65rem] font-bold uppercase tracking-[0.7px] text-[#94a3b8] mb-3">SIP Details</p>
+            <p className="text-[0.65rem] font-bold uppercase tracking-[0.7px] text-[color:var(--t-text-dim)] mb-3">SIP Details</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-3">
               {cdr.sbc_id && <DetailItem label="SBC" value={cdr.sbc_id} mono />}
               {cdr.network_addr && <DetailItem label="Network Addr" value={cdr.network_addr} mono />}

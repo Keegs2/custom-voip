@@ -54,7 +54,7 @@ export function BalanceHero({ balance, currency, autoRecharge, onAddFunds, isFet
                 justifyContent: 'center',
                 background: hexToRgba(GLASS.accent, 0.12),
                 border: `1px solid ${hexToRgba(GLASS.accent, 0.26)}`,
-                color: GLASS.accent,
+                color: GLASS.accentText,
               }}
             >
               <IconWallet />
@@ -80,12 +80,12 @@ export function BalanceHero({ balance, currency, autoRecharge, onAddFunds, isFet
             value={balance}
             format={(v) => fmtDollars(v)}
             style={heroBalanceValue}
-            flashColor="#bfdbfe"
+            flashColor="var(--t-accent-text)"
           />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
             <GlassChip label={chip.label} color={chip.color} dot />
-            {low && <GlassChip label="Below threshold — recharge pending" color={GLASS.warning} dot />}
+            {low && <GlassChip label="Below threshold — recharge pending" color={GLASS.warningText} dot />}
             <DemoBadge size="xs" />
           </div>
         </div>

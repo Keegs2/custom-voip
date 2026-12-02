@@ -12,11 +12,11 @@ function MarginRow({ entry, colorClass }: MarginRowProps) {
   const pctText = pct != null ? `${pct.toFixed(1)}%` : '--';
 
   return (
-    <div className="flex items-center justify-between py-2 border-b border-[#2a2f45]/50 last:border-0 gap-4">
-      <span className="font-mono text-[0.82rem] font-semibold text-[#e2e8f0] shrink-0">
+    <div className="flex items-center justify-between py-2 border-b border-[color:var(--t-line)]/50 last:border-0 gap-4">
+      <span className="font-mono text-[0.82rem] font-semibold text-[color:var(--t-text)] shrink-0">
         {entry.prefix}
       </span>
-      <span className="text-[0.78rem] text-[#718096] flex-1 truncate">
+      <span className="text-[0.78rem] text-[color:var(--t-text-dim)] flex-1 truncate">
         {entry.description || ''}
       </span>
       <span className={cn('tabular-nums text-[0.82rem] font-bold shrink-0', colorClass)}>
@@ -43,7 +43,7 @@ export function MarginAnalysis({ margins }: MarginAnalysisProps) {
       <Card>
         <CardTitle>Low / Negative Margins</CardTitle>
         {problematic.length === 0 ? (
-          <p className="text-[#718096] text-sm">All margins are healthy</p>
+          <p className="text-[color:var(--t-text-dim)] text-sm">All margins are healthy</p>
         ) : (
           <div>
             {problematic.map((entry) => {
@@ -66,7 +66,7 @@ export function MarginAnalysis({ margins }: MarginAnalysisProps) {
       <Card>
         <CardTitle>Best Margins</CardTitle>
         {best.length === 0 ? (
-          <p className="text-[#718096] text-sm">No data available</p>
+          <p className="text-[color:var(--t-text-dim)] text-sm">No data available</p>
         ) : (
           <div>
             {best.map((entry) => (

@@ -54,8 +54,8 @@ export function RecordingsTable({ recordings }: { recordings: Recording[] }) {
                     width: 32,
                     height: 32,
                     borderRadius: 8,
-                    border: '1px solid rgba(255,255,255,0.10)',
-                    background: 'rgba(255,255,255,0.04)',
+                    border: '1px solid var(--t-line)',
+                    background: 'var(--t-hover)',
                     color: GLASS.textMuted,
                   }}
                 >

@@ -60,20 +60,20 @@ export function MessageBubble({ message, isOwn, isGrouped, isGroup, isLastInGrou
     position: 'relative',
     ...(isOwn
       ? {
-          background: 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)',
-          color: '#fff',
-          boxShadow: '0 2px 12px rgba(59,130,246,0.25)',
+          background: 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-accent) 100%)',
+          color: 'var(--t-text-on-accent)',
+          boxShadow: '0 2px 12px color-mix(in srgb, var(--t-accent) 25%, transparent)',
         }
       : {
-          background: 'rgba(255,255,255,0.05)',
-          border: '1px solid rgba(255,255,255,0.08)',
-          color: '#f1f5f9',
+          background: 'var(--t-hover)',
+          border: '1px solid var(--t-line)',
+          color: 'var(--t-text)',
         }),
     ...(isDeleted
       ? {
           background: 'transparent',
-          border: '1px dashed rgba(255,255,255,0.10)',
-          color: '#334155',
+          border: '1px dashed var(--t-line)',
+          color: 'var(--t-text-faint)',
           fontStyle: 'italic',
           boxShadow: 'none',
         }
@@ -134,8 +134,8 @@ export function MessageBubble({ message, isOwn, isGrouped, isGroup, isLastInGrou
                 width: 32,
                 height: 32,
                 borderRadius: '50%',
-                background: 'rgba(255,255,255,0.06)',
-                border: '2px solid rgba(255,255,255,0.18)',
+                background: 'var(--t-pressed)',
+                border: '2px solid var(--t-line-strong)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -176,14 +176,14 @@ export function MessageBubble({ message, isOwn, isGrouped, isGroup, isLastInGrou
           <span
             style={{
               fontSize: '0.65rem',
-              color: '#334155',
+              color: 'var(--t-text-faint)',
               fontVariantNumeric: 'tabular-nums',
             }}
           >
             {formatTimestamp(message.created_at)}
           </span>
           {isEdited && (
-            <span style={{ fontSize: '0.6rem', color: '#334155', fontStyle: 'italic' }}>
+            <span style={{ fontSize: '0.6rem', color: 'var(--t-text-faint)', fontStyle: 'italic' }}>
               edited
             </span>
           )}

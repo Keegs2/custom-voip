@@ -12,7 +12,7 @@ export function CallPathsTable({ packages }: { packages: CallPathEntry[] }) {
   return (
     <GlassTableWrap>
       <thead>
-        <tr style={{ background: 'rgba(255,255,255,0.025)' }}>
+        <tr style={{ background: 'var(--t-hover)' }}>
           <th style={th}>Package</th>
           <th style={th}>Call Paths</th>
           <th style={th}>Monthly Fee</th>

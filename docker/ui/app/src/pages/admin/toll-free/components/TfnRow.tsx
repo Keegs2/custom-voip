@@ -25,7 +25,7 @@ export function TfnRow({ tfn, selected, onToggleSelect, onView }: TfnRowProps) {
     <tr
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      style={{ background: hover ? 'rgba(255,255,255,0.02)' : 'transparent', transition: 'background 0.12s' }}
+      style={{ background: hover ? 'var(--t-hover)' : 'transparent', transition: 'background 0.12s' }}
     >
       <td style={{ ...td(), width: 44 }}>
         <input
@@ -58,7 +58,7 @@ export function TfnRow({ tfn, selected, onToggleSelect, onView }: TfnRowProps) {
           style={{
             fontSize: '0.72rem',
             fontWeight: 700,
-            color: hover ? GLASS.accent : GLASS.textMuted,
+            color: hover ? GLASS.accentText : GLASS.textMuted,
             background: 'none',
             border: 'none',
             cursor: 'pointer',

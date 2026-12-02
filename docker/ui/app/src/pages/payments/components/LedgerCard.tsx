@@ -102,7 +102,7 @@ export function LedgerCard({ entries, isLoading }: { entries: LedgerEntry[]; isL
                       ...tdMono,
                       textAlign: 'right',
                       fontWeight: 700,
-                      color: amt.positive ? GLASS.success : '#fca5a5',
+                      color: amt.positive ? GLASS.successText : 'var(--t-danger-solid)',
                     }}
                   >
                     {amt.text}

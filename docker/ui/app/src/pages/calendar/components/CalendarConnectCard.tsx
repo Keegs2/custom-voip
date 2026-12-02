@@ -148,7 +148,7 @@ export function CalendarConnectCard({
                 onMouseLeave={(e) => {
                   e.currentTarget.style.color = GLASS.textMuted;
                   e.currentTarget.style.background = 'transparent';
-                  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.10)';
+                  e.currentTarget.style.borderColor = 'var(--t-line)';
                 }}
               >
                 {isDisconnecting ? (

@@ -76,11 +76,11 @@ function rsvpMeta(
 ): { label: string; color: string } | null {
   switch (status) {
     case 'accepted':
-      return { label: 'Accepted', color: GLASS.success };
+      return { label: 'Accepted', color: GLASS.successText };
     case 'declined':
-      return { label: 'Declined', color: GLASS.danger };
+      return { label: 'Declined', color: GLASS.dangerText };
     case 'tentative':
-      return { label: 'Maybe', color: GLASS.warning };
+      return { label: 'Maybe', color: GLASS.warningText };
     case 'needs_action':
       return { label: 'No response', color: GLASS.textMuted };
     case null:
@@ -131,7 +131,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
         style={{
           position: 'absolute',
           inset: 0,
-          background: 'rgba(0,0,0,0.55)',
+          background: 'var(--t-scrim)',
           backdropFilter: 'blur(4px)',
           WebkitBackdropFilter: 'blur(4px)',
         }}
@@ -146,11 +146,11 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
           bottom: 0,
           width: 'min(440px, 100vw)',
           background:
-            'linear-gradient(180deg, rgba(22,25,34,0.92) 0%, rgba(15,17,23,0.95) 100%)',
+            'linear-gradient(180deg, rgba(22,25,34,0.92) 0%, var(--t-surface) 100%)',
           backdropFilter: 'blur(24px) saturate(160%)',
           WebkitBackdropFilter: 'blur(24px) saturate(160%)',
           borderLeft: `1px solid ${hexToRgba(GLASS.accent, 0.22)}`,
-          boxShadow: '-16px 0 48px rgba(0,0,0,0.55)',
+          boxShadow: '-16px 0 48px color-mix(in srgb, var(--u-shadow) 55%, transparent)',
           display: 'flex',
           flexDirection: 'column',
           animation: 'rv-cal-slide-in 0.22s ease',
@@ -165,7 +165,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
             alignItems: 'flex-start',
             gap: 12,
             padding: '22px 24px 16px',
-            borderBottom: '1px solid rgba(255,255,255,0.08)',
+            borderBottom: '1px solid var(--t-line)',
           }}
         >
           <span
@@ -176,7 +176,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
               background: accent,
               marginTop: 6,
               flexShrink: 0,
-              boxShadow: `0 0 8px ${accent}80`,
+              boxShadow: `0 0 8px color-mix(in srgb, ${accent} 50%, transparent)`,
             }}
             aria-hidden="true"
           />
@@ -204,7 +204,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
                     fontWeight: 700,
                     textTransform: 'uppercase',
                     letterSpacing: '0.06em',
-                    color: event.status === 'cancelled' ? GLASS.danger : GLASS.warning,
+                    color: event.status === 'cancelled' ? GLASS.danger : GLASS.warningText,
                   }}
                 >
                   {event.status}
@@ -233,7 +233,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
               padding: 0,
               transition: 'background-color 0.15s, color 0.15s',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = GLASS.text; e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.color = GLASS.text; e.currentTarget.style.background = 'var(--t-pressed)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = GLASS.textMuted; e.currentTarget.style.background = 'transparent'; }}
           >
             ✕
@@ -250,7 +250,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
             flexDirection: 'column',
             gap: 20,
             scrollbarWidth: 'thin',
-            scrollbarColor: 'rgba(255,255,255,0.14) transparent',
+            scrollbarColor: 'var(--t-text-faint) transparent',
           }}
         >
           {/* When */}
@@ -265,7 +265,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
           {event.location && (
             <div>
               <FieldLabel>Location</FieldLabel>
-              <div style={{ fontSize: '0.85rem', color: '#cbd5e0', lineHeight: 1.5, wordBreak: 'break-word' }}>
+              <div style={{ fontSize: '0.85rem', color: 'var(--t-text)', lineHeight: 1.5, wordBreak: 'break-word' }}>
                 {event.location}
               </div>
             </div>
@@ -285,7 +285,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
           {event.organizer && (event.organizer.display_name || event.organizer.email) && (
             <div>
               <FieldLabel>Organizer</FieldLabel>
-              <div style={{ fontSize: '0.85rem', color: '#cbd5e0', lineHeight: 1.4 }}>
+              <div style={{ fontSize: '0.85rem', color: 'var(--t-text)', lineHeight: 1.4 }}>
                 {event.organizer.display_name ?? event.organizer.email}
                 {event.organizer.display_name && event.organizer.email && (
                   <span style={{ color: GLASS.textMuted, fontSize: '0.78rem' }}> · {event.organizer.email}</span>
@@ -309,7 +309,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
                       <span
                         style={{
                           fontSize: '0.8rem',
-                          color: '#cbd5e0',
+                          color: 'var(--t-text)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
@@ -362,7 +362,7 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
 
         {/* Footer — open in provider */}
         {event.html_link && (
-          <div style={{ padding: '14px 24px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ padding: '14px 24px', borderTop: '1px solid var(--t-line)' }}>
             <a
               href={event.html_link}
               target="_blank"

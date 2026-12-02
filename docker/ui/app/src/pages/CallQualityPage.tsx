@@ -74,8 +74,8 @@ export function CallQualityPage() {
       {/* Hero */}
       <header>
         <div style={heroBadge()}>
-          <span style={{ display: 'inline-flex', color: GLASS.accent }}><IconSignal size={14} /></span>
-          <span style={{ fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accent }}>
+          <span style={{ display: 'inline-flex', color: GLASS.accentText }}><IconSignal size={14} /></span>
+          <span style={{ fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accentText }}>
             Call Quality
           </span>
         </div>

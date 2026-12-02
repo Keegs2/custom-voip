@@ -38,7 +38,7 @@ export function DemoBadge({ label = 'Demo · No real money moves', size = 'sm', 
         backdropFilter: 'blur(8px)',
         WebkitBackdropFilter: 'blur(8px)',
         whiteSpace: 'nowrap',
-        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.10), 0 0 18px -8px ${hexToRgba(amber, 0.6)}`,
+        boxShadow: `inset 0 1px 0 var(--t-line-soft), 0 0 18px -8px ${hexToRgba(amber, 0.6)}`,
         ...style,
       }}
     >

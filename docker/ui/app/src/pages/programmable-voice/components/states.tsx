@@ -40,7 +40,7 @@ export function ErrorState() {
       <div
         style={{
           fontSize: '0.875rem',
-          color: '#fca5a5',
+          color: 'var(--t-danger-fg)',
           background: hexToRgba(GLASS.danger, 0.08),
           border: `1px solid ${hexToRgba(GLASS.danger, 0.24)}`,
           borderRadius: 12,

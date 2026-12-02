@@ -62,7 +62,7 @@ const SCENARIOS: ScenarioDef[] = [
     title: 'Simulate agent usage',
     caption: 'An AI agent streams x402 / MPP micro-charges to the ledger.',
     icon: <Bot size={22} strokeWidth={1.8} />,
-    accent: '#a78bfa',
+    accent: 'var(--t-violet)',
   },
   {
     scenario: 'decline',
@@ -141,8 +141,8 @@ export function PaymentsDemoControlPage() {
             style={{
               padding: '14px 16px',
               borderRadius: 12,
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.08)',
+              background: 'var(--t-hover)',
+              border: '1px solid var(--t-line)',
               fontSize: '0.78rem',
               color: GLASS.textMuted,
               lineHeight: 1.55,

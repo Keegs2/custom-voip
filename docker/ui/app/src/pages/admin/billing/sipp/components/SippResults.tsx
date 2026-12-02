@@ -120,7 +120,7 @@ export function SippResults({ response, isRunning, runningTimeout = 60 }: SippRe
           alignItems: 'center',
           gap: 12,
           padding: '16px 24px',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          borderBottom: '1px solid var(--t-line-soft)',
         }}
       >
         <Badge variant={verdictBadgeVariant(verdict)}>{verdict}</Badge>
@@ -150,7 +150,7 @@ export function SippResults({ response, isRunning, runningTimeout = 60 }: SippRe
           <p style={groupLabel}>SIP Message Breakdown</p>
           <GlassTableWrap>
             <thead>
-              <tr style={{ background: 'rgba(255,255,255,0.025)' }}>
+              <tr style={{ background: 'var(--t-hover)' }}>
                 <th style={th}>Message</th>
                 <th style={{ ...th, textAlign: 'right' }}>Count</th>
               </tr>
@@ -172,7 +172,7 @@ export function SippResults({ response, isRunning, runningTimeout = 60 }: SippRe
                 <td style={td}>Timeouts</td>
                 <td
                   style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
-                  className={cn((r.timeouts ?? 0) > 0 ? 'text-red-400' : 'text-[#94a3b8]')}
+                  className={cn((r.timeouts ?? 0) > 0 ? 'text-red-400' : 'text-[color:var(--t-text-dim)]')}
                 >
                   {fmtNum(r.timeouts)}
                 </td>
@@ -181,7 +181,7 @@ export function SippResults({ response, isRunning, runningTimeout = 60 }: SippRe
                 <td style={td}>Unexpected Messages</td>
                 <td
                   style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
-                  className={cn((r.unexpected_msg ?? 0) > 0 ? 'text-amber-300' : 'text-[#94a3b8]')}
+                  className={cn((r.unexpected_msg ?? 0) > 0 ? 'text-amber-300' : 'text-[color:var(--t-text-dim)]')}
                 >
                   {fmtNum(r.unexpected_msg)}
                 </td>

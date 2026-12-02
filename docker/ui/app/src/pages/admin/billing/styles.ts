@@ -34,7 +34,7 @@ export const sectionTitle: CSSProperties = {
   color: GLASS.text,
   margin: 0,
   letterSpacing: '-0.01em',
-  textShadow: '0 1px 10px rgba(0,0,0,0.45)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 45%, transparent)',
 };
 
 export const sectionDesc: CSSProperties = {
@@ -64,8 +64,8 @@ export function glassInput(narrow = false): CSSProperties {
     borderRadius: 10,
     width: narrow ? 96 : '100%',
     boxSizing: 'border-box',
-    border: '1px solid rgba(255,255,255,0.10)',
-    background: 'rgba(8,10,15,0.45)',
+    border: '1px solid var(--t-line)',
+    background: 'var(--t-surface-sunken)',
     color: GLASS.text,
     outline: 'none',
     backdropFilter: 'blur(8px)',
@@ -83,7 +83,7 @@ export function inputFocus(accent = GLASS.accent) {
 }
 
 export function inputBlur(e: FocusEvent<HTMLInputElement>) {
-  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.10)';
+  e.currentTarget.style.borderColor = 'var(--t-line)';
   e.currentTarget.style.boxShadow = 'none';
 }
 
@@ -98,22 +98,22 @@ export const th: CSSProperties = {
   letterSpacing: '0.08em',
   padding: '12px 18px',
   whiteSpace: 'nowrap',
-  borderBottom: '1px solid rgba(255,255,255,0.08)',
+  borderBottom: '1px solid var(--t-line)',
 };
 
 export const td: CSSProperties = {
   padding: '13px 18px',
   fontSize: '0.85rem',
   color: GLASS.text,
-  borderTop: '1px solid rgba(255,255,255,0.05)',
+  borderTop: '1px solid var(--t-line-soft)',
   verticalAlign: 'middle',
 };
 
 // ── Stat tiles ───────────────────────────────────────────────────────────────
 
 export const statTile: CSSProperties = {
-  background: 'rgba(255,255,255,0.03)',
-  border: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   borderRadius: 12,
   padding: '13px 14px',
   backdropFilter: 'blur(8px)',
@@ -136,7 +136,7 @@ export function statTileValue(accent?: string): CSSProperties {
     fontVariantNumeric: 'tabular-nums',
     lineHeight: 1,
     color: accent ?? GLASS.text,
-    textShadow: '0 1px 10px rgba(0,0,0,0.4)',
+    textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 40%, transparent)',
   };
 }
 

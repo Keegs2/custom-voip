@@ -42,8 +42,8 @@ export function NodePalette() {
         gap: 6,
         padding: 12,
         overflowY: 'auto',
-        background: '#13151d',
-        borderRight: '1px solid rgba(42,47,69,0.6)',
+        background: 'var(--t-surface-sunken)',
+        borderRight: '1px solid var(--t-line)',
       }}
     >
       <div
@@ -52,7 +52,7 @@ export function NodePalette() {
           fontWeight: 800,
           letterSpacing: '0.08em',
           textTransform: 'uppercase',
-          color: '#4a5568',
+          color: 'var(--t-text-faint)',
           padding: '2px 2px 6px',
         }}
       >
@@ -80,16 +80,16 @@ export function NodePalette() {
               borderRadius: 9,
               textAlign: 'left',
               cursor: 'grab',
-              color: '#cbd5e1',
-              background: 'rgba(26,29,39,0.9)',
-              border: '1px solid rgba(42,47,69,0.8)',
+              color: 'var(--t-text)',
+              background: 'var(--t-surface)',
+              border: '1px solid var(--t-line)',
               transition: 'border-color 0.15s, background 0.15s',
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.borderColor = `${meta.accent}88`;
+              e.currentTarget.style.borderColor = `color-mix(in srgb, ${meta.accent} 53%, transparent)`;
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.borderColor = 'rgba(42,47,69,0.8)';
+              e.currentTarget.style.borderColor = 'var(--t-line)';
             }}
           >
             <span
@@ -103,7 +103,7 @@ export function NodePalette() {
                 fontSize: '0.74rem',
                 fontWeight: 800,
                 color: meta.accent,
-                background: `${meta.accent}1f`,
+                background: `color-mix(in srgb, ${meta.accent} 12%, transparent)`,
                 flexShrink: 0,
               }}
             >
@@ -114,7 +114,7 @@ export function NodePalette() {
               <span
                 style={{
                   fontSize: '0.6rem',
-                  color: '#64748b',
+                  color: 'var(--t-text-dim)',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',

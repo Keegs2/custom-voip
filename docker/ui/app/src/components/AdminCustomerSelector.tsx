@@ -17,7 +17,7 @@ interface AdminCustomerSelectorProps {
   accountTypes?: string[];
 }
 
-export function AdminCustomerSelector({ selectedCustomerId, onSelect, accent = '#3b82f6', accountTypes }: AdminCustomerSelectorProps) {
+export function AdminCustomerSelector({ selectedCustomerId, onSelect, accent = 'var(--t-accent)', accountTypes }: AdminCustomerSelectorProps) {
   const { isAdmin } = useAuth();
 
   const { data } = useQuery({
@@ -48,7 +48,7 @@ export function AdminCustomerSelector({ selectedCustomerId, onSelect, accent = '
         style={{
           fontSize: '0.75rem',
           fontWeight: 600,
-          color: '#718096',
+          color: 'var(--t-text-dim)',
           textTransform: 'uppercase',
           letterSpacing: '0.06em',
         }}
@@ -62,16 +62,16 @@ export function AdminCustomerSelector({ selectedCustomerId, onSelect, accent = '
           fontSize: '0.85rem',
           padding: '8px 14px',
           borderRadius: 8,
-          border: `1px solid ${selectedCustomerId ? accent + '50' : 'rgba(42,47,69,0.7)'}`,
-          background: '#0d0f15',
-          color: '#e2e8f0',
+          border: `1px solid ${selectedCustomerId ? accent + '50' : 'var(--t-tint)'}`,
+          background: 'var(--t-canvas)',
+          color: 'var(--t-text)',
           outline: 'none',
           minWidth: 240,
           transition: 'border-color 0.15s',
           cursor: 'pointer',
         }}
         onFocus={(e) => { e.currentTarget.style.borderColor = accent; }}
-        onBlur={(e) => { e.currentTarget.style.borderColor = selectedCustomerId ? accent + '50' : 'rgba(42,47,69,0.7)'; }}
+        onBlur={(e) => { e.currentTarget.style.borderColor = selectedCustomerId ? accent + '50' : 'var(--t-tint)'; }}
       >
         <option value="">All Customers</option>
         {customers.map((c) => (
@@ -86,7 +86,7 @@ export function AdminCustomerSelector({ selectedCustomerId, onSelect, accent = '
           onClick={() => onSelect(undefined)}
           style={{
             fontSize: '0.72rem',
-            color: '#718096',
+            color: 'var(--t-text-dim)',
             background: 'none',
             border: 'none',
             cursor: 'pointer',

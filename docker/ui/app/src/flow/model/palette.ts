@@ -20,26 +20,26 @@ export interface NodeMeta {
 }
 
 export const NODE_META: Record<string, NodeMeta> = {
-  entry: { label: 'Call Arrives', accent: '#22d3ee', glyph: '●', blurb: 'Inbound call trigger' },
-  say: { label: 'Say', accent: '#3b82f6', glyph: 'A', blurb: 'Speak text (TTS)' },
-  play: { label: 'Play Audio', accent: '#8b5cf6', glyph: '♪', blurb: 'Play an audio URL' },
-  pause: { label: 'Pause', accent: '#64748b', glyph: '⏸', blurb: 'Wait N seconds' },
-  menu: { label: 'Menu', accent: '#c084fc', glyph: '#', blurb: 'Gather digits, branch per key' },
-  dial: { label: 'Dial', accent: '#4ade80', glyph: '☎', blurb: 'Forward to a destination' },
-  ringGroup: { label: 'Ring Group', accent: '#34d399', glyph: '⇉', blurb: 'Ring several destinations' },
-  schedule: { label: 'Schedule', accent: '#fbbf24', glyph: '◷', blurb: 'Branch by time of day' },
-  condition: { label: 'Condition', accent: '#f59e0b', glyph: '⎇', blurb: 'Branch by caller ID' },
-  route: { label: 'Route', accent: '#fbbf24', glyph: '⌥', blurb: 'Deliver to trunk PBX endpoints' },
-  voicemail: { label: 'Voicemail', accent: '#f59e0b', glyph: '✉', blurb: 'Send caller to voicemail' },
-  record: { label: 'Record', accent: '#f472b6', glyph: '⏺', blurb: 'Record the caller' },
-  redirect: { label: 'Redirect', accent: '#22d3ee', glyph: '↪', blurb: 'Hand control to another flow/URL' },
-  reject: { label: 'Reject', accent: '#ef4444', glyph: '⊘', blurb: 'Reject the call' },
-  hangup: { label: 'Hangup', accent: '#ef4444', glyph: '✕', blurb: 'End the call' },
-  conference: { label: 'Conference', accent: '#fbbf24', glyph: '⊞', blurb: 'Join a conference room' },
+  entry: { label: 'Call Arrives', accent: 'var(--t-accent-line)', glyph: '●', blurb: 'Inbound call trigger' },
+  say: { label: 'Say', accent: 'var(--t-accent)', glyph: 'A', blurb: 'Speak text (TTS)' },
+  play: { label: 'Play Audio', accent: 'var(--t-violet)', glyph: '♪', blurb: 'Play an audio URL' },
+  pause: { label: 'Pause', accent: 'var(--t-text-faint)', glyph: '⏸', blurb: 'Wait N seconds' },
+  menu: { label: 'Menu', accent: 'var(--t-violet)', glyph: '#', blurb: 'Gather digits, branch per key' },
+  dial: { label: 'Dial', accent: 'var(--t-ok-solid)', glyph: '☎', blurb: 'Forward to a destination' },
+  ringGroup: { label: 'Ring Group', accent: 'var(--t-ok-solid)', glyph: '⇉', blurb: 'Ring several destinations' },
+  schedule: { label: 'Schedule', accent: 'var(--t-warn-solid)', glyph: '◷', blurb: 'Branch by time of day' },
+  condition: { label: 'Condition', accent: 'var(--t-warn-solid)', glyph: '⎇', blurb: 'Branch by caller ID' },
+  route: { label: 'Route', accent: 'var(--t-warn-solid)', glyph: '⌥', blurb: 'Deliver to trunk PBX endpoints' },
+  voicemail: { label: 'Voicemail', accent: 'var(--t-warn-solid)', glyph: '✉', blurb: 'Send caller to voicemail' },
+  record: { label: 'Record', accent: 'var(--t-violet)', glyph: '⏺', blurb: 'Record the caller' },
+  redirect: { label: 'Redirect', accent: 'var(--t-accent-line)', glyph: '↪', blurb: 'Hand control to another flow/URL' },
+  reject: { label: 'Reject', accent: 'var(--t-danger-solid)', glyph: '⊘', blurb: 'Reject the call' },
+  hangup: { label: 'Hangup', accent: 'var(--t-danger-solid)', glyph: '✕', blurb: 'End the call' },
+  conference: { label: 'Conference', accent: 'var(--t-warn-solid)', glyph: '⊞', blurb: 'Join a conference room' },
 };
 
 /** Fallback accent for any node type without explicit metadata. */
-export const DEFAULT_ACCENT = '#3b82f6';
+export const DEFAULT_ACCENT = 'var(--t-accent)';
 
 export function nodeAccent(type: NodeType | undefined): string {
   return (type && NODE_META[type]?.accent) || DEFAULT_ACCENT;

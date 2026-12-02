@@ -22,7 +22,7 @@ export function SkeletonCard() {
       </div>
       <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}><ShimmerLine w={170} h={26} /></div>
       <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 22 }}><ShimmerLine w={150} h={24} /></div>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'center', paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'center', paddingTop: 14, borderTop: '1px solid var(--t-line-soft)' }}>
         <ShimmerLine w={80} h={20} />
         <ShimmerLine w={90} h={20} />
       </div>

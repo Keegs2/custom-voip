@@ -41,7 +41,7 @@ export function PageError({ message }: { message: string }) {
             justifyContent: 'center',
             background: hexToRgba(GLASS.danger, 0.12),
             border: `1px solid ${hexToRgba(GLASS.danger, 0.28)}`,
-            color: GLASS.danger,
+            color: GLASS.dangerText,
             fontWeight: 800,
             fontSize: '1.1rem',
           }}
@@ -49,7 +49,7 @@ export function PageError({ message }: { message: string }) {
           !
         </span>
         <div>
-          <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fca5a5' }}>Couldn&rsquo;t load billing</div>
+          <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--t-danger-fg)' }}>Couldn&rsquo;t load billing</div>
           <div style={{ fontSize: '0.82rem', color: GLASS.textMuted, marginTop: 2 }}>{message}</div>
         </div>
       </div>

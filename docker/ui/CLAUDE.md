@@ -849,24 +849,44 @@ times due to hooks placed after conditional early returns.
 
 ## 15. Design System Conventions
 
-The codebase mixes Tailwind utility classes and inline styles. The pattern is:
-- **Structural layout** (flex, grid, gap, margin, padding, min-height): Tailwind classes via `cn()`
-- **Design tokens** (colours, shadows, borders): inline styles using CSS custom values
+**This UI uses the PRODUCTION (RCF-V1) design system** (ported 2026-12-02):
+the same theme tokens, light/dark themes, fonts, app shell, sidebar chrome,
+layout kit and `Select`. The authoritative rulebook is production's
+`docker/ui/CLAUDE.md` §15, §18 (theming) and §20 (layout) on `RCF-V1`
+(`git show origin/RCF-V1:docker/ui/CLAUDE.md`). What matters day to day:
 
-Colour palette used throughout:
-```
-Background:    #0f1117  (page)    #1a1d27 / #13151d  (surface)
-Border:        rgba(42,47,69,0.6)
-Text primary:  #e2e8f0
-Text muted:    #718096 / #94a3b8
-Text faint:    #475569 / #334155
-Accent blue:   #3b82f6
-Success green: #22c55e / #065f46
-Warning amber: #f59e0b
-Danger red:    #ef4444 / #7f1d1d
-```
+- **Colour = theme tokens only.** Every colour is a `--t-*` custom property
+  from `src/styles/theme.css`, defined for light AND dark. CSS:
+  `var(--t-text-dim)`. TSX: `T.*` / `TONE.*` / `CHART.*` / `tMix()` from
+  `src/styles/theme.ts`. Tailwind arbitrary values:
+  `text-[color:var(--t-text-dim)]`. **No hex, `rgb()`/`rgba()` or Tailwind
+  palette colours in new or touched code** — they cannot follow the theme.
+  `node scripts/check-theme-tokens.mjs` checks the token sets stay in sync.
+- **Theme:** `<html data-theme="light|dark">`, stored in localStorage
+  `crag_theme`, OS preference when unset (`contexts/ThemeContext.tsx`,
+  `components/layout/ThemeToggle.tsx`; the no-flash script is in
+  `index.html`). The public home (`/`) is always dark (`data-landing`).
+- **Shell:** `components/layout/AppLayout.tsx` + `Sidebar.tsx` use the `sb-*`
+  / `app-*` classes in `styles/app-shell.css`. The sidebar's CONTENT is this
+  branch's own (every product); the few extra rules are the `sbx-*` classes
+  in `styles/unified-extras.css`. Nav accents are production's three:
+  azure (products), green (Call Quality), amber (Troubleshooting).
+- **The old "glass" kit is now a thin adapter** (`components/glass/`):
+  `GLASS.*` values are theme tokens, `GlassPanel`/`GlassCard` render the
+  production panel recipe (opaque panel, hairline border, card shadow; no
+  blur), `GlassBackground`/`GlassSheen` render nothing, and `hexToRgba()`
+  accepts any CSS colour (it emits `color-mix()`). For TEXT use
+  `GLASS.accentText` / `successText` / `warningText` / `dangerText` (or
+  `textTone()`), never the fill tokens. New code should use `T.*` directly.
+- **Primitives:** `components/ui/` Button, Badge, Card, Modal, Pagination,
+  Spinner, StatCard, TabBar and Table are production's files. `FormField`
+  and the toast files are this branch's (restyled).
+- **SVG:** colours in `fill=` / `stroke=` attributes are `var(--t-*)` strings
+  (verified to resolve in Chrome); prefer `style` for new code.
 
-Active nav items use a coloured gradient background with a matching border and
-glow shadow — each product has its own accent colour defined in `Sidebar.tsx`
-(`#4ade80` for RCF, `#fbbf24` for trunks, `#c084fc` for API, `#22d3ee` for the
-Call Flow Builder).
+**Not yet at production parity** (see the PR description for the list): the
+public home page and the pages production rebuilt on new APIs (dashboard,
+RCF console, Calls & Quality, Reporting, voicemail, IVR, My Account, docs)
+are this branch's own pages re-coloured, not production's page layouts;
+`HaArchitectureViz` keeps its dark-only palette; product copy still says
+"Shale" in places.

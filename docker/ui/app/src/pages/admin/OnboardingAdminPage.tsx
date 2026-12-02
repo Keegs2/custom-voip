@@ -59,7 +59,7 @@ export function OnboardingAdminPage() {
       <header>
         <div style={heroBadge()}>
           <span style={{ width: 7, height: 7, borderRadius: '50%', background: GLASS.accent, boxShadow: `0 0 8px ${GLASS.accent}` }} />
-          <span style={{ fontSize: '0.64rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accent }}>
+          <span style={{ fontSize: '0.64rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accentText }}>
             Customer Onboarding
           </span>
         </div>

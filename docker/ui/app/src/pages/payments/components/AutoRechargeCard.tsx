@@ -66,8 +66,8 @@ function DollarField({
           gap: 4,
           padding: '9px 12px',
           borderRadius: 10,
-          border: `1px solid ${focused ? hexToRgba(GLASS.accent, 0.5) : 'rgba(255,255,255,0.12)'}`,
-          background: 'rgba(8,10,15,0.55)',
+          border: `1px solid ${focused ? hexToRgba(GLASS.accent, 0.5) : 'var(--t-pressed)'}`,
+          background: 'var(--t-surface-sunken)',
           boxShadow: focused ? `0 0 0 3px ${hexToRgba(GLASS.accent, 0.12)}` : 'none',
           opacity: disabled ? 0.5 : 1,
           transition: 'border-color 0.15s, box-shadow 0.15s',
@@ -133,7 +133,7 @@ function AutoRechargeForm({ settings, methods, onSave, saving }: Required<Pick<A
         <div style={{ minWidth: 0 }}>
           <div style={sectionEyebrow()}>Never miss a call · Rail A</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ color: GLASS.accent }}><IconRecharge /></span>
+            <span style={{ color: GLASS.accentText }}><IconRecharge /></span>
             <h2 style={sectionTitle}>Auto-recharge</h2>
             <GlassChip label={rechargeChipShort(settings).label} color={rechargeChipShort(settings).color} dot />
           </div>
@@ -170,8 +170,8 @@ function AutoRechargeForm({ settings, methods, onSave, saving }: Required<Pick<A
               width: '100%',
               padding: '10px 12px',
               borderRadius: 10,
-              border: '1px solid rgba(255,255,255,0.12)',
-              background: 'rgba(8,10,15,0.55)',
+              border: '1px solid var(--t-line)',
+              background: 'var(--t-surface-sunken)',
               color: GLASS.text,
               fontSize: '0.85rem',
               fontFamily: 'inherit',
@@ -197,15 +197,15 @@ function AutoRechargeForm({ settings, methods, onSave, saving }: Required<Pick<A
           marginTop: 18,
           padding: '14px 16px',
           borderRadius: 12,
-          background: enabled ? hexToRgba(GLASS.accent, 0.06) : 'rgba(255,255,255,0.03)',
-          border: `1px solid ${enabled ? hexToRgba(GLASS.accent, 0.2) : 'rgba(255,255,255,0.08)'}`,
+          background: enabled ? hexToRgba(GLASS.accent, 0.06) : 'var(--t-hover)',
+          border: `1px solid ${enabled ? hexToRgba(GLASS.accent, 0.2) : 'var(--t-pressed)'}`,
         }}
       >
         <div style={{ fontSize: '0.84rem', color: GLASS.text, lineHeight: 1.5 }}>
           {enabled ? (
             <>
-              When balance drops below <strong style={{ fontFamily: MONO, color: GLASS.accent }}>{fmtDollars(threshold)}</strong>, add{' '}
-              <strong style={{ fontFamily: MONO, color: GLASS.accent }}>{fmtDollars(amount)}</strong>
+              When balance drops below <strong style={{ fontFamily: MONO, color: GLASS.accentText }}>{fmtDollars(threshold)}</strong>, add{' '}
+              <strong style={{ fontFamily: MONO, color: GLASS.accentText }}>{fmtDollars(amount)}</strong>
               {fundingCard ? (
                 <> from <strong>{fundingCard.brand} •••• {fundingCard.last4}</strong>.</>
               ) : (

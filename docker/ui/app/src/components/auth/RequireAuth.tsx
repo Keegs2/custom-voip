@@ -52,7 +52,7 @@ function FullPageSpinner() {
       style={{
         position: 'fixed',
         inset: 0,
-        background: '#0f1117',
+        background: 'var(--t-canvas)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -71,10 +71,10 @@ function FullPageSpinner() {
           }}
         >
           <style>{`@keyframes auth-spin { to { transform: rotate(360deg); } }`}</style>
-          <circle cx="24" cy="24" r="18" stroke="rgba(59,130,246,0.15)" strokeWidth="4" />
+          <circle cx="24" cy="24" r="18" stroke="color-mix(in srgb, var(--t-accent) 15%, transparent)" strokeWidth="4" />
           <path
             d="M42 24a18 18 0 0 0-18-18"
-            stroke="#3b82f6"
+            stroke="var(--t-accent-line)"
             strokeWidth="4"
             strokeLinecap="round"
           />
@@ -85,7 +85,7 @@ function FullPageSpinner() {
             fontWeight: 600,
             letterSpacing: '0.06em',
             textTransform: 'uppercase',
-            color: '#334155',
+            color: 'var(--t-text-faint)',
           }}
         >
           Authenticating

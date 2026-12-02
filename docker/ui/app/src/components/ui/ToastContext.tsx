@@ -26,10 +26,10 @@ const EXIT_ANIMATION_MS = 200;
 const MAX_VISIBLE = 5;
 
 const VARIANT_COLOR: Record<ToastVariant, string> = {
-  success: '#4ade80',
-  error:   '#ef4444',
-  warning: '#f59e0b',
-  info:    '#3b82f6',
+  success: 'var(--t-ok-solid)',
+  error:   'var(--t-danger-solid)',
+  warning: 'var(--t-warn-solid)',
+  info:    'var(--t-accent)',
 };
 
 // ---------------------------------------------------------------------------
@@ -110,11 +110,11 @@ function ToastCard({ toast, onDismiss }: ToastCardProps) {
         minWidth: 320,
         maxWidth: 420,
         borderRadius: 10,
-        background: 'rgba(19, 21, 29, 0.92)',
+        background: 'var(--t-surface)',
         backdropFilter: 'blur(12px)',
         WebkitBackdropFilter: 'blur(12px)',
-        border: `1px solid ${color}25`,
-        boxShadow: `0 8px 32px rgba(0,0,0,0.4), 0 0 0 1px ${color}10`,
+        border: `1px solid color-mix(in srgb, ${color} 15%, transparent)`,
+        boxShadow: `0 8px 32px color-mix(in srgb, var(--u-shadow) 40%, transparent), 0 0 0 1px color-mix(in srgb, ${color} 6%, transparent)`,
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
@@ -147,7 +147,7 @@ function ToastCard({ toast, onDismiss }: ToastCardProps) {
             <div style={{
               fontSize: '0.85rem',
               fontWeight: 700,
-              color: '#e2e8f0',
+              color: 'var(--t-text)',
               lineHeight: 1.3,
               marginBottom: toast.message ? 3 : 0,
             }}>
@@ -156,7 +156,7 @@ function ToastCard({ toast, onDismiss }: ToastCardProps) {
           )}
           <div style={{
             fontSize: '0.8rem',
-            color: '#94a3b8',
+            color: 'var(--t-text-dim)',
             lineHeight: 1.5,
             wordBreak: 'break-word',
           }}>
@@ -177,8 +177,8 @@ function ToastCard({ toast, onDismiss }: ToastCardProps) {
                 alignItems: 'center',
                 padding: '3px 10px',
                 borderRadius: 999,
-                border: `1px solid ${color}60`,
-                background: `${color}18`,
+                border: `1px solid color-mix(in srgb, ${color} 38%, transparent)`,
+                background: `color-mix(in srgb, ${color} 9%, transparent)`,
                 color: color,
                 fontSize: '0.75rem',
                 fontWeight: 600,
@@ -208,12 +208,12 @@ function ToastCard({ toast, onDismiss }: ToastCardProps) {
             border: 'none',
             background: 'transparent',
             cursor: 'pointer',
-            color: '#475569',
+            color: 'var(--t-text-faint)',
             opacity: hovered ? 1 : 0,
             transition: 'opacity 150ms, color 150ms',
           }}
-          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = '#94a3b8'; }}
-          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = '#475569'; }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = 'var(--t-text-dim)'; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = 'var(--t-text-faint)'; }}
         >
           {/* X icon */}
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
@@ -232,7 +232,7 @@ function ToastCard({ toast, onDismiss }: ToastCardProps) {
             left: 0,
             right: 0,
             height: 2,
-            background: 'rgba(255,255,255,0.06)',
+            background: 'var(--t-pressed)',
           }}
         >
           <div

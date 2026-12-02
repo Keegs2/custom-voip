@@ -167,7 +167,7 @@ export function FilterBar({ filters, onPatch, customers, trunks, isLoading, onSe
           Reset
         </button>
         {total != null && loadedCount != null && (
-          <span style={{ fontSize: '0.72rem', color: '#94a3b8', marginLeft: 4 }}>
+          <span style={{ fontSize: '0.72rem', color: 'var(--t-text-dim)', marginLeft: 4 }}>
             {loadedCount.toLocaleString()} of {total.toLocaleString()} records
           </span>
         )}

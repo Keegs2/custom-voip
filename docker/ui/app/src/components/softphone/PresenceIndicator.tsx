@@ -8,11 +8,11 @@ interface PresenceIndicatorProps {
 }
 
 const STATUS_COLORS: Record<PresenceStatus, string> = {
-  available: '#22c55e',
-  busy:      '#ef4444',
-  away:      '#f59e0b',
-  dnd:       '#ef4444',
-  offline:   '#64748b',
+  available: 'var(--t-ok-solid)',
+  busy:      'var(--t-danger-solid)',
+  away:      'var(--t-warn-solid)',
+  dnd:       'var(--t-danger-solid)',
+  offline:   'var(--t-text-faint)',
 };
 
 const STATUS_LABELS: Record<PresenceStatus, string> = {
@@ -41,8 +41,8 @@ export function PresenceIndicator({ status, size = 8, showLabel = false }: Prese
         flexShrink: 0,
         // DND gets a pulsing ring to distinguish from busy
         boxShadow: status === 'dnd'
-          ? `0 0 0 2px rgba(239,68,68,0.25), 0 0 6px ${color}`
-          : `0 0 4px ${color}80`,
+          ? `0 0 0 2px color-mix(in srgb, var(--t-danger-solid) 25%, transparent), 0 0 6px ${color}`
+          : `0 0 4px color-mix(in srgb, ${color} 50%, transparent)`,
       }}
     />
   );

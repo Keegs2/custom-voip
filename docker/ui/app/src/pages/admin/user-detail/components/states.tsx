@@ -27,7 +27,7 @@ export function ErrorState({ title, message, inset = false }: { title: string; m
         borderRadius: 12,
         background: hexToRgba(GLASS.danger, 0.08),
         border: `1px solid ${hexToRgba(GLASS.danger, 0.22)}`,
-        color: '#f87171',
+        color: 'var(--t-danger-fg)',
         fontSize: '0.875rem',
       }}
     >
@@ -44,7 +44,7 @@ export function BackButton({ label, onClick }: { label: string; onClick: () => v
       type="button"
       onClick={onClick}
       style={backButton}
-      onMouseEnter={(e) => { e.currentTarget.style.color = '#93c5fd'; }}
+      onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t-accent-text)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.color = GLASS.accent; }}
     >
       <IconChevronLeft />

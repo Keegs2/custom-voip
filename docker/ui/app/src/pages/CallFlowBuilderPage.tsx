@@ -15,7 +15,7 @@ import { FlowBuilderShell } from '../flow/FlowBuilderShell';
 
 export function CallFlowBuilderPage() {
   return (
-    <div style={{ height: '100vh', overflow: 'hidden', background: '#0f1117' }}>
+    <div style={{ height: '100vh', overflow: 'hidden', background: 'var(--t-canvas)' }}>
       <Sidebar />
 
       {/* The Sidebar is fixed at 240px on the left; offset the workspace by it
@@ -30,7 +30,7 @@ export function CallFlowBuilderPage() {
           flexDirection: 'column',
           minWidth: 0,
           boxSizing: 'border-box',
-          borderLeft: '1px solid rgba(42,47,69,0.6)',
+          borderLeft: '1px solid var(--t-line)',
         }}
       >
         <FlowBuilderShell />

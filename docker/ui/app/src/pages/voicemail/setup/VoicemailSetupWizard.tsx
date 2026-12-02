@@ -259,7 +259,7 @@ export function VoicemailSetupWizard({ open, onClose, onCreated, customerId }: V
               width: state.step === s ? 22 : 7,
               height: 7,
               borderRadius: 4,
-              background: s <= state.step ? ACCENT : 'rgba(148,163,184,0.25)',
+              background: s <= state.step ? ACCENT : 'var(--t-neutral-bg)',
               transition: 'all 0.2s',
             }}
           />
@@ -314,7 +314,7 @@ export function VoicemailSetupWizard({ open, onClose, onCreated, customerId }: V
 function StepDelivery({ state, dispatch }: { state: WizardState; dispatch: React.Dispatch<Action> }) {
   return (
     <div>
-      <p style={{ color: '#94a3b8', fontSize: '0.85rem', lineHeight: 1.6, marginBottom: 20 }}>
+      <p style={{ color: 'var(--t-text-dim)', fontSize: '0.85rem', lineHeight: 1.6, marginBottom: 20 }}>
         How should callers reach this voicemail box? Both options keep the number on
         our platform, so messages route deterministically — no carrier setup required.
       </p>
@@ -360,9 +360,9 @@ function DeliveryCard({
         padding: 18,
         borderRadius: 14,
         cursor: 'pointer',
-        background: active ? `linear-gradient(135deg, ${ACCENT}1c 0%, ${ACCENT}0a 100%)` : 'rgba(255,255,255,0.02)',
-        border: `1px solid ${active ? ACCENT + '66' : 'rgba(255,255,255,0.08)'}`,
-        boxShadow: active ? `0 0 18px ${ACCENT}22` : 'none',
+        background: active ? `linear-gradient(135deg, color-mix(in srgb, ${ACCENT} 11%, transparent) 0%, color-mix(in srgb, ${ACCENT} 4%, transparent) 100%)` : 'var(--t-hover)',
+        border: `1px solid ${active ? ACCENT + '66' : 'var(--t-pressed)'}`,
+        boxShadow: active ? `0 0 18px color-mix(in srgb, ${ACCENT} 13%, transparent)` : 'none',
         transition: 'all 0.15s',
         fontFamily: 'inherit',
         display: 'flex',
@@ -378,15 +378,15 @@ function DeliveryCard({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: active ? ACCENT : '#64748b',
-          background: active ? `${ACCENT}22` : 'rgba(255,255,255,0.04)',
-          border: `1px solid ${active ? ACCENT + '44' : 'rgba(255,255,255,0.07)'}`,
+          color: active ? ACCENT : 'var(--t-text-faint)',
+          background: active ? `color-mix(in srgb, ${ACCENT} 13%, transparent)` : 'var(--t-hover)',
+          border: `1px solid ${active ? ACCENT + '44' : 'var(--t-pressed)'}`,
         }}
       >
         {icon}
       </span>
-      <span style={{ fontSize: '0.92rem', fontWeight: 700, color: active ? '#f1f5f9' : '#cbd5e0' }}>{title}</span>
-      <span style={{ fontSize: '0.78rem', color: '#718096', lineHeight: 1.55 }}>{body}</span>
+      <span style={{ fontSize: '0.92rem', fontWeight: 700, color: active ? 'var(--t-text)' : 'var(--t-text)' }}>{title}</span>
+      <span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)', lineHeight: 1.55 }}>{body}</span>
     </button>
   );
 }
@@ -428,7 +428,7 @@ function StepNumber({
         {state.buyMode === 'search' ? (
           <>
             <div style={{ position: 'relative', marginBottom: 12 }}>
-              <Search size={15} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#475569' }} />
+              <Search size={15} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--t-text-faint)' }} />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -438,9 +438,9 @@ function StepNumber({
                   boxSizing: 'border-box',
                   padding: '9px 12px 9px 34px',
                   borderRadius: 9,
-                  border: '1px solid rgba(255,255,255,0.1)',
-                  background: 'rgba(15,17,23,0.8)',
-                  color: '#e2e8f0',
+                  border: '1px solid var(--t-line)',
+                  background: 'var(--t-surface)',
+                  color: 'var(--t-text)',
                   fontSize: '0.83rem',
                   outline: 'none',
                 }}
@@ -451,7 +451,7 @@ function StepNumber({
                 <Centered><Loader2 size={20} className="animate-spin" style={{ color: ACCENT }} /></Centered>
               ) : availableDids.length === 0 ? (
                 <Centered>
-                  <span style={{ color: '#64748b', fontSize: '0.82rem' }}>No available numbers match. Try a different area code, or port a number you own.</span>
+                  <span style={{ color: 'var(--t-text-dim)', fontSize: '0.82rem' }}>No available numbers match. Try a different area code, or port a number you own.</span>
                 </Centered>
               ) : (
                 availableDids.map((d) => (
@@ -475,7 +475,7 @@ function StepNumber({
               placeholder="+1XXXXXXXXXX"
               style={inputStyle}
             />
-            <p style={{ color: '#718096', fontSize: '0.76rem', lineHeight: 1.6, marginTop: 10 }}>
+            <p style={{ color: 'var(--t-text-dim)', fontSize: '0.76rem', lineHeight: 1.6, marginTop: 10 }}>
               Enter the number you'd like to bring to us. We'll create the mailbox now
               and our provisioning team will complete the port — the mailbox activates
               once the number lands on the platform.
@@ -489,7 +489,7 @@ function StepNumber({
   // ── attached ──
   return (
     <div>
-      <p style={{ color: '#94a3b8', fontSize: '0.83rem', lineHeight: 1.6, marginBottom: 14 }}>
+      <p style={{ color: 'var(--t-text-dim)', fontSize: '0.83rem', lineHeight: 1.6, marginBottom: 14 }}>
         Pick one of your existing revup numbers. Voicemail becomes its no-answer /
         busy fallback — the rest of its routing is unchanged.
       </p>
@@ -498,7 +498,7 @@ function StepNumber({
           <Centered><Loader2 size={20} className="animate-spin" style={{ color: ACCENT }} /></Centered>
         ) : attachableNumbers.length === 0 ? (
           <Centered>
-            <span style={{ color: '#64748b', fontSize: '0.82rem', lineHeight: 1.6 }}>
+            <span style={{ color: 'var(--t-text-dim)', fontSize: '0.82rem', lineHeight: 1.6 }}>
               No eligible RCF or trunk numbers — buy a dedicated voicemail number
               instead, or enter a line manually below.
             </span>
@@ -517,7 +517,7 @@ function StepNumber({
       </div>
 
       {/* Manual fallback — covers admin-on-behalf and any gaps */}
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 14 }}>
+      <div style={{ borderTop: '1px solid var(--t-line-soft)', paddingTop: 14 }}>
         <label style={labelStyle}>Or enter a line manually</label>
         <div style={{ display: 'flex', gap: 8 }}>
           <select
@@ -557,9 +557,9 @@ function ModeTab({ active, onClick, icon, label }: { active: boolean; onClick: (
         fontWeight: 700,
         fontFamily: 'inherit',
         cursor: 'pointer',
-        border: `1px solid ${active ? ACCENT + '55' : 'rgba(255,255,255,0.08)'}`,
-        background: active ? `${ACCENT}1c` : 'transparent',
-        color: active ? ACCENT : '#64748b',
+        border: `1px solid ${active ? ACCENT + '55' : 'var(--t-pressed)'}`,
+        background: active ? `color-mix(in srgb, ${ACCENT} 11%, transparent)` : 'transparent',
+        color: active ? ACCENT : 'var(--t-text-faint)',
       }}
     >
       {icon}
@@ -582,17 +582,17 @@ function NumberRow({ primary, secondary, selected, onClick }: { primary: string;
         cursor: 'pointer',
         fontFamily: 'inherit',
         textAlign: 'left',
-        background: selected ? `${ACCENT}1c` : 'rgba(255,255,255,0.02)',
-        border: `1px solid ${selected ? ACCENT + '66' : 'rgba(255,255,255,0.07)'}`,
+        background: selected ? `color-mix(in srgb, ${ACCENT} 11%, transparent)` : 'var(--t-hover)',
+        border: `1px solid ${selected ? ACCENT + '66' : 'var(--t-pressed)'}`,
         transition: 'all 0.12s',
       }}
     >
       <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#e2e8f0', fontFamily: 'monospace' }}>{primary}</span>
-        <span style={{ fontSize: '0.7rem', color: '#64748b' }}>{secondary}</span>
+        <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--t-text)', fontFamily: 'monospace' }}>{primary}</span>
+        <span style={{ fontSize: '0.7rem', color: 'var(--t-text-dim)' }}>{secondary}</span>
       </span>
       {selected && (
-        <span style={{ width: 22, height: 22, borderRadius: '50%', background: ACCENT, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
+        <span style={{ width: 22, height: 22, borderRadius: '50%', background: ACCENT, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--t-text-on-accent)' }}>
           <Check size={13} strokeWidth={3} />
         </span>
       )}
@@ -648,13 +648,13 @@ function StepPersonalize({
             inputMode="numeric"
             onChange={(e) => dispatch({ type: 'patch', patch: { pin: e.target.value.replace(/\D/g, '') } })}
             placeholder="4–10 digits"
-            style={{ ...inputStyle, borderColor: pinValid ? 'rgba(255,255,255,0.1)' : 'rgba(239,68,68,0.5)' }}
+            style={{ ...inputStyle, borderColor: pinValid ? 'var(--t-line)' : 'color-mix(in srgb, var(--t-danger-solid) 50%, transparent)' }}
           />
-          {!pinValid && <span style={{ fontSize: '0.7rem', color: '#f87171' }}>PIN must be 4–10 digits.</span>}
+          {!pinValid && <span style={{ fontSize: '0.7rem', color: 'var(--t-danger-fg)' }}>PIN must be 4–10 digits.</span>}
         </div>
       </div>
 
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 14 }}>
+      <div style={{ borderTop: '1px solid var(--t-line-soft)', paddingTop: 14 }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer' }}>
           <input
             type="checkbox"
@@ -662,14 +662,14 @@ function StepPersonalize({
             onChange={(e) => dispatch({ type: 'patch', patch: { notifyEmail: e.target.checked } })}
             style={{ width: 16, height: 16, accentColor: ACCENT }}
           />
-          <span style={{ fontSize: '0.85rem', color: '#cbd5e0', fontWeight: 600 }}>Email me when a new message arrives</span>
+          <span style={{ fontSize: '0.85rem', color: 'var(--t-text)', fontWeight: 600 }}>Email me when a new message arrives</span>
         </label>
         {state.notifyEmail && (
           <input
             value={state.notifyEmailAddress}
             onChange={(e) => dispatch({ type: 'patch', patch: { notifyEmailAddress: e.target.value } })}
             placeholder="you@company.com"
-            style={{ ...inputStyle, marginTop: 10, borderColor: emailValid ? 'rgba(255,255,255,0.1)' : 'rgba(239,68,68,0.5)' }}
+            style={{ ...inputStyle, marginTop: 10, borderColor: emailValid ? 'var(--t-line)' : 'color-mix(in srgb, var(--t-danger-solid) 50%, transparent)' }}
           />
         )}
       </div>
@@ -692,7 +692,7 @@ function StepReview({ state }: { state: WizardState }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: '0.95rem', fontWeight: 700, color: '#e2e8f0' }}>Review</span>
+        <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--t-text)' }}>Review</span>
         <EncryptionBadge />
       </div>
 
@@ -703,7 +703,7 @@ function StepReview({ state }: { state: WizardState }) {
           gap: 1,
           borderRadius: 12,
           overflow: 'hidden',
-          border: '1px solid rgba(255,255,255,0.07)',
+          border: '1px solid var(--t-line-soft)',
         }}
       >
         <ReviewRow label="Mailbox" value={state.label || '—'} />
@@ -714,7 +714,7 @@ function StepReview({ state }: { state: WizardState }) {
         <ReviewRow label="Email alerts" value={state.notifyEmail ? state.notifyEmailAddress || 'On' : 'Off'} />
       </div>
 
-      <p style={{ fontSize: '0.78rem', color: '#718096', lineHeight: 1.6 }}>
+      <p style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)', lineHeight: 1.6 }}>
         Every message in this box is encrypted at rest the moment it arrives. You can
         change the name, PIN, greetings and notifications any time from the mailbox.
       </p>
@@ -724,9 +724,9 @@ function StepReview({ state }: { state: WizardState }) {
 
 function ReviewRow({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '11px 14px', background: 'rgba(255,255,255,0.02)' }}>
-      <span style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 600 }}>{label}</span>
-      <span style={{ fontSize: '0.82rem', color: '#e2e8f0', fontWeight: 600, textAlign: 'right' }}>{value}</span>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '11px 14px', background: 'var(--t-hover)' }}>
+      <span style={{ fontSize: '0.76rem', color: 'var(--t-text-dim)', fontWeight: 600 }}>{label}</span>
+      <span style={{ fontSize: '0.82rem', color: 'var(--t-text)', fontWeight: 600, textAlign: 'right' }}>{value}</span>
     </div>
   );
 }
@@ -745,7 +745,7 @@ const labelStyle: React.CSSProperties = {
   display: 'block',
   fontSize: '0.68rem',
   fontWeight: 700,
-  color: '#64748b',
+  color: 'var(--t-text-dim)',
   textTransform: 'uppercase',
   letterSpacing: '0.06em',
   marginBottom: 7,
@@ -756,9 +756,9 @@ const inputStyle: React.CSSProperties = {
   boxSizing: 'border-box',
   padding: '9px 12px',
   borderRadius: 9,
-  border: '1px solid rgba(255,255,255,0.1)',
-  background: 'rgba(15,17,23,0.8)',
-  color: '#e2e8f0',
+  border: '1px solid var(--t-line)',
+  background: 'var(--t-surface)',
+  color: 'var(--t-text)',
   fontSize: '0.84rem',
   outline: 'none',
   fontFamily: 'inherit',

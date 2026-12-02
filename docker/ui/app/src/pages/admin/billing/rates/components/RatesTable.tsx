@@ -25,7 +25,7 @@ function marginRowTint(rate: Rate): string | undefined {
 }
 
 function marginPctClass(pct: number | null | undefined): string {
-  if (pct == null) return 'text-[#94a3b8]';
+  if (pct == null) return 'text-[color:var(--t-text-dim)]';
   if (pct < 0) return 'text-red-400 font-bold';
   if (pct < 15) return 'text-red-400';
   if (pct < 30) return 'text-amber-400';
@@ -33,7 +33,7 @@ function marginPctClass(pct: number | null | undefined): string {
 }
 
 function marginValueClass(val: number | null | undefined): string {
-  if (val == null) return 'text-[#94a3b8]';
+  if (val == null) return 'text-[color:var(--t-text-dim)]';
   return val < 0 ? 'text-red-400' : 'text-green-400';
 }
 
@@ -62,7 +62,7 @@ function SortableTh({ label, sortKey, current, asc, onSort }: SortableThProps) {
           font: 'inherit',
           letterSpacing: 'inherit',
           textTransform: 'inherit',
-          color: isActive ? GLASS.accent : GLASS.textMuted,
+          color: isActive ? GLASS.accentText : GLASS.textMuted,
           background: 'none',
           border: 'none',
           padding: 0,
@@ -82,8 +82,8 @@ const inlineInput: React.CSSProperties = {
   fontSize: '0.82rem',
   padding: '6px 10px',
   borderRadius: 8,
-  border: '1px solid rgba(255,255,255,0.12)',
-  background: 'rgba(8,10,15,0.5)',
+  border: '1px solid var(--t-line)',
+  background: 'var(--t-surface-sunken)',
   color: GLASS.text,
   outline: 'none',
   width: '100%',
@@ -97,7 +97,7 @@ function focusGlow(e: React.FocusEvent<HTMLInputElement>) {
   e.currentTarget.style.boxShadow = `0 0 0 3px ${hexToRgba(GLASS.accent, 0.14)}`;
 }
 function blurGlow(e: React.FocusEvent<HTMLInputElement>) {
-  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.12)';
+  e.currentTarget.style.borderColor = 'var(--t-line)';
   e.currentTarget.style.boxShadow = 'none';
 }
 
@@ -172,7 +172,7 @@ export function RatesTable({ rates }: RatesTableProps) {
   return (
     <GlassTableWrap>
       <thead>
-        <tr style={{ background: 'rgba(255,255,255,0.025)' }}>
+        <tr style={{ background: 'var(--t-hover)' }}>
           <SortableTh label="Prefix" sortKey="prefix" current={sortKey} asc={sortAsc} onSort={handleSort} />
           <SortableTh label="Description" sortKey="description" current={sortKey} asc={sortAsc} onSort={handleSort} />
           <SortableTh label="Sell Rate" sortKey="rate_per_min" current={sortKey} asc={sortAsc} onSort={handleSort} />
@@ -258,7 +258,7 @@ export function RatesTable({ rates }: RatesTableProps) {
               key={rate.id}
               style={{ background: tint, transition: 'background 0.15s' }}
               onMouseEnter={(e) => {
-                (e.currentTarget as HTMLTableRowElement).style.background = 'rgba(255,255,255,0.035)';
+                (e.currentTarget as HTMLTableRowElement).style.background = 'var(--t-hover)';
               }}
               onMouseLeave={(e) => {
                 (e.currentTarget as HTMLTableRowElement).style.background = tint ?? '';

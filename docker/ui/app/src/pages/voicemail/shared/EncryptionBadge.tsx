@@ -51,8 +51,8 @@ export function EncryptionBadge({ size = 'md', label = 'Encrypted at rest' }: En
           gap: compact ? 5 : 7,
           padding: compact ? '3px 8px' : '5px 11px',
           borderRadius: 999,
-          border: `1px solid ${ACCENT}40`,
-          background: `linear-gradient(135deg, ${ACCENT}22 0%, ${ACCENT}0e 100%)`,
+          border: `1px solid color-mix(in srgb, ${ACCENT} 25%, transparent)`,
+          background: `linear-gradient(135deg, color-mix(in srgb, ${ACCENT} 13%, transparent) 0%, color-mix(in srgb, ${ACCENT} 5%, transparent) 100%)`,
           color: ACCENT,
           fontSize: compact ? '0.65rem' : '0.72rem',
           fontWeight: 700,
@@ -60,7 +60,7 @@ export function EncryptionBadge({ size = 'md', label = 'Encrypted at rest' }: En
           cursor: 'pointer',
           fontFamily: 'inherit',
           whiteSpace: 'nowrap',
-          boxShadow: `0 0 12px ${ACCENT}1f`,
+          boxShadow: `0 0 12px color-mix(in srgb, ${ACCENT} 12%, transparent)`,
         }}
       >
         <IconLock size={compact ? 11 : 13} />
@@ -78,12 +78,12 @@ export function EncryptionBadge({ size = 'md', label = 'Encrypted at rest' }: En
             width: 268,
             padding: '12px 14px',
             borderRadius: 12,
-            background: 'rgba(18,21,30,0.92)',
-            border: `1px solid ${ACCENT}30`,
-            boxShadow: '0 18px 48px -12px rgba(0,0,0,0.7)',
+            background: 'var(--t-surface)',
+            border: `1px solid color-mix(in srgb, ${ACCENT} 19%, transparent)`,
+            boxShadow: '0 18px 48px -12px color-mix(in srgb, var(--u-shadow) 70%, transparent)',
             backdropFilter: 'blur(18px) saturate(160%)',
             WebkitBackdropFilter: 'blur(18px) saturate(160%)',
-            color: '#cbd5e0',
+            color: 'var(--t-text)',
             fontSize: '0.74rem',
             lineHeight: 1.55,
             fontWeight: 400,
@@ -92,7 +92,7 @@ export function EncryptionBadge({ size = 'md', label = 'Encrypted at rest' }: En
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 6 }}>
             <span style={{ color: ACCENT, display: 'flex' }}><IconLock size={14} /></span>
-            <span style={{ fontWeight: 700, color: '#e2e8f0', fontSize: '0.78rem' }}>
+            <span style={{ fontWeight: 700, color: 'var(--t-text)', fontSize: '0.78rem' }}>
               Your messages are encrypted
             </span>
           </div>

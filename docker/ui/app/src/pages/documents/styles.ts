@@ -41,7 +41,7 @@ export function glassColumn(extra: CSSProperties = {}): CSSProperties {
 }
 
 export const sectionDivider: CSSProperties = {
-  borderBottom: '1px solid rgba(255,255,255,0.07)',
+  borderBottom: '1px solid var(--t-line-soft)',
   flexShrink: 0,
 };
 
@@ -53,7 +53,7 @@ export const railHeader: CSSProperties = {
   alignItems: 'center',
   justifyContent: 'space-between',
   flexShrink: 0,
-  borderBottom: '1px solid rgba(255,255,255,0.07)',
+  borderBottom: '1px solid var(--t-line-soft)',
 };
 
 export const railLabel: CSSProperties = {
@@ -94,7 +94,7 @@ export function folderRow(selected: boolean, depth = 0, accent = GLASS.accent): 
     background: selected
       ? `linear-gradient(135deg, ${hexToRgba(accent, 0.18)} 0%, ${hexToRgba(accent, 0.08)} 100%)`
       : 'transparent',
-    color: selected ? '#bfdbfe' : GLASS.textMuted,
+    color: selected ? 'var(--t-accent-text)' : GLASS.textMuted,
     boxShadow: selected ? `inset 0 0 0 1px ${hexToRgba(accent, 0.22)}` : 'none',
     transition: 'background 0.14s, color 0.14s',
   };
@@ -104,7 +104,7 @@ export const folderCountChip: CSSProperties = {
   fontSize: '0.62rem',
   fontWeight: 600,
   color: GLASS.textMuted,
-  background: 'rgba(255,255,255,0.07)',
+  background: 'var(--t-pressed)',
   borderRadius: 5,
   padding: '1px 6px',
   flexShrink: 0,
@@ -118,7 +118,7 @@ export const headerBar: CSSProperties = {
   alignItems: 'center',
   gap: 14,
   flexShrink: 0,
-  borderBottom: '1px solid rgba(255,255,255,0.07)',
+  borderBottom: '1px solid var(--t-line-soft)',
 };
 
 export function breadcrumbBtn(active: boolean): CSSProperties {
@@ -150,11 +150,11 @@ export function searchWrap(focused: boolean, accent = GLASS.accent): CSSProperti
     gap: 8,
     padding: '8px 12px',
     borderRadius: 11,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(10px)',
     WebkitBackdropFilter: 'blur(10px)',
     transition: 'border-color 0.16s, box-shadow 0.16s',
@@ -178,8 +178,8 @@ export const viewToggleWrap: CSSProperties = {
   gap: 3,
   padding: 3,
   borderRadius: 10,
-  background: 'rgba(255,255,255,0.04)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   flexShrink: 0,
 };
 
@@ -208,7 +208,7 @@ export function uploadBtn(hovered: boolean, accent = GLASS.accent): CSSPropertie
     border: 'none',
     cursor: 'pointer',
     flexShrink: 0,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.85rem',
     fontWeight: 700,
     fontFamily: 'inherit',
@@ -239,7 +239,7 @@ export const listHeader: CSSProperties = {
   gridTemplateColumns: LIST_GRID,
   gap: 12,
   padding: '10px 22px',
-  borderBottom: '1px solid rgba(255,255,255,0.06)',
+  borderBottom: '1px solid var(--t-line-soft)',
   flexShrink: 0,
 };
 
@@ -261,8 +261,8 @@ export function docRow(hovered: boolean): CSSProperties {
     alignItems: 'center',
     gap: 12,
     padding: '11px 22px',
-    borderBottom: '1px solid rgba(255,255,255,0.05)',
-    background: hovered ? 'rgba(255,255,255,0.04)' : 'transparent',
+    borderBottom: '1px solid var(--t-line-soft)',
+    background: hovered ? 'var(--t-hover)' : 'transparent',
     transition: 'background 0.12s',
     cursor: 'default',
   };
@@ -301,7 +301,7 @@ export function tagChip(accent = GLASS.accent): CSSProperties {
     fontSize: '0.6rem',
     fontWeight: 700,
     letterSpacing: '0.05em',
-    color: '#93c5fd',
+    color: 'var(--t-accent-text)',
     background: hexToRgba(accent, 0.14),
     border: `1px solid ${hexToRgba(accent, 0.22)}`,
     borderRadius: 5,
@@ -311,7 +311,7 @@ export function tagChip(accent = GLASS.accent): CSSProperties {
 
 export function iconActionBtn(active: boolean): CSSProperties {
   return {
-    background: active ? 'rgba(255,255,255,0.08)' : 'none',
+    background: active ? 'var(--t-pressed)' : 'none',
     border: 'none',
     cursor: 'pointer',
     color: active ? GLASS.text : GLASS.textMuted,
@@ -333,11 +333,11 @@ export const menuSurface: CSSProperties = {
   background: 'rgba(20,24,34,0.92)',
   backdropFilter: 'blur(16px) saturate(160%)',
   WebkitBackdropFilter: 'blur(16px) saturate(160%)',
-  border: '1px solid rgba(255,255,255,0.12)',
+  border: '1px solid var(--t-line)',
   borderRadius: 12,
   padding: '5px 0',
   minWidth: 180,
-  boxShadow: '0 18px 48px -12px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.08)',
+  boxShadow: '0 18px 48px -12px color-mix(in srgb, var(--u-shadow) 70%, transparent), inset 0 1px 0 var(--t-line-soft)',
 };
 
 export function menuItem(danger = false): CSSProperties {
@@ -348,7 +348,7 @@ export function menuItem(danger = false): CSSProperties {
     width: '100%',
     background: 'none',
     border: 'none',
-    color: danger ? GLASS.danger : GLASS.textMuted,
+    color: danger ? GLASS.dangerText : GLASS.textMuted,
     fontSize: '0.8rem',
     fontWeight: 500,
     padding: '8px 14px',
@@ -363,7 +363,7 @@ export function menuItem(danger = false): CSSProperties {
 export const inlineEditInput: CSSProperties = {
   flex: 1,
   minWidth: 0,
-  background: 'rgba(8,10,15,0.5)',
+  background: 'var(--t-surface-sunken)',
   border: `1px solid ${hexToRgba(GLASS.accent, 0.5)}`,
   borderRadius: 7,
   color: GLASS.text,
@@ -386,8 +386,8 @@ export function fieldInput(focused: boolean, accent = GLASS.accent): CSSProperti
   return {
     width: '100%',
     boxSizing: 'border-box',
-    background: 'rgba(8,10,15,0.45)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.5) : 'rgba(255,255,255,0.12)'}`,
+    background: 'var(--t-surface-sunken)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.5) : 'var(--t-pressed)'}`,
     borderRadius: 10,
     color: GLASS.text,
     fontSize: '0.875rem',
@@ -404,7 +404,7 @@ export function primaryBtn(enabled = true, accent = GLASS.accent): CSSProperties
     padding: '9px 20px',
     borderRadius: 10,
     border: 'none',
-    color: '#fff',
+    color: 'var(--t-text-strong)',
     fontSize: '0.85rem',
     fontWeight: 700,
     fontFamily: 'inherit',
@@ -419,8 +419,8 @@ export function primaryBtn(enabled = true, accent = GLASS.accent): CSSProperties
 export const ghostBtn: CSSProperties = {
   padding: '9px 20px',
   borderRadius: 10,
-  background: 'rgba(255,255,255,0.05)',
-  border: '1px solid rgba(255,255,255,0.12)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   color: GLASS.textMuted,
   fontSize: '0.85rem',
   fontWeight: 600,
@@ -432,7 +432,7 @@ export const modalBackdrop: CSSProperties = {
   position: 'fixed',
   inset: 0,
   zIndex: 500,
-  background: 'rgba(0,0,0,0.62)',
+  background: 'var(--t-scrim)',
   backdropFilter: 'blur(5px)',
   WebkitBackdropFilter: 'blur(5px)',
   display: 'flex',
@@ -446,7 +446,7 @@ export function modalPanel(width: number): CSSProperties {
     ...glassSurface({ radius: 18, blur: 22 }),
     width,
     maxWidth: 'calc(100vw - 40px)',
-    background: 'linear-gradient(180deg, rgba(28,31,43,0.96) 0%, rgba(18,20,28,0.97) 100%)',
+    background: 'linear-gradient(180deg, var(--t-surface) 0%, rgba(18,20,28,0.97) 100%)',
   };
 }
 
@@ -454,7 +454,7 @@ export function modalPanel(width: number): CSSProperties {
 
 export function dropZone(dragOver: boolean, accent = GLASS.accent): CSSProperties {
   return {
-    border: `2px dashed ${dragOver ? hexToRgba(accent, 0.6) : 'rgba(255,255,255,0.12)'}`,
+    border: `2px dashed ${dragOver ? hexToRgba(accent, 0.6) : 'var(--t-pressed)'}`,
     borderRadius: 14,
     padding: '34px 24px',
     display: 'flex',
@@ -462,7 +462,7 @@ export function dropZone(dragOver: boolean, accent = GLASS.accent): CSSPropertie
     alignItems: 'center',
     gap: 12,
     cursor: 'pointer',
-    background: dragOver ? hexToRgba(accent, 0.06) : 'rgba(255,255,255,0.02)',
+    background: dragOver ? hexToRgba(accent, 0.06) : 'var(--t-hover)',
     transition: 'border-color 0.15s, background 0.15s',
     userSelect: 'none',
     margin: '4px 22px 22px',
@@ -474,8 +474,8 @@ export function dropIcon(dragOver: boolean, accent = GLASS.accent): CSSPropertie
     width: 52,
     height: 52,
     borderRadius: 14,
-    background: dragOver ? hexToRgba(accent, 0.18) : 'rgba(255,255,255,0.04)',
-    border: `1px solid ${dragOver ? hexToRgba(accent, 0.4) : 'rgba(255,255,255,0.08)'}`,
+    background: dragOver ? hexToRgba(accent, 0.18) : 'var(--t-hover)',
+    border: `1px solid ${dragOver ? hexToRgba(accent, 0.4) : 'var(--t-pressed)'}`,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -524,12 +524,12 @@ export function gridPreview(isImage: boolean, iconColor: string): CSSProperties 
   return {
     height: 104,
     background: isImage
-      ? 'rgba(255,255,255,0.03)'
+      ? 'var(--t-hover)'
       : `linear-gradient(135deg, ${hexToRgba(iconColor, 0.1)} 0%, transparent 100%)`,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    borderBottom: '1px solid rgba(255,255,255,0.07)',
+    borderBottom: '1px solid var(--t-line-soft)',
     cursor: 'pointer',
     overflow: 'hidden',
   };

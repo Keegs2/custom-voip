@@ -123,14 +123,14 @@ function CanvasInner() {
       maxZoom={2}
       deleteKeyCode={['Backspace', 'Delete']}
       proOptions={{ hideAttribution: true }}
-      style={{ background: '#0f1117' }}
+      style={{ background: 'var(--t-canvas)' }}
     >
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#2a2f45" />
+      <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--t-line-strong)" />
       <MiniMap
         pannable
         zoomable
-        style={{ background: '#13151d', border: '1px solid rgba(42,47,69,0.8)' }}
-        maskColor="rgba(15,17,23,0.6)"
+        style={{ background: 'var(--t-surface-sunken)', border: '1px solid var(--t-line)' }}
+        maskColor="var(--t-surface-sunken)"
         nodeColor={(n) => nodeAccent(n.type as NodeType)}
       />
       <Controls />

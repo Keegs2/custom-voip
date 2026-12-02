@@ -16,23 +16,29 @@ interface TdProps {
   colSpan?: number;
 }
 
-/** Scrollable table wrapper with rounded border */
+interface TrProps {
+  children: React.ReactNode;
+  className?: string;
+}
+
+/** Scrollable table wrapper — a raised panel (theme tokens, .glass-surface) */
 export function TableWrap({ children, className }: TableProps) {
   return (
     <div
-      className={cn(
-        'overflow-x-auto rounded-xl',
-        className,
-      )}
-      style={{
-        border: '1px solid rgba(42,47,69,0.6)',
-        boxShadow: '0 4px 16px rgba(0,0,0,0.25)',
-        borderRadius: 12,
-      }}
+      className={cn('glass-surface overflow-x-auto', className)}
+      style={{ borderRadius: 14 }}
     >
       {children}
     </div>
   );
+}
+
+/**
+ * Table row with a cheap per-row hover (tint + azure leading edge). Safe for
+ * long lists. Behaviour lives in the .glass-row-hover CSS class.
+ */
+export function Tr({ children, className }: TrProps) {
+  return <tr className={cn('glass-row-hover', className)}>{children}</tr>;
 }
 
 export function Table({ children, className }: TableProps) {
@@ -46,11 +52,13 @@ export function Table({ children, className }: TableProps) {
 }
 
 export function Thead({ children, className }: TableProps) {
+  // Quiet header band — the panel tint + a hairline underline.
   return (
     <thead
       className={cn(className)}
       style={{
-        background: 'rgba(19,21,29,0.9)',
+        background: 'var(--t-tint)',
+        boxShadow: 'inset 0 -1px 0 0 var(--t-line)',
       }}
     >
       {children}
@@ -68,11 +76,10 @@ export function Th({ children, className }: ThProps) {
       style={{
         padding: '14px 20px',
         fontSize: '0.68rem',
-        fontWeight: 700,
+        fontWeight: 600,
         textTransform: 'uppercase',
-        letterSpacing: '0.08em',
-        color: '#64748b',
-        borderBottom: '1px solid rgba(42,47,69,0.6)',
+        letterSpacing: '0.05em',
+        color: 'var(--t-text-dim)',
       }}
     >
       {children}
@@ -81,6 +88,7 @@ export function Th({ children, className }: ThProps) {
 }
 
 export function Td({ children, className, colSpan }: TdProps) {
+  // Row separation is a soft inset hairline + the hover tint.
   return (
     <td
       colSpan={colSpan}
@@ -90,7 +98,7 @@ export function Td({ children, className, colSpan }: TdProps) {
       )}
       style={{
         padding: '14px 20px',
-        borderBottom: '1px solid rgba(42,47,69,0.35)',
+        boxShadow: 'inset 0 -1px 0 0 var(--t-line-soft)',
       }}
     >
       {children}

@@ -104,8 +104,8 @@ export function QualityTrendChart({ points, accent, label, formatY, yMin, yMax }
 
           {gridLines.map(({ y, value }) => (
             <g key={value}>
-              <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="rgba(255,255,255,0.06)" strokeWidth={1} />
-              <text x={PAD_L - 6} y={y + 4} textAnchor="end" fontSize={9} fill="#94a3b8" fontFamily="system-ui, -apple-system, sans-serif">
+              <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="var(--t-line-soft)" strokeWidth={1} />
+              <text x={PAD_L - 6} y={y + 4} textAnchor="end" fontSize={9} fill="var(--t-text-dim)" fontFamily="system-ui, -apple-system, sans-serif">
                 {formatY(value)}
               </text>
             </g>
@@ -121,7 +121,7 @@ export function QualityTrendChart({ points, accent, label, formatY, yMin, yMax }
             if (c.y == null) return null;
             return (
               <g key={c.point.date}>
-                <circle cx={c.x} cy={c.y} r={2.5} fill="#0f1117" stroke={accent} strokeWidth={1.5} />
+                <circle cx={c.x} cy={c.y} r={2.5} fill="var(--t-canvas)" stroke={accent} strokeWidth={1.5} />
                 <title>{c.point.label}: {c.point.value != null ? formatY(c.point.value) : '—'}</title>
               </g>
             );
@@ -130,7 +130,7 @@ export function QualityTrendChart({ points, accent, label, formatY, yMin, yMax }
           {coords.map((c, i) => {
             if (i % LABEL_EVERY !== 0) return null;
             return (
-              <text key={c.point.date} x={c.x} y={H - 6} textAnchor="middle" fontSize={9} fill="#94a3b8" fontFamily="system-ui, -apple-system, sans-serif">
+              <text key={c.point.date} x={c.x} y={H - 6} textAnchor="middle" fontSize={9} fill="var(--t-text-dim)" fontFamily="system-ui, -apple-system, sans-serif">
                 {c.point.label}
               </text>
             );

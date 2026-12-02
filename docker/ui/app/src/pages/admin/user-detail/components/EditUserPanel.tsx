@@ -113,8 +113,8 @@ export function EditUserPanel({ userId, user, onSuccess, onCancel }: EditUserPan
           onClick={() => void f.handleSave()}
           disabled={f.saving}
           style={primaryBtn(f.saving)}
-          onMouseEnter={(e) => { if (!f.saving) e.currentTarget.style.background = '#2563eb'; }}
-          onMouseLeave={(e) => { if (!f.saving) e.currentTarget.style.background = `linear-gradient(135deg, ${GLASS.accent} 0%, ${GLASS.accent}cc 100%)`; }}
+          onMouseEnter={(e) => { if (!f.saving) e.currentTarget.style.background = 'var(--t-accent-hover)'; }}
+          onMouseLeave={(e) => { if (!f.saving) e.currentTarget.style.background = `linear-gradient(135deg, ${GLASS.accent} 0%, color-mix(in srgb, ${GLASS.accent} 80%, transparent) 100%)`; }}
         >
           {f.saving ? <><Spinner size="sm" />Saving…</> : <><IconSave />Save Changes</>}
         </button>
@@ -124,8 +124,8 @@ export function EditUserPanel({ userId, user, onSuccess, onCancel }: EditUserPan
           onClick={onCancel}
           disabled={f.saving}
           style={ghostBtn(f.saving)}
-          onMouseEnter={(e) => { if (!f.saving) { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.2)'; e.currentTarget.style.color = GLASS.text; } }}
-          onMouseLeave={(e) => { if (!f.saving) { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.10)'; e.currentTarget.style.color = GLASS.textMuted; } }}
+          onMouseEnter={(e) => { if (!f.saving) { e.currentTarget.style.borderColor = 'var(--t-line-strong)'; e.currentTarget.style.color = GLASS.text; } }}
+          onMouseLeave={(e) => { if (!f.saving) { e.currentTarget.style.borderColor = 'var(--t-line)'; e.currentTarget.style.color = GLASS.textMuted; } }}
         >
           Cancel
         </button>

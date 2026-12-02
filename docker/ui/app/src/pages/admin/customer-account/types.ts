@@ -29,10 +29,10 @@ export interface UsageSummary {
  */
 export const ACCOUNT_TYPE_ACCENT: Record<string, string> = {
   rcf: GLASS.success, // #22c55e
-  api: '#a855f7',
+  api: 'var(--t-violet)',
   trunk: GLASS.warning, // #f59e0b
   hybrid: GLASS.accent, // #3b82f6
-  ucaas: '#0ea5e9',
+  ucaas: 'var(--t-accent-line)',
 };
 
 export function accountAccent(accountType: string): string {

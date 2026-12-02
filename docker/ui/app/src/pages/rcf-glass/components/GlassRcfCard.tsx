@@ -36,7 +36,7 @@ export function GlassRcfCard({ entry, canEdit, isAdmin, index }: GlassRcfCardPro
         {/* Row 1: status + customer */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, gap: 8 }}>
           <StatusChip enabled={entry.enabled} />
-          {isAdmin && entry.customer_name && <GlassChip label={entry.customer_name} color={GLASS.cyan} />}
+          {isAdmin && entry.customer_name && <GlassChip label={entry.customer_name} color={GLASS.accentText} />}
         </div>
 
         {/* Row 2: name + DID */}
@@ -49,7 +49,7 @@ export function GlassRcfCard({ entry, canEdit, isAdmin, index }: GlassRcfCardPro
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
           <div style={dividerLine(true)} />
           <span style={forwardsPill()}>
-            <IconArrow color={GLASS.accent} />
+            <IconArrow color={GLASS.accentText} />
             <span style={forwardsPillLabel()}>Forwards to</span>
           </span>
           <div style={dividerLine(false)} />
@@ -61,11 +61,11 @@ export function GlassRcfCard({ entry, canEdit, isAdmin, index }: GlassRcfCardPro
         </div>
 
         {/* Row 5: read-only chips */}
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', paddingTop: 14, borderTop: '1px solid var(--t-line-soft)' }}>
           <GlassChip label={`${entry.ring_timeout ?? 30}s ring`} color={GLASS.textMuted} icon={<IconClock />} />
           <GlassChip
             label={entry.pass_caller_id ? 'Pass caller ID' : 'Show DID'}
-            color={entry.pass_caller_id ? GLASS.accent : GLASS.textMuted}
+            color={entry.pass_caller_id ? GLASS.accentText : GLASS.textMuted}
             icon={<IconId />}
           />
         </div>

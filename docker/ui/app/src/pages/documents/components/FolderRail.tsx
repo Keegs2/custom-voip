@@ -62,7 +62,7 @@ export function FolderRail({
           style={{ ...folderRow(rootSelected), marginBottom: 4 }}
           onMouseEnter={(e) => {
             if (!rootSelected) {
-              (e.currentTarget as HTMLDivElement).style.background = 'rgba(255,255,255,0.05)';
+              (e.currentTarget as HTMLDivElement).style.background = 'var(--t-hover)';
               (e.currentTarget as HTMLDivElement).style.color = GLASS.text;
             }
           }}
@@ -74,7 +74,7 @@ export function FolderRail({
           }}
         >
           {rootSelected
-            ? <FolderOpen size={15} color="#60a5fa" strokeWidth={1.8} />
+            ? <FolderOpen size={15} color="var(--t-accent-text)" strokeWidth={1.8} />
             : <Folder size={15} strokeWidth={1.8} />}
           <span style={{ flex: 1, fontSize: '0.825rem', fontWeight: rootSelected ? 700 : 500, color: rootSelected ? GLASS.text : 'inherit' }}>
             All Documents

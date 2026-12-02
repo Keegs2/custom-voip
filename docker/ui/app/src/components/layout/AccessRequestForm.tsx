@@ -62,20 +62,20 @@ const TIMELINE_OPTIONS = [
   'Just exploring',
 ];
 
-const AMBER = '#f59e0b';
-const AMBER_DIM = 'rgba(245,158,11,0.12)';
-const AMBER_BORDER = 'rgba(245,158,11,0.25)';
+const AMBER = 'var(--t-warn-solid)';
+const AMBER_DIM = 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)';
+const AMBER_BORDER = 'color-mix(in srgb, var(--t-warn-solid) 25%, transparent)';
 
 /* ─── Style helpers ───────────────────────────────────────── */
 
 const inputBase: CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
-  background: 'rgba(13,15,21,0.8)',
+  background: 'var(--t-surface)',
   borderRadius: 7,
   padding: '7px 9px',
   fontSize: '0.75rem',
-  color: '#e2e8f0',
+  color: 'var(--t-text)',
   outline: 'none',
   transition: 'border-color 0.15s, box-shadow 0.15s',
   fontFamily: 'inherit',
@@ -87,14 +87,14 @@ const labelStyle: CSSProperties = {
   fontWeight: 700,
   letterSpacing: '0.07em',
   textTransform: 'uppercase',
-  color: '#475569',
+  color: 'var(--t-text-faint)',
   marginBottom: 4,
   userSelect: 'none',
 };
 
 const errorStyle: CSSProperties = {
   fontSize: '0.62rem',
-  color: '#f87171',
+  color: 'var(--t-danger-fg)',
   marginTop: 3,
   lineHeight: 1.35,
 };
@@ -131,11 +131,11 @@ function StyledInput({ hasError, isFocused, onFocusChange, style, ...rest }: Sty
       onBlur={() => onFocusChange?.(false)}
       style={{
         ...inputBase,
-        border: `1px solid ${hasError ? 'rgba(239,68,68,0.55)' : isFocused ? AMBER : 'rgba(42,47,69,0.8)'}`,
+        border: `1px solid ${hasError ? 'color-mix(in srgb, var(--t-danger-solid) 55%, transparent)' : isFocused ? AMBER : 'var(--t-tint)'}`,
         boxShadow: hasError
-          ? '0 0 0 2px rgba(239,68,68,0.12)'
+          ? '0 0 0 2px color-mix(in srgb, var(--t-danger-solid) 12%, transparent)'
           : isFocused
-          ? `0 0 0 2px rgba(245,158,11,0.12)`
+          ? `0 0 0 2px color-mix(in srgb, var(--t-warn-solid) 12%, transparent)`
           : 'none',
         ...style,
       }}
@@ -157,11 +157,11 @@ function StyledSelect({ hasError, isFocused, onFocusChange, children, style, ...
       onBlur={() => onFocusChange?.(false)}
       style={{
         ...inputBase,
-        border: `1px solid ${hasError ? 'rgba(239,68,68,0.55)' : isFocused ? AMBER : 'rgba(42,47,69,0.8)'}`,
+        border: `1px solid ${hasError ? 'color-mix(in srgb, var(--t-danger-solid) 55%, transparent)' : isFocused ? AMBER : 'var(--t-tint)'}`,
         boxShadow: hasError
-          ? '0 0 0 2px rgba(239,68,68,0.12)'
+          ? '0 0 0 2px color-mix(in srgb, var(--t-danger-solid) 12%, transparent)'
           : isFocused
-          ? `0 0 0 2px rgba(245,158,11,0.12)`
+          ? `0 0 0 2px color-mix(in srgb, var(--t-warn-solid) 12%, transparent)`
           : 'none',
         appearance: 'none',
         cursor: 'pointer',
@@ -196,8 +196,8 @@ function StepIndicator({ current, total }: { current: number; total: number }) {
             background: i === current
               ? AMBER
               : i < current
-              ? 'rgba(245,158,11,0.35)'
-              : 'rgba(42,47,69,0.7)',
+              ? 'color-mix(in srgb, var(--t-warn-solid) 35%, transparent)'
+              : 'var(--t-tint)',
             transition: 'width 0.2s ease, background 0.2s ease',
           }}
         />
@@ -205,7 +205,7 @@ function StepIndicator({ current, total }: { current: number; total: number }) {
       <span
         style={{
           fontSize: '0.58rem',
-          color: '#334155',
+          color: 'var(--t-text-faint)',
           marginLeft: 4,
           fontWeight: 600,
           letterSpacing: '0.05em',
@@ -241,8 +241,8 @@ function NavButtons({ onBack, onNext, onSubmit, isSubmitting, isLastStep }: NavB
             padding: '7px 10px',
             borderRadius: 7,
             background: 'transparent',
-            border: '1px solid rgba(42,47,69,0.7)',
-            color: '#475569',
+            border: '1px solid var(--t-line)',
+            color: 'var(--t-text-faint)',
             fontSize: '0.72rem',
             fontWeight: 600,
             cursor: 'pointer',
@@ -250,12 +250,12 @@ function NavButtons({ onBack, onNext, onSubmit, isSubmitting, isLastStep }: NavB
             flexShrink: 0,
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
-            e.currentTarget.style.color = '#64748b';
+            e.currentTarget.style.background = 'var(--t-hover)';
+            e.currentTarget.style.color = 'var(--t-text-dim)';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.background = 'transparent';
-            e.currentTarget.style.color = '#475569';
+            e.currentTarget.style.color = 'var(--t-text-faint)';
           }}
         >
           <ChevronLeft size={12} strokeWidth={2.5} />
@@ -277,17 +277,17 @@ function NavButtons({ onBack, onNext, onSubmit, isSubmitting, isLastStep }: NavB
           borderRadius: 7,
           background: isLastStep
             ? isSubmitting
-              ? 'rgba(245,158,11,0.35)'
+              ? 'color-mix(in srgb, var(--t-warn-solid) 35%, transparent)'
               : `linear-gradient(135deg, #d97706 0%, ${AMBER} 100%)`
-            : 'rgba(245,158,11,0.10)',
-          border: `1px solid ${isLastStep ? AMBER_BORDER : 'rgba(245,158,11,0.20)'}`,
-          color: isLastStep ? '#0f1117' : AMBER,
+            : 'color-mix(in srgb, var(--t-warn-solid) 10%, transparent)',
+          border: `1px solid ${isLastStep ? AMBER_BORDER : 'color-mix(in srgb, var(--t-warn-solid) 20%, transparent)'}`,
+          color: isLastStep ? 'var(--t-canvas)' : AMBER,
           fontSize: '0.72rem',
           fontWeight: 700,
           cursor: isSubmitting ? 'not-allowed' : 'pointer',
           transition: 'background 0.15s, box-shadow 0.15s',
           boxShadow: isLastStep && !isSubmitting
-            ? '0 2px 14px -4px rgba(245,158,11,0.45)'
+            ? '0 2px 14px -4px color-mix(in srgb, var(--t-warn-solid) 45%, transparent)'
             : 'none',
           letterSpacing: '-0.01em',
         }}
@@ -533,8 +533,8 @@ function ReviewRow({ label, value }: { label: string; value: string }) {
         gap: 1,
         padding: '6px 9px',
         borderRadius: 6,
-        background: 'rgba(255,255,255,0.02)',
-        border: '1px solid rgba(42,47,69,0.4)',
+        background: 'var(--t-hover)',
+        border: '1px solid var(--t-line-soft)',
       }}
     >
       <span
@@ -543,7 +543,7 @@ function ReviewRow({ label, value }: { label: string; value: string }) {
           fontWeight: 700,
           letterSpacing: '0.08em',
           textTransform: 'uppercase',
-          color: '#334155',
+          color: 'var(--t-text-faint)',
         }}
       >
         {label}
@@ -551,7 +551,7 @@ function ReviewRow({ label, value }: { label: string; value: string }) {
       <span
         style={{
           fontSize: '0.73rem',
-          color: '#94a3b8',
+          color: 'var(--t-text-dim)',
           lineHeight: 1.35,
           wordBreak: 'break-word',
         }}
@@ -599,7 +599,7 @@ function Step2({ data }: Step2Props) {
       <p
         style={{
           fontSize: '0.65rem',
-          color: '#334155',
+          color: 'var(--t-text-faint)',
           lineHeight: 1.45,
           marginTop: 8,
           textAlign: 'center',
@@ -651,20 +651,20 @@ function SuccessState({ onReset }: SuccessStateProps) {
           style={{
             fontSize: '0.85rem',
             fontWeight: 700,
-            color: '#e2e8f0',
+            color: 'var(--t-text)',
             marginBottom: 4,
             letterSpacing: '-0.01em',
           }}
         >
           Request Submitted!
         </p>
-        <p style={{ fontSize: '0.7rem', color: '#64748b', lineHeight: 1.5 }}>
+        <p style={{ fontSize: '0.7rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
           Your request has been sent to our solutions team at{' '}
-          <span style={{ color: '#94a3b8' }}>solutions@granitenet.com</span>.
+          <span style={{ color: 'var(--t-text-dim)' }}>solutions@granitenet.com</span>.
         </p>
       </div>
 
-      <p style={{ fontSize: '0.68rem', color: '#475569', lineHeight: 1.45 }}>
+      <p style={{ fontSize: '0.68rem', color: 'var(--t-text-faint)', lineHeight: 1.45 }}>
         We'll reach out within 1 business day to discuss your needs.
       </p>
 
@@ -675,16 +675,16 @@ function SuccessState({ onReset }: SuccessStateProps) {
           marginTop: 4,
           background: 'transparent',
           border: 'none',
-          color: '#475569',
+          color: 'var(--t-text-faint)',
           fontSize: '0.68rem',
           cursor: 'pointer',
           textDecoration: 'underline',
-          textDecorationColor: 'rgba(71,85,105,0.4)',
+          textDecorationColor: 'var(--t-text-dim)',
           transition: 'color 0.15s',
           padding: 0,
         }}
-        onMouseEnter={(e) => { e.currentTarget.style.color = '#64748b'; }}
-        onMouseLeave={(e) => { e.currentTarget.style.color = '#475569'; }}
+        onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t-text-dim)'; }}
+        onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t-text-faint)'; }}
       >
         Start Over
       </button>
@@ -787,7 +787,7 @@ export function AccessRequestForm() {
         style={{
           margin: '0 16px',
           height: 1,
-          background: 'linear-gradient(90deg, transparent, rgba(42,47,69,0.6) 20%, rgba(42,47,69,0.6) 80%, transparent)',
+          background: 'linear-gradient(90deg, transparent, var(--t-tint) 20%, var(--t-tint) 80%, transparent)',
         }}
       />
 
@@ -804,7 +804,7 @@ export function AccessRequestForm() {
           <span
             style={{
               fontSize: '0.62rem',
-              color: '#334155',
+              color: 'var(--t-text-faint)',
               letterSpacing: '0.02em',
               userSelect: 'none',
             }}
@@ -824,8 +824,8 @@ export function AccessRequestForm() {
               gap: 4,
               padding: '6px 14px',
               borderRadius: 6,
-              border: `1px solid ${headerHovered && !expanded ? 'rgba(245,158,11,0.45)' : AMBER_BORDER}`,
-              background: expanded ? AMBER_DIM : headerHovered ? 'rgba(245,158,11,0.08)' : 'transparent',
+              border: `1px solid ${headerHovered && !expanded ? 'color-mix(in srgb, var(--t-warn-solid) 45%, transparent)' : AMBER_BORDER}`,
+              background: expanded ? AMBER_DIM : headerHovered ? 'color-mix(in srgb, var(--t-warn-solid) 8%, transparent)' : 'transparent',
               color: AMBER,
               fontSize: '0.7rem',
               fontWeight: 700,
@@ -861,7 +861,7 @@ export function AccessRequestForm() {
               maxHeight: 'calc(100vh - 320px)',
               overflowY: 'auto',
               scrollbarWidth: 'thin',
-              scrollbarColor: 'rgba(42,47,69,0.6) transparent',
+              scrollbarColor: 'var(--t-text-faint) transparent',
             }}
           >
             {submitted ? (

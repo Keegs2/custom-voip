@@ -61,7 +61,7 @@ export function MailboxSwitcher({ mailboxes, selectedId, onSelect }: MailboxSwit
             >
               <span style={{ fontWeight: 600 }}>{m.label ?? `Mailbox ${m.id}`}</span>
               {m.status !== 'active' && (
-                <span style={{ marginLeft: 8, fontSize: '0.64rem', color: GLASS.warning }}>{m.status}</span>
+                <span style={{ marginLeft: 8, fontSize: '0.64rem', color: GLASS.warningText }}>{m.status}</span>
               )}
             </button>
           ))}

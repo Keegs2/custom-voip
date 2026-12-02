@@ -19,7 +19,7 @@ import type { CreateFormState } from '../types';
 import { formEyebrow, toggleRow, toggleLabel, toggleHint, formActions } from '../styles';
 
 const UCAAS_ACCENT = GLASS.accentSecondary; // cyan — softphone/chat/voicemail
-const VOICEMAIL_ACCENT = '#818cf8'; // indigo — standalone visual voicemail
+const VOICEMAIL_ACCENT = 'var(--t-violet)'; // indigo — standalone visual voicemail
 
 interface CreateCustomerFormProps {
   form: CreateFormState;

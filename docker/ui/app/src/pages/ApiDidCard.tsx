@@ -95,7 +95,7 @@ export function ApiDidCard({ did }: ApiDidCardProps) {
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 letterSpacing: '0.01em',
-                textShadow: '0 1px 12px rgba(0,0,0,0.5)',
+                textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
               }}
             >
               {fmt(did.did)}
@@ -104,7 +104,7 @@ export function ApiDidCard({ did }: ApiDidCardProps) {
               {did.did}
             </div>
           </div>
-          <GlassChip label={did.enabled ? 'Active' : 'Disabled'} color={did.enabled ? GLASS.accent : GLASS.danger} dot />
+          <GlassChip label={did.enabled ? 'Active' : 'Disabled'} color={did.enabled ? GLASS.accentText : GLASS.danger} dot />
         </div>
 
         {/* Voice URL field */}
@@ -122,7 +122,7 @@ export function ApiDidCard({ did }: ApiDidCardProps) {
         />
 
         {/* Status Callback URL field */}
-        <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+        <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--t-line-soft)' }}>
           <UrlField
             id={`apidid-cb-${did.id}`}
             label="Status Callback URL"
@@ -165,12 +165,12 @@ function UrlField({ id, label, labelSuffix, value, placeholder, isDirty, savedFl
     ? hexToRgba(GLASS.success, 0.6)
     : isDirty
       ? hexToRgba(GLASS.accent, 0.55)
-      : 'rgba(255,255,255,0.12)';
+      : 'var(--t-pressed)';
   const ring = savedFlash
     ? `0 0 0 3px ${hexToRgba(GLASS.success, 0.2)}`
     : isDirty
       ? `0 0 0 3px ${hexToRgba(GLASS.accent, 0.18)}`
-      : 'inset 0 1px 0 rgba(255,255,255,0.04)';
+      : 'inset 0 1px 0 var(--t-hover)';
 
   return (
     <div>
@@ -220,7 +220,7 @@ function UrlField({ id, label, labelSuffix, value, placeholder, isDirty, savedFl
             padding: '8px 12px',
             borderRadius: 10,
             border: `1px solid ${border}`,
-            background: 'rgba(8,10,15,0.5)',
+            background: 'var(--t-surface-sunken)',
             color: GLASS.text,
             outline: 'none',
             transition: 'border-color 0.15s, box-shadow 0.15s',
@@ -245,7 +245,7 @@ function UrlField({ id, label, labelSuffix, value, placeholder, isDirty, savedFl
             width: 14,
             height: 14,
             borderRadius: '50%',
-            border: '1px solid rgba(148,163,184,0.5)',
+            border: '1px solid var(--t-neutral-border)',
             fontSize: '0.55rem',
             fontWeight: 700,
             flexShrink: 0,

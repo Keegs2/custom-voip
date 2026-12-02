@@ -121,7 +121,7 @@ export function RcfPage() {
         <AdminCustomerSelector
           selectedCustomerId={adminSelectedCustomer}
           onSelect={handleCustomerSelect}
-          accent="#3b82f6"
+          accent="var(--t-accent)"
           accountTypes={['rcf', 'hybrid']}
         />
       )}

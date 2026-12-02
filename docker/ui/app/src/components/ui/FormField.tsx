@@ -31,14 +31,14 @@ type FormFieldProps = InputFieldProps | SelectFieldProps | TextareaFieldProps;
 
 const controlBase = [
   'text-sm px-3 py-2 rounded-lg w-full h-9',
-  'border border-[#2a2f45] bg-[#1e2130] text-[#e2e8f0]',
+  'border border-[color:var(--t-line)] bg-[color:var(--t-surface-raised)] text-[color:var(--t-text)]',
   'outline-none transition-all duration-150',
-  'focus:border-[#3b82f6] focus:shadow-[0_0_0_3px_rgba(59,130,246,0.2)]',
-  'placeholder:text-[#4a5568]',
+  'focus:border-[color:var(--t-accent-line)] focus:shadow-[0_0_0_3px_color-mix(in srgb, var(--t-accent) 20%, transparent)]',
+  'placeholder:text-[color:var(--t-text-faint)]',
   'disabled:opacity-50 disabled:cursor-not-allowed',
 ].join(' ');
 
-const labelBase = 'text-[0.68rem] font-bold text-[#4a5568] uppercase tracking-[0.8px]';
+const labelBase = 'text-[0.68rem] font-bold text-[color:var(--t-text-faint)] uppercase tracking-[0.8px]';
 
 export function FormField(props: FormFieldProps) {
   const { label, hint, error, required, className, fullWidth, as = 'input', ...rest } = props;
@@ -69,13 +69,13 @@ export function FormField(props: FormFieldProps) {
       ) : (
         <input
           id={id}
-          className={cn(controlBase, error && 'border-red-500/60 focus:shadow-[0_0_0_3px_rgba(239,68,68,0.2)]')}
+          className={cn(controlBase, error && 'border-red-500/60 focus:shadow-[0_0_0_3px_color-mix(in srgb, var(--t-danger-solid) 20%, transparent)]')}
           {...(rest as InputHTMLAttributes<HTMLInputElement>)}
         />
       )}
 
       {hint && !error && (
-        <p className="text-xs text-[#4a5568]">{hint}</p>
+        <p className="text-xs text-[color:var(--t-text-faint)]">{hint}</p>
       )}
       {error && (
         <p className="text-xs text-red-400">{error}</p>

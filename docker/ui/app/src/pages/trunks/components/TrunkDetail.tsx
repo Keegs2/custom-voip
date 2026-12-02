@@ -60,7 +60,7 @@ function TrunkLiveStats({ trunkId, maxChannels }: { trunkId: number; maxChannels
       </div>
 
       {statsQuery.isError ? (
-        <p style={{ fontSize: '0.8rem', color: GLASS.danger, margin: 0 }}>
+        <p style={{ fontSize: '0.8rem', color: GLASS.dangerText, margin: 0 }}>
           Live statistics are temporarily unavailable.
         </p>
       ) : (
@@ -127,7 +127,7 @@ function TrunkIpManager({ trunkId, canManage }: { trunkId: number; canManage: bo
       )}
 
       {!m.isLoading && m.ips.length === 0 && (
-        <p style={{ fontSize: '0.82rem', color: GLASS.warning, margin: '0 0 4px' }}>
+        <p style={{ fontSize: '0.82rem', color: GLASS.warningText, margin: '0 0 4px' }}>
           No authorized IPs yet — add your PBX or SBC address below to start sending traffic.
         </p>
       )}
@@ -151,7 +151,7 @@ function TrunkIpManager({ trunkId, canManage }: { trunkId: number; canManage: bo
               placeholder="203.0.113.50"
               style={ipInput(m.showError)}
             />
-            {m.showError && <span style={{ fontSize: '0.66rem', color: GLASS.danger }}>Invalid IPv4 address</span>}
+            {m.showError && <span style={{ fontSize: '0.66rem', color: GLASS.dangerText }}>Invalid IPv4 address</span>}
           </div>
           <input
             type="text"

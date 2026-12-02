@@ -65,7 +65,7 @@ export function ContactList() {
           style={{
             position: 'absolute',
             left: 10,
-            color: '#475569',
+            color: 'var(--t-text-faint)',
             pointerEvents: 'none',
             display: 'flex',
           }}
@@ -80,10 +80,10 @@ export function ContactList() {
           aria-label="Search contacts"
           style={{
             width: '100%',
-            background: 'rgba(255,255,255,0.04)',
-            border: '1px solid rgba(255,255,255,0.08)',
+            background: 'var(--t-hover)',
+            border: '1px solid var(--t-line)',
             borderRadius: 8,
-            color: '#f1f5f9',
+            color: 'var(--t-text)',
             fontSize: '0.8rem',
             padding: '7px 10px 7px 30px',
             outline: 'none',
@@ -96,10 +96,10 @@ export function ContactList() {
       <div style={{ flex: 1, overflowY: 'auto' }}>
         {isLoading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 20 }}>
-            <div style={{ width: 18, height: 18, border: '2px solid rgba(255,255,255,0.1)', borderTopColor: '#3b82f6', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+            <div style={{ width: 18, height: 18, border: '2px solid var(--t-line)', borderTopColor: 'var(--t-accent-line)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
           </div>
         ) : filtered.length === 0 ? (
-          <div style={{ textAlign: 'center', color: '#334155', fontSize: '0.8rem', padding: 20 }}>
+          <div style={{ textAlign: 'center', color: 'var(--t-text-faint)', fontSize: '0.8rem', padding: 20 }}>
             {query ? 'No contacts match your search' : 'No extensions in directory'}
           </div>
         ) : (
@@ -123,14 +123,14 @@ export function ContactList() {
                       width: 32,
                       height: 32,
                       borderRadius: '50%',
-                      background: 'linear-gradient(135deg, rgba(99,102,241,0.25) 0%, rgba(59,130,246,0.20) 100%)',
-                      border: '1px solid rgba(99,102,241,0.25)',
+                      background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-violet) 25%, transparent) 0%, color-mix(in srgb, var(--t-accent) 20%, transparent) 100%)',
+                      border: '1px solid color-mix(in srgb, var(--t-violet) 25%, transparent)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       fontSize: '0.75rem',
                       fontWeight: 700,
-                      color: '#818cf8',
+                      color: 'var(--t-violet)',
                     }}
                   >
                     {ext.display_name.charAt(0).toUpperCase()}
@@ -142,14 +142,14 @@ export function ContactList() {
 
                 {/* Name + customer + extension + DID */}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {ext.display_name}
                   </div>
                   <div style={{ fontSize: '0.68rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {ext.customer_name && (
-                      <span style={{ color: '#818cf8', fontWeight: 500 }}>{ext.customer_name}</span>
+                      <span style={{ color: 'var(--t-violet)', fontWeight: 500 }}>{ext.customer_name}</span>
                     )}
-                    <span style={{ color: '#475569' }}>
+                    <span style={{ color: 'var(--t-text-faint)' }}>
                       {ext.customer_name ? ' · ' : ''}
                       {ext.assigned_did
                         ? `Ext. ${ext.extension} · ${formatPhoneNumber(ext.assigned_did)}`
@@ -173,9 +173,9 @@ export function ContactList() {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      background: 'rgba(34,197,94,0.10)',
-                      border: '1px solid rgba(34,197,94,0.25)',
-                      color: '#22c55e',
+                      background: 'color-mix(in srgb, var(--t-ok-solid) 10%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--t-ok-solid) 25%, transparent)',
+                      color: 'var(--t-ok-fg)',
                       cursor: 'pointer',
                     }}
                   >

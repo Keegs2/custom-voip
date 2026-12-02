@@ -95,7 +95,7 @@ export function CreateRoomModal({ onClose, onCreate }: CreateRoomModalProps) {
       <div
         style={{
           padding: '20px 24px 16px',
-          borderBottom: '1px solid rgba(255,255,255,0.07)',
+          borderBottom: '1px solid var(--t-line-soft)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',

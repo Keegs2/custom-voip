@@ -70,7 +70,7 @@ export function TollFreeControlsBar({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Hash size={17} style={{ color: GLASS.accent }} />
+              <Hash size={17} style={{ color: GLASS.accentText }} />
               <h2 style={sectionTitle}>Toll-Free Inventory</h2>
             </div>
             <p style={sectionSubtitle}>Search, steer and manage RespOrg toll-free numbers at scale.</p>
@@ -96,7 +96,7 @@ export function TollFreeControlsBar({
           }}
         >
           <div style={searchWrap(focused)}>
-            <Search size={15} color={focused ? GLASS.accent : GLASS.textFaint} style={{ flexShrink: 0 }} />
+            <Search size={15} color={focused ? GLASS.accentText : GLASS.textFaint} style={{ flexShrink: 0 }} />
             <input
               type="text"
               value={filters.search}

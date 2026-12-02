@@ -42,13 +42,13 @@ export function heroIconRing(accent = GLASS.accent): CSSProperties {
     justifyContent: 'center',
     background: `linear-gradient(135deg, ${hexToRgba(accent, 0.2)} 0%, ${hexToRgba(GLASS.accentSecondary, 0.12)} 100%)`,
     border: `1px solid ${hexToRgba(accent, 0.28)}`,
-    boxShadow: `0 0 36px -6px ${hexToRgba(accent, 0.35)}, inset 0 1px 0 rgba(255,255,255,0.16)`,
+    boxShadow: `0 0 36px -6px ${hexToRgba(accent, 0.35)}, inset 0 1px 0 var(--t-line-soft)`,
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(1.9rem, 3.4vw, 2.6rem)',
     fontWeight: 800,
@@ -56,7 +56,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.08,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 38%, ${hexToRgba(accent, 0.85)} 112%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -71,7 +71,7 @@ export const heroSubtitle: CSSProperties = {
   lineHeight: 1.6,
   // darker scrim under text isn't needed here (centered over the ambient field),
   // but a subtle shadow keeps contrast crisp where blobs brighten the backdrop.
-  textShadow: '0 1px 8px rgba(0,0,0,0.4)',
+  textShadow: '0 1px 8px color-mix(in srgb, var(--u-shadow) 40%, transparent)',
 };
 
 // ── Feature grid ─────────────────────────────────────────────────────────────
@@ -103,7 +103,7 @@ export function cardIconRing(accent: string): CSSProperties {
     flexShrink: 0,
     background: hexToRgba(accent, 0.12),
     border: `1px solid ${hexToRgba(accent, 0.26)}`,
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.12)`,
+    boxShadow: `inset 0 1px 0 var(--t-line-soft)`,
   };
 }
 
@@ -113,7 +113,7 @@ export const cardTitle: CSSProperties = {
   color: GLASS.text,
   letterSpacing: '-0.01em',
   marginBottom: 6,
-  textShadow: '0 1px 10px rgba(0,0,0,0.45)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 45%, transparent)',
 };
 
 export const cardDesc: CSSProperties = {

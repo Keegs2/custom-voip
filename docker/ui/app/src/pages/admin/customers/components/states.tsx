@@ -16,7 +16,7 @@ export function CustomerTableSkeleton() {
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ background: 'rgba(255,255,255,0.025)' }}>
+            <tr style={{ background: 'var(--t-hover)' }}>
               {['ID', 'Name', 'Type', 'Balance', 'Status', 'Grade', 'Created'].map((h) => (
                 <th key={h} style={th}>{h}</th>
               ))}
@@ -26,7 +26,7 @@ export function CustomerTableSkeleton() {
             {Array.from({ length: 8 }).map((_, r) => (
               <tr key={r}>
                 {Array.from({ length: COL_COUNT }).map((__, c) => (
-                  <td key={c} style={{ padding: '14px 16px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                  <td key={c} style={{ padding: '14px 16px', borderTop: '1px solid var(--t-line-soft)' }}>
                     <div style={shimmerLine(c === 1 ? '70%' : '50%', 14)} />
                   </td>
                 ))}

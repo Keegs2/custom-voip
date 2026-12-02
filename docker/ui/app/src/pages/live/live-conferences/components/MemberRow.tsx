@@ -43,8 +43,8 @@ export function MemberRow({ room, member, onActed }: MemberRowProps) {
         gap: 12,
         padding: '10px 14px',
         borderRadius: 10,
-        background: talking ? hexToRgba(GLASS.accent, 0.08) : 'rgba(255,255,255,0.02)',
-        border: `1px solid ${talking ? hexToRgba(GLASS.accent, 0.25) : 'rgba(255,255,255,0.06)'}`,
+        background: talking ? hexToRgba(GLASS.accent, 0.08) : 'var(--t-hover)',
+        border: `1px solid ${talking ? hexToRgba(GLASS.accent, 0.25) : 'var(--t-pressed)'}`,
         transition: 'background 0.2s, border-color 0.2s',
       }}
     >
@@ -58,7 +58,7 @@ export function MemberRow({ room, member, onActed }: MemberRowProps) {
           justifyContent: 'center',
           fontWeight: 700,
           fontSize: '0.9rem',
-          color: '#bfdbfe',
+          color: 'var(--t-accent-text)',
           flexShrink: 0,
           background: `linear-gradient(135deg, ${hexToRgba(GLASS.accent, 0.3)} 0%, ${hexToRgba(GLASS.cyan, 0.25)} 100%)`,
           border: talking ? `1.5px solid ${GLASS.accent}` : '1.5px solid transparent',
@@ -68,12 +68,12 @@ export function MemberRow({ room, member, onActed }: MemberRowProps) {
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: '0.88rem', fontWeight: 600, color: GLASS.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
-        {talking && <div style={{ fontSize: '0.72rem', color: GLASS.success, fontWeight: 600 }}>Speaking</div>}
+        {talking && <div style={{ fontSize: '0.72rem', color: GLASS.successText, fontWeight: 600 }}>Speaking</div>}
       </div>
       {member.muted && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 6, background: hexToRgba(GLASS.danger, 0.1), border: `1px solid ${hexToRgba(GLASS.danger, 0.2)}` }}>
-          <MicOff size={11} color={GLASS.danger} />
-          <span style={{ fontSize: '0.62rem', color: GLASS.danger, fontWeight: 700 }}>Muted</span>
+          <MicOff size={11} color={GLASS.dangerText} />
+          <span style={{ fontSize: '0.62rem', color: GLASS.dangerText, fontWeight: 700 }}>Muted</span>
         </div>
       )}
       <div style={{ display: 'flex', gap: 6 }}>

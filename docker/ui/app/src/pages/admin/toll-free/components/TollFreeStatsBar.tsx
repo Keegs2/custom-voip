@@ -43,8 +43,8 @@ export function TollFreeStatsBar({ stats }: { stats: TfnStats }) {
                 fontSize: '0.68rem',
                 fontWeight: 600,
                 color: crStatusColor(k),
-                background: 'rgba(255,255,255,0.03)',
-                border: `1px solid ${crStatusColor(k)}44`,
+                background: 'var(--t-hover)',
+                border: `1px solid color-mix(in srgb, ${crStatusColor(k)} 27%, transparent)`,
                 borderRadius: 8,
                 padding: '3px 9px',
               }}

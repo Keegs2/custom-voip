@@ -36,7 +36,7 @@ export function TrunksControlsBar({ search, onSearch, isAdmin, count, onCreate }
           />
         </div>
 
-        <GlassChip label={`${count} trunk${count === 1 ? '' : 's'}`} color={GLASS.accent} />
+        <GlassChip label={`${count} trunk${count === 1 ? '' : 's'}`} color={GLASS.accentText} />
 
         {isAdmin && (
           <div style={{ marginLeft: 'auto' }}>

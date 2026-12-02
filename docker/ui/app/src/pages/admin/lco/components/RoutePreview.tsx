@@ -66,7 +66,7 @@ export function RoutePreview({ customers, carriers }: RoutePreviewProps) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <GlassPanel padding="20px 24px">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-          <Route size={17} style={{ color: GLASS.accent }} />
+          <Route size={17} style={{ color: GLASS.accentText }} />
           <h2 style={sectionTitle}>Route Preview</h2>
         </div>
         <p style={{ ...sectionSubtitle, marginBottom: 16 }}>
@@ -81,7 +81,7 @@ export function RoutePreview({ customers, carriers }: RoutePreviewProps) {
           }}
         >
           <div style={searchWrap(focused)}>
-            <Search size={15} color={focused ? GLASS.accent : GLASS.textFaint} style={{ flexShrink: 0 }} />
+            <Search size={15} color={focused ? GLASS.accentText : GLASS.textFaint} style={{ flexShrink: 0 }} />
             <input
               type="text"
               value={destinationDraft}
@@ -131,7 +131,7 @@ export function RoutePreview({ customers, carriers }: RoutePreviewProps) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: '0.9rem', fontWeight: 700, color: GLASS.text }}>{carrierName(hop.carrier_id)}</span>
                       {i === 0 && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.6rem', fontWeight: 800, color: GLASS.success, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.6rem', fontWeight: 800, color: GLASS.successText, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                           <Award size={11} /> Cheapest
                         </span>
                       )}
@@ -143,7 +143,7 @@ export function RoutePreview({ customers, carriers }: RoutePreviewProps) {
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div style={{ fontFamily: MONO, fontSize: '0.9rem', fontWeight: 700, color: GLASS.success }}>
+                    <div style={{ fontFamily: MONO, fontSize: '0.9rem', fontWeight: 700, color: GLASS.successText }}>
                       {hop.cost_per_min != null ? fmtRate(hop.cost_per_min) : '—'}
                     </div>
                     <div style={{ fontSize: '0.64rem', color: GLASS.textFaint, marginTop: 2 }}>priority {hop.priority ?? '—'}</div>

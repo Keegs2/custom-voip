@@ -26,7 +26,7 @@ export function TrunksTable({ trunks, expandedId, onToggleExpand, onToggleEnable
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ background: 'rgba(255,255,255,0.025)' }}>
+            <tr style={{ background: 'var(--t-hover)' }}>
               {HEADERS.map((h, i) => (
                 <th key={h} style={i === HEADERS.length - 1 ? { ...th, textAlign: 'right' } : th}>{h}</th>
               ))}
@@ -35,7 +35,7 @@ export function TrunksTable({ trunks, expandedId, onToggleExpand, onToggleEnable
           <tbody>
             {trunks.length === 0 ? (
               <tr>
-                <td colSpan={COL_COUNT} style={{ padding: '48px 16px', textAlign: 'center', color: GLASS.textMuted, fontSize: '0.875rem', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                <td colSpan={COL_COUNT} style={{ padding: '48px 16px', textAlign: 'center', color: GLASS.textMuted, fontSize: '0.875rem', borderTop: '1px solid var(--t-line-soft)' }}>
                   No trunks found.
                 </td>
               </tr>

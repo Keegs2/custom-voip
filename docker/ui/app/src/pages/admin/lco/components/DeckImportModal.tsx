@@ -69,7 +69,7 @@ export function DeckImportModal({ carriers, onClose }: DeckImportModalProps) {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
             <span style={{ fontSize: '0.72rem', fontWeight: 700, color: GLASS.text }}>CSV rows</span>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.7rem', color: GLASS.accent, cursor: 'pointer', fontWeight: 700 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.7rem', color: GLASS.accentText, cursor: 'pointer', fontWeight: 700 }}>
               <FileUp size={13} />
               Upload CSV
               <input type="file" accept=".csv,.txt" onChange={(e) => onFile(e.target.files?.[0])} style={{ display: 'none' }} />
@@ -86,7 +86,7 @@ export function DeckImportModal({ carriers, onClose }: DeckImportModalProps) {
         </div>
 
         <div style={noteBox}>
-          One row per prefix: <code style={{ fontFamily: MONO, color: '#93c5fd' }}>prefix, cost_per_min, jurisdiction, priority, description</code>. Re-import is
+          One row per prefix: <code style={{ fontFamily: MONO, color: 'var(--t-accent-text)' }}>prefix, cost_per_min, jurisdiction, priority, description</code>. Re-import is
           idempotent per (carrier, prefix, jurisdiction, effective date); malformed rows are skipped and reported.
         </div>
 

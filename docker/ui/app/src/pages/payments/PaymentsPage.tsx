@@ -51,7 +51,7 @@ function SectionLabel({ text }: { text: string }) {
       <span style={{ fontSize: '0.66rem', fontWeight: 800, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.textFaint }}>
         {text}
       </span>
-      <span style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, rgba(255,255,255,0.10), transparent)' }} />
+      <span style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, var(--t-pressed), transparent)' }} />
     </div>
   );
 }

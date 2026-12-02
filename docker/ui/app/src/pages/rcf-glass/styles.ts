@@ -27,10 +27,10 @@ export function editorInput(big: boolean, pending: boolean, accent = GLASS.accen
     padding: big ? '10px 14px' : '6px 10px',
     borderRadius: big ? 12 : 8,
     border: `1px solid ${hexToRgba(accent, 0.6)}`,
-    background: 'rgba(8,10,15,0.55)',
+    background: 'var(--t-surface-sunken)',
     color: accent,
     outline: 'none',
-    boxShadow: `0 0 0 3px ${hexToRgba(accent, 0.14)}, inset 0 1px 0 rgba(255,255,255,0.06)`,
+    boxShadow: `0 0 0 3px ${hexToRgba(accent, 0.14)}, inset 0 1px 0 var(--t-line-soft)`,
     backdropFilter: 'blur(8px)',
     WebkitBackdropFilter: 'blur(8px)',
     opacity: pending ? 0.6 : 1,
@@ -44,7 +44,7 @@ export function editorSaveBtn(big: boolean, pending: boolean, accent = GLASS.acc
     borderRadius: big ? 10 : 8,
     border: 'none',
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.78rem',
     fontWeight: 700,
     cursor: pending ? 'not-allowed' : 'pointer',
@@ -58,8 +58,8 @@ export function editorCancelBtn(big: boolean): CSSProperties {
   return {
     padding: big ? '9px 16px' : '6px 12px',
     borderRadius: big ? 10 : 8,
-    border: '1px solid rgba(255,255,255,0.10)',
-    background: 'rgba(255,255,255,0.04)',
+    border: '1px solid var(--t-line)',
+    background: 'var(--t-hover)',
     color: GLASS.textMuted,
     fontSize: '0.78rem',
     fontWeight: 600,
@@ -74,7 +74,7 @@ export function editorValue(big: boolean, flash: boolean, accent = GLASS.accent)
     fontWeight: big ? 800 : 700,
     fontFamily: MONO,
     letterSpacing: '0.02em',
-    color: flash ? '#bfdbfe' : accent,
+    color: flash ? 'var(--t-accent-text)' : accent,
     textShadow: flash
       ? `0 0 18px ${hexToRgba(accent, 0.5)}`
       : `0 0 12px ${hexToRgba(accent, big ? 0.28 : 0.18)}`,
@@ -116,7 +116,7 @@ export const cardDid: CSSProperties = {
   letterSpacing: '0.01em',
   color: GLASS.text,
   lineHeight: 1.15,
-  textShadow: '0 1px 12px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -183,7 +183,7 @@ export const td: CSSProperties = {
   padding: '13px 18px',
   fontSize: '0.85rem',
   color: GLASS.text,
-  borderTop: '1px solid rgba(255,255,255,0.05)',
+  borderTop: '1px solid var(--t-line-soft)',
   verticalAlign: 'middle',
 };
 
@@ -199,11 +199,11 @@ export function searchWrap(focused: boolean, accent = GLASS.accent): CSSProperti
     gap: 8,
     padding: '9px 14px',
     borderRadius: 12,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.08)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.06)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -225,9 +225,9 @@ export const selectStyle: CSSProperties = {
   appearance: 'none',
   padding: '9px 32px 9px 14px',
   borderRadius: 12,
-  border: '1px solid rgba(255,255,255,0.10)',
+  border: '1px solid var(--t-line)',
   background:
-    'rgba(255,255,255,0.04) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 12px center',
+    'var(--t-hover) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 12px center',
   color: GLASS.text,
   fontSize: '0.82rem',
   fontFamily: 'inherit',
@@ -242,8 +242,8 @@ export const viewToggleWrap: CSSProperties = {
   gap: 4,
   padding: 4,
   borderRadius: 12,
-  background: 'rgba(255,255,255,0.04)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   backdropFilter: 'blur(12px)',
   WebkitBackdropFilter: 'blur(12px)',
 };
@@ -287,7 +287,7 @@ export function shimmerLine(w: string | number, h: number, mb: number): CSSPrope
     height: h,
     marginBottom: mb,
     borderRadius: 6,
-    background: 'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+    background: 'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };
@@ -311,8 +311,8 @@ export function loadMoreBtn(hovered: boolean, accent = GLASS.accent): CSSPropert
   return {
     padding: '11px 24px',
     borderRadius: 12,
-    border: `1px solid ${hovered ? hexToRgba(accent, 0.4) : 'rgba(255,255,255,0.12)'}`,
-    background: hovered ? hexToRgba(accent, 0.1) : 'rgba(255,255,255,0.04)',
+    border: `1px solid ${hovered ? hexToRgba(accent, 0.4) : 'var(--t-pressed)'}`,
+    background: hovered ? hexToRgba(accent, 0.1) : 'var(--t-line-soft)',
     color: hovered ? accent : GLASS.text,
     fontSize: '0.82rem',
     fontWeight: 700,
@@ -342,7 +342,7 @@ export function heroBadge(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(2rem, 4vw, 2.9rem)',
     fontWeight: 800,
@@ -350,7 +350,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',

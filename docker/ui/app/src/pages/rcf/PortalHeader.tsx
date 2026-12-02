@@ -15,17 +15,17 @@ interface PortalHeaderProps {
 }
 
 const ACCENT_BY_VARIANT: Record<string, string> = {
-  rcf: '#3b82f6',
-  api: '#a855f7',
-  trunk: '#f59e0b',
-  calendar: '#2dd4bf',
+  rcf: 'var(--t-accent)',
+  api: 'var(--t-violet)',
+  trunk: 'var(--t-warn-solid)',
+  calendar: 'var(--t-teal)',
 };
 
 export function PortalHeader({ icon, title, subtitle, badgeVariant = 'rcf', userEmail }: PortalHeaderProps) {
-  const accent = ACCENT_BY_VARIANT[badgeVariant] ?? '#3b82f6';
+  const accent = ACCENT_BY_VARIANT[badgeVariant] ?? 'var(--t-accent)';
 
   return (
-    <div style={{ marginBottom: 36, paddingTop: 8, paddingBottom: 28, borderBottom: '1px solid rgba(42,47,69,0.6)', textAlign: 'center' }}>
+    <div style={{ marginBottom: 36, paddingTop: 8, paddingBottom: 28, borderBottom: '1px solid var(--t-line)', textAlign: 'center' }}>
       <div
         style={{
           width: 48,
@@ -34,8 +34,8 @@ export function PortalHeader({ icon, title, subtitle, badgeVariant = 'rcf', user
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: `linear-gradient(135deg, ${accent}20 0%, ${accent}10 100%)`,
-          border: `1px solid ${accent}30`,
+          background: `linear-gradient(135deg, color-mix(in srgb, ${accent} 13%, transparent) 0%, color-mix(in srgb, ${accent} 6%, transparent) 100%)`,
+          border: `1px solid color-mix(in srgb, ${accent} 19%, transparent)`,
           color: accent,
           marginBottom: 14,
         }}
@@ -44,13 +44,13 @@ export function PortalHeader({ icon, title, subtitle, badgeVariant = 'rcf', user
         {icon}
       </div>
 
-      <h1 style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: '-0.02em', color: '#e2e8f0', lineHeight: 1.15, margin: '0 0 6px' }}>{title}</h1>
+      <h1 style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--t-text)', lineHeight: 1.15, margin: '0 0 6px' }}>{title}</h1>
 
       {userEmail && (
         <div style={{ fontSize: '0.78rem', color: accent, fontWeight: 600, letterSpacing: '0.01em', marginBottom: 6 }}>{userEmail}</div>
       )}
 
-      <p style={{ fontSize: '0.85rem', color: '#718096', marginTop: 2, lineHeight: 1.6, maxWidth: 480, marginLeft: 'auto', marginRight: 'auto' }}>{subtitle}</p>
+      <p style={{ fontSize: '0.85rem', color: 'var(--t-text-dim)', marginTop: 2, lineHeight: 1.6, maxWidth: 480, marginLeft: 'auto', marginRight: 'auto' }}>{subtitle}</p>
     </div>
   );
 }

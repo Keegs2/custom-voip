@@ -17,7 +17,7 @@ export const sectionTitle: CSSProperties = {
   color: GLASS.text,
   margin: 0,
   letterSpacing: '-0.01em',
-  textShadow: '0 1px 8px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 8px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const sectionSubtitle: CSSProperties = {
@@ -36,7 +36,7 @@ export function primaryBtn(hovered: boolean, accent = GLASS.accent): CSSProperti
     borderRadius: 12,
     border: 'none',
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.82rem',
     fontWeight: 700,
     cursor: 'pointer',
@@ -55,8 +55,8 @@ export function ghostBtn(hovered: boolean, disabled = false, accent = GLASS.acce
     flexShrink: 0,
     padding: '8px 14px',
     borderRadius: 12,
-    border: `1px solid ${hovered && !disabled ? hexToRgba(accent, 0.4) : 'rgba(255,255,255,0.12)'}`,
-    background: hovered && !disabled ? hexToRgba(accent, 0.1) : 'rgba(255,255,255,0.04)',
+    border: `1px solid ${hovered && !disabled ? hexToRgba(accent, 0.4) : 'var(--t-pressed)'}`,
+    background: hovered && !disabled ? hexToRgba(accent, 0.1) : 'var(--t-line-soft)',
     color: disabled ? GLASS.textFaint : hovered ? accent : GLASS.text,
     fontSize: '0.8rem',
     fontWeight: 700,
@@ -97,8 +97,8 @@ export function th(right = false): CSSProperties {
     letterSpacing: '0.08em',
     padding: '12px 16px',
     whiteSpace: 'nowrap',
-    background: 'rgba(255,255,255,0.025)',
-    borderBottom: '1px solid rgba(255,255,255,0.08)',
+    background: 'var(--t-hover)',
+    borderBottom: '1px solid var(--t-line)',
   };
 }
 
@@ -108,7 +108,7 @@ export function td(opts: { muted?: boolean; right?: boolean } = {}): CSSProperti
     fontSize: '0.82rem',
     color: opts.muted ? GLASS.textMuted : GLASS.text,
     textAlign: opts.right ? 'right' : 'left',
-    borderTop: '1px solid rgba(255,255,255,0.05)',
+    borderTop: '1px solid var(--t-line-soft)',
     verticalAlign: 'middle',
   };
 }
@@ -128,13 +128,13 @@ export const rowActions: CSSProperties = {
 };
 
 export function iconBtn(tone: 'accent' | 'danger' | 'muted', hovered: boolean): CSSProperties {
-  const color = tone === 'danger' ? '#f87171' : tone === 'accent' ? GLASS.accent : GLASS.textMuted;
+  const color = tone === 'danger' ? 'var(--t-danger-solid)' : tone === 'accent' ? GLASS.accent : GLASS.textMuted;
   return {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 5,
-    background: hovered ? hexToRgba(color, 0.14) : 'rgba(255,255,255,0.03)',
-    border: `1px solid ${hovered ? hexToRgba(color, 0.4) : 'rgba(255,255,255,0.12)'}`,
+    background: hovered ? hexToRgba(color, 0.14) : 'var(--t-hover)',
+    border: `1px solid ${hovered ? hexToRgba(color, 0.4) : 'var(--t-pressed)'}`,
     borderRadius: 9,
     cursor: 'pointer',
     color: tone === 'muted' && !hovered ? GLASS.textMuted : color,
@@ -157,7 +157,7 @@ export function layerChip(cloud: boolean): CSSProperties {
     fontSize: '0.66rem',
     fontWeight: 600,
     color: GLASS.textMuted,
-    background: 'rgba(255,255,255,0.03)',
+    background: 'var(--t-hover)',
     border: `1px solid ${hexToRgba(color, 0.28)}`,
     borderRadius: 8,
     padding: '3px 8px',
@@ -190,7 +190,7 @@ export function groupLabel(accent = GLASS.accent): CSSProperties {
 }
 
 export const formSection: CSSProperties = {
-  borderTop: '1px solid rgba(255,255,255,0.07)',
+  borderTop: '1px solid var(--t-line-soft)',
   paddingTop: 20,
 };
 
@@ -201,10 +201,10 @@ export const formGrid: CSSProperties = {
 };
 
 export const formError: CSSProperties = {
-  color: '#fca5a5',
+  color: 'var(--t-danger-fg)',
   fontSize: '0.82rem',
-  background: 'rgba(239,68,68,0.1)',
-  border: '1px solid rgba(239,68,68,0.28)',
+  background: 'color-mix(in srgb, var(--t-danger-solid) 10%, transparent)',
+  border: '1px solid color-mix(in srgb, var(--t-danger-solid) 28%, transparent)',
   borderRadius: 10,
   padding: '9px 13px',
 };
@@ -214,14 +214,14 @@ export const sliderLabel: CSSProperties = {
   justifyContent: 'space-between',
   fontSize: '0.68rem',
   fontWeight: 700,
-  color: '#4a5568',
+  color: 'var(--t-text-faint)',
   textTransform: 'uppercase',
   letterSpacing: '0.06em',
   marginBottom: 8,
 };
 
 export const sliderValue: CSSProperties = {
-  color: GLASS.accent,
+  color: GLASS.accentText,
   fontFamily: MONO,
   fontSize: '0.72rem',
 };
@@ -243,8 +243,8 @@ export function toggleRow(checked: boolean, accent = GLASS.accent): CSSPropertie
     borderRadius: 12,
     cursor: 'pointer',
     userSelect: 'none',
-    border: `1px solid ${checked ? hexToRgba(accent, 0.4) : 'rgba(255,255,255,0.1)'}`,
-    background: checked ? hexToRgba(accent, 0.08) : 'rgba(255,255,255,0.02)',
+    border: `1px solid ${checked ? hexToRgba(accent, 0.4) : 'var(--t-pressed)'}`,
+    background: checked ? hexToRgba(accent, 0.08) : 'var(--t-line-soft)',
     transition: 'all 0.15s',
   };
 }
@@ -256,7 +256,7 @@ export function toggleTrack(checked: boolean, accent = GLASS.accent): CSSPropert
     borderRadius: 999,
     flexShrink: 0,
     position: 'relative',
-    background: checked ? accent : 'rgba(255,255,255,0.12)',
+    background: checked ? accent : 'var(--t-pressed)',
     transition: 'background 0.18s',
   };
 }
@@ -270,7 +270,7 @@ export function toggleKnob(checked: boolean): CSSProperties {
     height: 16,
     borderRadius: '50%',
     background: '#fff',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
+    boxShadow: '0 1px 3px color-mix(in srgb, var(--u-shadow) 40%, transparent)',
     transition: 'left 0.18s',
   };
 }
@@ -290,7 +290,7 @@ export function complianceBanner(inVpc: boolean): CSSProperties {
     borderRadius: 14,
     background: hexToRgba(color, 0.09),
     border: `1px solid ${hexToRgba(color, 0.32)}`,
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.06), 0 0 24px -12px ${hexToRgba(color, 0.6)}`,
+    boxShadow: `inset 0 1px 0 var(--t-line-soft), 0 0 24px -12px ${hexToRgba(color, 0.6)}`,
   };
 }
 
@@ -314,7 +314,7 @@ export function complianceTitle(inVpc: boolean): CSSProperties {
   return {
     fontSize: '0.85rem',
     fontWeight: 800,
-    color: inVpc ? '#86efac' : '#fcd34d',
+    color: inVpc ? 'var(--t-ok-fg)' : '#fcd34d',
     letterSpacing: '-0.01em',
   };
 }
@@ -332,9 +332,9 @@ export function codeBlock(): CSSProperties {
   return {
     fontFamily: MONO,
     fontSize: '0.72rem',
-    color: '#93c5fd',
-    background: 'rgba(8,10,15,0.6)',
-    border: '1px solid rgba(255,255,255,0.08)',
+    color: 'var(--t-accent-text)',
+    background: 'var(--t-surface-sunken)',
+    border: '1px solid var(--t-line)',
     borderRadius: 10,
     padding: '12px 14px',
     overflowX: 'auto',
@@ -349,7 +349,7 @@ export const detailRow: CSSProperties = {
   justifyContent: 'space-between',
   gap: 12,
   padding: '8px 0',
-  borderBottom: '1px solid rgba(255,255,255,0.05)',
+  borderBottom: '1px solid var(--t-line-soft)',
   fontSize: '0.78rem',
 };
 export const detailKey: CSSProperties = { color: GLASS.textMuted };
@@ -376,7 +376,7 @@ export function shimmerLine(w: string | number, h: number): CSSProperties {
     width: w,
     height: h,
     borderRadius: 6,
-    background: 'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+    background: 'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };
@@ -395,9 +395,9 @@ export function selectStyle(active: boolean): CSSProperties {
     appearance: 'none',
     padding: '8px 30px 8px 12px',
     borderRadius: 10,
-    border: '1px solid rgba(255,255,255,0.10)',
+    border: '1px solid var(--t-line)',
     background:
-      'rgba(255,255,255,0.04) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 10px center',
+      'var(--t-hover) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 10px center',
     color: active ? GLASS.text : GLASS.textFaint,
     fontSize: '0.8rem',
     fontFamily: 'inherit',

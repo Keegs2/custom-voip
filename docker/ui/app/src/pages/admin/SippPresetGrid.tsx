@@ -18,7 +18,7 @@ interface PresetDefaults {
   [key: string]: unknown;
 }
 
-const PRESET_ACCENT = '#06b6d4';
+const PRESET_ACCENT = 'var(--t-accent-line)';
 
 export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
   const { data: presets, isLoading, isError } = useQuery({
@@ -29,7 +29,7 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
 
   if (isLoading) {
     return (
-      <div className="flex items-center gap-2.5 text-[#718096] py-8">
+      <div className="flex items-center gap-2.5 text-[color:var(--t-text-dim)] py-8">
         <Spinner /> Loading presets…
       </div>
     );
@@ -41,9 +41,9 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
         style={{
           padding: '12px 16px',
           borderRadius: 10,
-          background: 'rgba(239,68,68,0.08)',
-          border: '1px solid rgba(239,68,68,0.2)',
-          color: '#f87171',
+          background: 'color-mix(in srgb, var(--t-danger-solid) 8%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--t-danger-solid) 20%, transparent)',
+          color: 'var(--t-danger-fg)',
           fontSize: '0.875rem',
         }}
       >
@@ -53,7 +53,7 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
   }
 
   if (!presets || presets.length === 0) {
-    return <p style={{ color: '#718096', fontSize: '0.875rem', padding: '16px 0' }}>No presets available.</p>;
+    return <p style={{ color: 'var(--t-text-dim)', fontSize: '0.875rem', padding: '16px 0' }}>No presets available.</p>;
   }
 
   return (
@@ -65,25 +65,25 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
           <div
             key={preset.id}
             style={{
-              background: 'linear-gradient(135deg, rgba(30,33,48,0.9) 0%, rgba(19,21,29,0.95) 100%)',
-              border: '1px solid rgba(42,47,69,0.6)',
+              background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface) 100%)',
+              border: '1px solid var(--t-line)',
               borderRadius: 16,
               padding: '20px',
               display: 'flex',
               flexDirection: 'column',
               gap: 16,
-              boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+              boxShadow: '0 4px 20px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
               transition: 'border-color 0.2s, box-shadow 0.2s',
               position: 'relative',
               overflow: 'hidden',
             }}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLDivElement).style.borderColor = `${PRESET_ACCENT}40`;
-              (e.currentTarget as HTMLDivElement).style.boxShadow = `0 0 0 1px ${PRESET_ACCENT}20, 0 8px 30px rgba(0,0,0,0.4)`;
+              (e.currentTarget as HTMLDivElement).style.borderColor = `color-mix(in srgb, ${PRESET_ACCENT} 25%, transparent)`;
+              (e.currentTarget as HTMLDivElement).style.boxShadow = `0 0 0 1px color-mix(in srgb, ${PRESET_ACCENT} 13%, transparent), 0 8px 30px color-mix(in srgb, var(--u-shadow) 40%, transparent)`;
             }}
             onMouseLeave={(e) => {
-              (e.currentTarget as HTMLDivElement).style.borderColor = 'rgba(42,47,69,0.6)';
-              (e.currentTarget as HTMLDivElement).style.boxShadow = '0 4px 20px rgba(0,0,0,0.3)';
+              (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--t-line)';
+              (e.currentTarget as HTMLDivElement).style.boxShadow = '0 4px 20px color-mix(in srgb, var(--u-shadow) 30%, transparent)';
             }}
           >
             {/* Top accent line */}
@@ -94,7 +94,7 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
                 left: 24,
                 right: 24,
                 height: 2,
-                background: `linear-gradient(90deg, transparent, ${PRESET_ACCENT}80, transparent)`,
+                background: `linear-gradient(90deg, transparent, color-mix(in srgb, ${PRESET_ACCENT} 50%, transparent), transparent)`,
                 opacity: 0.4,
               }}
             />
@@ -104,7 +104,7 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
                 style={{
                   fontSize: '0.9rem',
                   fontWeight: 700,
-                  color: '#e2e8f0',
+                  color: 'var(--t-text)',
                   letterSpacing: '-0.01em',
                 }}
               >
@@ -114,7 +114,7 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
                 <p
                   style={{
                     fontSize: '0.78rem',
-                    color: '#718096',
+                    color: 'var(--t-text-dim)',
                     marginTop: 6,
                     lineHeight: 1.55,
                   }}
@@ -131,10 +131,10 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
                 gridTemplateColumns: '1fr 1fr',
                 gap: '6px 16px',
                 fontSize: '0.78rem',
-                background: 'rgba(15,17,23,0.6)',
+                background: 'var(--t-surface-sunken)',
                 borderRadius: 10,
                 padding: '12px',
-                border: '1px solid rgba(42,47,69,0.4)',
+                border: '1px solid var(--t-line-soft)',
               }}
             >
               <ParamRow label="Target" value={String(d.target ?? '--')} />
@@ -173,11 +173,11 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
 function ParamRow({ label, value }: { label: string; value: string }) {
   return (
     <>
-      <span style={{ color: '#4a5568' }}>{label}</span>
+      <span style={{ color: 'var(--t-text-faint)' }}>{label}</span>
       <span
         style={{
           fontWeight: 600,
-          color: '#e2e8f0',
+          color: 'var(--t-text)',
           fontVariantNumeric: 'tabular-nums',
         }}
       >

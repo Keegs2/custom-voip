@@ -12,21 +12,21 @@ function LocalStatCard({ label, value, icon, accent }: LocalStatCardProps) {
     <div
       style={{
         position: 'relative',
-        background: 'linear-gradient(135deg, rgba(30,33,48,0.9) 0%, rgba(19,21,29,0.95) 100%)',
-        border: '1px solid rgba(42,47,69,0.6)',
+        background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface) 100%)',
+        border: '1px solid var(--t-line)',
         borderRadius: 16,
         padding: '20px 24px',
         overflow: 'hidden',
-        boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+        boxShadow: '0 4px 20px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
         transition: 'border-color 0.2s, box-shadow 0.2s',
       }}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLDivElement).style.borderColor = 'rgba(42,47,69,0.9)';
-        (e.currentTarget as HTMLDivElement).style.boxShadow = '0 6px 24px rgba(0,0,0,0.4)';
+        (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--t-line)';
+        (e.currentTarget as HTMLDivElement).style.boxShadow = '0 6px 24px color-mix(in srgb, var(--u-shadow) 40%, transparent)';
       }}
       onMouseLeave={(e) => {
-        (e.currentTarget as HTMLDivElement).style.borderColor = 'rgba(42,47,69,0.6)';
-        (e.currentTarget as HTMLDivElement).style.boxShadow = '0 4px 20px rgba(0,0,0,0.3)';
+        (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--t-line)';
+        (e.currentTarget as HTMLDivElement).style.boxShadow = '0 4px 20px color-mix(in srgb, var(--u-shadow) 30%, transparent)';
       }}
     >
       {/* Background icon */}
@@ -49,7 +49,7 @@ function LocalStatCard({ label, value, icon, accent }: LocalStatCardProps) {
         style={{
           fontSize: '0.65rem',
           fontWeight: 700,
-          color: '#4a5568',
+          color: 'var(--t-text-faint)',
           textTransform: 'uppercase',
           letterSpacing: '0.1em',
           marginBottom: 10,
@@ -63,7 +63,7 @@ function LocalStatCard({ label, value, icon, accent }: LocalStatCardProps) {
           fontWeight: 800,
           fontVariantNumeric: 'tabular-nums',
           lineHeight: 1,
-          color: accent ?? '#e2e8f0',
+          color: accent ?? 'var(--t-text)',
         }}
       >
         {value}
@@ -82,7 +82,7 @@ export function RatesStatsGrid({ margins }: RatesStatsGridProps) {
   const lowCount = margins.low_margins?.length ?? 0;
 
   const avgAccent =
-    avgPct > 30 ? '#4ade80' : avgPct >= 15 ? '#fbbf24' : '#f87171';
+    avgPct > 30 ? 'var(--t-ok-solid)' : avgPct >= 15 ? 'var(--t-warn-solid)' : 'var(--t-danger-solid)';
 
   return (
     <div style={{ marginBottom: 24 }}>
@@ -93,10 +93,10 @@ export function RatesStatsGrid({ margins }: RatesStatsGridProps) {
             alignItems: 'center',
             gap: 12,
             padding: '12px 16px',
-            background: 'rgba(239,68,68,0.07)',
-            border: '1px solid rgba(239,68,68,0.2)',
+            background: 'color-mix(in srgb, var(--t-danger-solid) 7%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--t-danger-solid) 20%, transparent)',
             borderRadius: 12,
-            color: '#f87171',
+            color: 'var(--t-danger-fg)',
             fontSize: '0.875rem',
             fontWeight: 500,
             marginBottom: 16,
@@ -124,13 +124,13 @@ export function RatesStatsGrid({ margins }: RatesStatsGridProps) {
           label="Negative Margins"
           value={negCount}
           icon="!"
-          accent={negCount > 0 ? '#f87171' : undefined}
+          accent={negCount > 0 ? 'var(--t-danger-solid)' : undefined}
         />
         <LocalStatCard
           label="Low Margins"
           value={lowCount}
           icon="~"
-          accent={lowCount > 0 ? '#fbbf24' : undefined}
+          accent={lowCount > 0 ? 'var(--t-warn-solid)' : undefined}
         />
       </div>
     </div>

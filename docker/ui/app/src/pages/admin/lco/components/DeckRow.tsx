@@ -23,7 +23,7 @@ export function DeckRow({ deck, onEdit, onDelete }: DeckRowProps) {
     <tr>
       <td style={td()}><span style={prefixCell}>{deck.prefix}</span></td>
       <td style={td({ muted: true })}>{deck.gateway_name ?? `#${deck.carrier_id}`}</td>
-      <td style={td({ right: true })}><span style={{ ...costCell, color: GLASS.success }}>{fmtRate(deck.cost_per_min)}</span></td>
+      <td style={td({ right: true })}><span style={{ ...costCell, color: GLASS.successText }}>{fmtRate(deck.cost_per_min)}</span></td>
       <td style={td()}><span style={jurChip()}>{deck.jurisdiction}</span></td>
       <td style={td({ right: true, muted: true })}>{deck.priority}</td>
       <td style={td()}>
@@ -34,7 +34,7 @@ export function DeckRow({ deck, onEdit, onDelete }: DeckRowProps) {
             gap: 6,
             fontSize: '0.68rem',
             fontWeight: 700,
-            color: deck.enabled ? GLASS.success : GLASS.textFaint,
+            color: deck.enabled ? GLASS.successText : GLASS.textFaint,
           }}
         >
           <span style={{ width: 6, height: 6, borderRadius: '50%', background: deck.enabled ? GLASS.success : GLASS.textFaint }} />

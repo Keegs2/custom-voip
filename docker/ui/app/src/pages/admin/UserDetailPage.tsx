@@ -71,7 +71,7 @@ export function UserDetailPage() {
           <BackButton label="Back to customers" onClick={handleBackToCustomers} />
 
           <div>
-            <span style={kicker('#a855f7')}>Customer</span>
+            <span style={kicker('var(--t-violet)')}>Customer</span>
             <h2 style={{ margin: '4px 0 0', fontSize: '1.05rem', fontWeight: 700, color: GLASS.text, letterSpacing: '-0.01em' }}>
               {selectedCustomer.name}
             </h2>

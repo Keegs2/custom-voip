@@ -26,7 +26,7 @@ export function TrunkRow({ trunk, isExpanded, onToggleExpand, onToggleEnabled, o
       <tr
         style={rowStyle(isExpanded)}
         onMouseEnter={(e) => {
-          if (!isExpanded) (e.currentTarget as HTMLTableRowElement).style.background = 'rgba(255,255,255,0.03)';
+          if (!isExpanded) (e.currentTarget as HTMLTableRowElement).style.background = 'var(--t-hover)';
         }}
         onMouseLeave={(e) => {
           if (!isExpanded) (e.currentTarget as HTMLTableRowElement).style.background = 'transparent';

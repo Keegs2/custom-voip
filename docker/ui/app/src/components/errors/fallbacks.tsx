@@ -11,12 +11,12 @@ import { GLASS, hexToRgba } from '../glass/glass';
 /* ─── Shared bits ─────────────────────────────────────────── */
 
 const panelSurface: CSSProperties = {
-  background: 'linear-gradient(180deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 55%, rgba(8,10,16,0.35) 100%)',
+  background: 'linear-gradient(180deg, var(--t-pressed) 0%, var(--t-hover) 55%, var(--t-surface-sunken) 100%)',
   backdropFilter: 'blur(18px) saturate(150%)',
   WebkitBackdropFilter: 'blur(18px) saturate(150%)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  border: '1px solid var(--t-line)',
   borderRadius: 20,
-  boxShadow: `0 24px 64px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08), 0 0 48px ${hexToRgba(GLASS.accent, 0.08)}`,
+  boxShadow: `0 24px 64px color-mix(in srgb, var(--u-shadow) 45%, transparent), inset 0 1px 0 var(--t-line-soft), 0 0 48px ${hexToRgba(GLASS.accent, 0.08)}`,
 };
 
 const buttonBase: CSSProperties = {
@@ -35,13 +35,13 @@ const primaryButton: CSSProperties = {
   ...buttonBase,
   background: hexToRgba(GLASS.accent, 0.18),
   border: `1px solid ${hexToRgba(GLASS.accent, 0.45)}`,
-  color: '#93c5fd',
+  color: 'var(--t-accent-text)',
 };
 
 const ghostButton: CSSProperties = {
   ...buttonBase,
-  background: 'rgba(255,255,255,0.03)',
-  border: '1px solid rgba(255,255,255,0.12)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   color: GLASS.textMuted,
 };
 
@@ -82,8 +82,8 @@ function ErrorGlyph({ size = 40 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
       <circle cx="24" cy="24" r="21" stroke={hexToRgba(GLASS.accent, 0.45)} strokeWidth="2.5" />
-      <path d="M24 14v14" stroke="#93c5fd" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="24" cy="34" r="2" fill="#93c5fd" />
+      <path d="M24 14v14" stroke="var(--t-accent-line)" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="24" cy="34" r="2" fill="var(--t-accent-line)" />
     </svg>
   );
 }
@@ -101,7 +101,7 @@ export function RootErrorFallback({ error }: { error: Error }) {
       style={{
         position: 'fixed',
         inset: 0,
-        background: `radial-gradient(ellipse at 50% 30%, ${hexToRgba(GLASS.accent, 0.10)} 0%, transparent 55%), #0f1117`,
+        background: `radial-gradient(ellipse at 50% 30%, ${hexToRgba(GLASS.accent, 0.10)} 0%, transparent 55%), var(--t-canvas)`,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

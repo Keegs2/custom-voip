@@ -59,7 +59,7 @@ export function CustomerPickerTable({ onSelectCustomer }: CustomerPickerTablePro
       <GlassPanel padding="14px 16px">
         <form onSubmit={handleSearch} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={searchWrap(focused)}>
-            <span style={{ color: focused ? GLASS.accent : GLASS.textFaint, display: 'flex', alignItems: 'center', transition: 'color 0.18s' }}>
+            <span style={{ color: focused ? GLASS.accentText : GLASS.textFaint, display: 'flex', alignItems: 'center', transition: 'color 0.18s' }}>
               <IconSearch />
             </span>
             <input
@@ -112,14 +112,14 @@ export function CustomerPickerTable({ onSelectCustomer }: CustomerPickerTablePro
                         key={customer.id}
                         onClick={() => onSelectCustomer(customer)}
                         style={{ transition: 'background 0.15s', cursor: 'pointer' }}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; }}
+                        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--t-hover)'; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                       >
                         <td style={tableTd}><span style={{ color: GLASS.textMuted, fontFamily: MONO, fontSize: '0.78rem' }}>#{customer.id}</span></td>
                         <td style={tableTd}><span style={{ color: GLASS.text, fontWeight: 600, fontSize: '0.875rem' }}>{customer.name}</span></td>
                         <td style={tableTd}>{accountTypeBadge(customer.account_type)}</td>
                         <td style={tableTd}>
-                          <span style={{ color: customer.balance < 0 ? '#f87171' : GLASS.text, fontVariantNumeric: 'tabular-nums', fontSize: '0.875rem', fontWeight: customer.balance < 0 ? 600 : 400 }}>
+                          <span style={{ color: customer.balance < 0 ? 'var(--t-danger-fg)' : GLASS.text, fontVariantNumeric: 'tabular-nums', fontSize: '0.875rem', fontWeight: customer.balance < 0 ? 600 : 400 }}>
                             ${customer.balance.toFixed(2)}
                           </span>
                         </td>
@@ -142,7 +142,7 @@ export function CustomerPickerTable({ onSelectCustomer }: CustomerPickerTablePro
               <button
                 type="button"
                 onClick={() => setOffset((o) => o + CUSTOMER_PAGE_SIZE)}
-                style={{ ...primaryBtn(false), background: hexToRgba(GLASS.accent, 0.12), color: '#60a5fa', boxShadow: 'none' }}
+                style={{ ...primaryBtn(false), background: hexToRgba(GLASS.accent, 0.12), color: 'var(--t-accent-text)', boxShadow: 'none' }}
               >
                 Load more
               </button>

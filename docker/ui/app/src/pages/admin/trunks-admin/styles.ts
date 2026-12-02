@@ -37,11 +37,11 @@ export function searchWrap(focused: boolean, accent = GLASS.accent): CSSProperti
     gap: 8,
     padding: '9px 14px',
     borderRadius: 12,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.08)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.06)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -69,7 +69,7 @@ export function primaryBtn(hovered: boolean, accent = GLASS.accent): CSSProperti
     borderRadius: 12,
     border: 'none',
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.82rem',
     fontWeight: 700,
     cursor: 'pointer',
@@ -90,8 +90,8 @@ export function ghostBtn(hovered: boolean, accent = GLASS.accent): CSSProperties
     flexShrink: 0,
     padding: '9px 16px',
     borderRadius: 12,
-    border: `1px solid ${hovered ? hexToRgba(accent, 0.4) : 'rgba(255,255,255,0.12)'}`,
-    background: hovered ? hexToRgba(accent, 0.1) : 'rgba(255,255,255,0.04)',
+    border: `1px solid ${hovered ? hexToRgba(accent, 0.4) : 'var(--t-pressed)'}`,
+    background: hovered ? hexToRgba(accent, 0.1) : 'var(--t-line-soft)',
     color: hovered ? accent : GLASS.text,
     fontSize: '0.82rem',
     fontWeight: 700,
@@ -131,7 +131,7 @@ export const th: CSSProperties = {
 
 export const td: CSSProperties = {
   padding: '13px 16px',
-  borderTop: '1px solid rgba(255,255,255,0.05)',
+  borderTop: '1px solid var(--t-line-soft)',
   verticalAlign: 'middle',
   whiteSpace: 'nowrap',
 };
@@ -177,15 +177,15 @@ export const cellMuted: CSSProperties = {
 // ── Small inline action buttons in the row (Enable/Disable, Delete) ──────────
 
 export function rowActionBtn(tone: 'accent' | 'danger' | 'muted'): CSSProperties {
-  const color = tone === 'danger' ? '#f87171' : tone === 'accent' ? GLASS.success : GLASS.textMuted;
+  const color = tone === 'danger' ? 'var(--t-danger-solid)' : tone === 'accent' ? GLASS.success : GLASS.textMuted;
   const border =
     tone === 'danger'
-      ? 'rgba(239,68,68,0.25)'
+      ? 'color-mix(in srgb, var(--t-danger-solid) 25%, transparent)'
       : tone === 'accent'
       ? hexToRgba(GLASS.success, 0.3)
-      : 'rgba(255,255,255,0.12)';
+      : 'var(--t-pressed)';
   return {
-    background: 'rgba(255,255,255,0.02)',
+    background: 'var(--t-hover)',
     border: `1px solid ${border}`,
     borderRadius: 8,
     cursor: 'pointer',
@@ -204,7 +204,7 @@ export function expandedShell(accent = GLASS.accent): CSSProperties {
   return {
     borderLeft: `3px solid ${accent}`,
     padding: '24px 28px',
-    background: 'linear-gradient(135deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.015) 100%)',
+    background: 'linear-gradient(135deg, var(--t-hover) 0%, var(--t-hover) 100%)',
   };
 }
 
@@ -216,8 +216,8 @@ export const itemRow: CSSProperties = {
   gap: 10,
   padding: '8px 12px',
   borderRadius: 10,
-  background: 'rgba(255,255,255,0.03)',
-  border: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
 };
 
 export const itemValue: CSSProperties = {
@@ -234,7 +234,7 @@ export const removeBtn: CSSProperties = {
   background: 'none',
   border: 'none',
   cursor: 'pointer',
-  color: '#f87171',
+  color: 'var(--t-danger-fg)',
   fontSize: '0.8rem',
   padding: '2px 6px',
   borderRadius: 6,
@@ -264,8 +264,8 @@ export function didInput(accent = GLASS.accent): CSSProperties {
     boxSizing: 'border-box',
     padding: '8px 11px',
     borderRadius: 10,
-    border: '1px solid rgba(255,255,255,0.12)',
-    background: 'rgba(8,10,15,0.55)',
+    border: '1px solid var(--t-line)',
+    background: 'var(--t-surface-sunken)',
     color: GLASS.text,
     fontSize: '0.82rem',
     fontFamily: MONO,
@@ -292,9 +292,9 @@ export const dropdownPanel: CSSProperties = {
   right: 0,
   zIndex: 50,
   background: 'rgba(20,23,34,0.92)',
-  border: '1px solid rgba(255,255,255,0.12)',
+  border: '1px solid var(--t-line)',
   borderRadius: 12,
-  boxShadow: '0 18px 48px -12px rgba(0,0,0,0.6)',
+  boxShadow: '0 18px 48px -12px color-mix(in srgb, var(--u-shadow) 60%, transparent)',
   backdropFilter: 'blur(18px) saturate(160%)',
   WebkitBackdropFilter: 'blur(18px) saturate(160%)',
   maxHeight: 220,
@@ -319,7 +319,7 @@ export function dropdownOption(active: boolean, accent = GLASS.accent): CSSPrope
     cursor: 'pointer',
     background: active ? hexToRgba(accent, 0.14) : 'transparent',
     transition: 'background 0.15s',
-    borderBottom: '1px solid rgba(255,255,255,0.04)',
+    borderBottom: '1px solid var(--t-line-soft)',
   };
 }
 
@@ -367,8 +367,8 @@ export function toggleTrack(on: boolean): CSSProperties {
     width: 40,
     height: 22,
     borderRadius: 11,
-    background: on ? GLASS.success : 'rgba(255,255,255,0.12)',
-    border: `1px solid ${on ? hexToRgba(GLASS.success, 0.8) : 'rgba(255,255,255,0.16)'}`,
+    background: on ? GLASS.success : 'var(--t-pressed)',
+    border: `1px solid ${on ? hexToRgba(GLASS.success, 0.8) : 'color-mix(in srgb, var(--t-text) 16%, transparent)'}`,
     position: 'relative',
     cursor: 'pointer',
     transition: 'background 0.2s, border-color 0.2s',
@@ -386,7 +386,7 @@ export function toggleKnob(on: boolean): CSSProperties {
     borderRadius: '50%',
     background: '#fff',
     transition: 'left 0.2s',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
+    boxShadow: '0 1px 3px color-mix(in srgb, var(--u-shadow) 40%, transparent)',
   };
 }
 
@@ -399,7 +399,7 @@ export const inlineSaveBtn: CSSProperties = {
   borderRadius: 6,
   border: 'none',
   background: GLASS.success,
-  color: '#fff',
+  color: 'var(--t-text-on-accent)',
   cursor: 'pointer',
   flexShrink: 0,
   lineHeight: 1,
@@ -425,7 +425,7 @@ export function inlineNameInput(value: string, pending: boolean, accent = GLASS.
     color: GLASS.text,
     fontWeight: 600,
     fontSize: '0.875rem',
-    background: 'rgba(8,10,15,0.6)',
+    background: 'var(--t-surface-sunken)',
     border: `1px solid ${hexToRgba(accent, 0.5)}`,
     borderRadius: 6,
     outline: 'none',
@@ -459,7 +459,7 @@ export function shimmerLine(w: string | number, h: number): CSSProperties {
     height: h,
     borderRadius: 6,
     background:
-      'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+      'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };

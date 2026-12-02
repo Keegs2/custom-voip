@@ -78,7 +78,7 @@ export function DialPad() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '8px 0' }}>
       {/* Number display input */}
       <style>{`
-        input[aria-label="Phone number input"]::placeholder { color: #334155; opacity: 1; }
+        input[aria-label="Phone number input"]::placeholder { color: var(--t-text-faint); opacity: 1; }
       `}</style>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         <input
@@ -90,10 +90,10 @@ export function DialPad() {
           aria-label="Phone number input"
           style={{
             width: '100%',
-            background: 'rgba(255,255,255,0.04)',
-            border: '1px solid rgba(255,255,255,0.08)',
+            background: 'var(--t-hover)',
+            border: '1px solid var(--t-line)',
             borderRadius: 10,
-            color: '#f1f5f9',
+            color: 'var(--t-text)',
             fontSize: '1.4rem',
             fontWeight: 600,
             letterSpacing: '0.02em',
@@ -115,7 +115,7 @@ export function DialPad() {
               right: 10,
               background: 'transparent',
               border: 'none',
-              color: '#64748b',
+              color: 'var(--t-text-dim)',
               cursor: 'pointer',
               padding: 4,
               display: 'flex',
@@ -131,7 +131,7 @@ export function DialPad() {
 
       {/* Error message */}
       {error && (
-        <div style={{ fontSize: '0.75rem', color: '#f87171', textAlign: 'center', padding: '0 8px' }}>
+        <div style={{ fontSize: '0.75rem', color: 'var(--t-danger-fg)', textAlign: 'center', padding: '0 8px' }}>
           {error}
         </div>
       )}
@@ -159,16 +159,16 @@ export function DialPad() {
               gap: 1,
               height: 52,
               borderRadius: 12,
-              background: 'rgba(255,255,255,0.05)',
-              border: '1px solid rgba(255,255,255,0.08)',
-              color: '#e2e8f0',
+              background: 'var(--t-hover)',
+              border: '1px solid var(--t-line)',
+              color: 'var(--t-text)',
               cursor: 'pointer',
               userSelect: 'none',
             }}
           >
             <span style={{ fontSize: '1.1rem', fontWeight: 600, lineHeight: 1 }}>{label}</span>
             {sub !== undefined && sub !== '' && (
-              <span style={{ fontSize: '0.55rem', color: '#475569', letterSpacing: '0.1em', fontWeight: 600 }}>
+              <span style={{ fontSize: '0.55rem', color: 'var(--t-text-faint)', letterSpacing: '0.1em', fontWeight: 600 }}>
                 {sub}
               </span>
             )}
@@ -192,15 +192,15 @@ export function DialPad() {
             height: 52,
             borderRadius: 26,
             background: canDial
-              ? 'linear-gradient(135deg, #16a34a 0%, #22c55e 100%)'
-              : 'rgba(255,255,255,0.05)',
+              ? 'linear-gradient(135deg, var(--t-ok-solid) 0%, var(--t-ok-solid) 100%)'
+              : 'var(--t-hover)',
             border: 'none',
-            color: canDial ? '#fff' : '#334155',
+            color: canDial ? 'var(--t-text-strong)' : 'var(--t-line-strong)',
             fontSize: '0.875rem',
             fontWeight: 600,
             cursor: canDial ? 'pointer' : 'not-allowed',
             opacity: isDialing ? 0.7 : 1,
-            boxShadow: canDial ? '0 4px 16px rgba(34,197,94,0.35)' : 'none',
+            boxShadow: canDial ? '0 4px 16px color-mix(in srgb, var(--t-ok-solid) 35%, transparent)' : 'none',
           }}
         >
           <Phone size={20} />
@@ -210,7 +210,7 @@ export function DialPad() {
 
       {/* Connection status hint */}
       {connectionState !== 'registered' && connectionState !== 'disconnected' && (
-        <div style={{ fontSize: '0.7rem', color: '#64748b', textAlign: 'center' }}>
+        <div style={{ fontSize: '0.7rem', color: 'var(--t-text-dim)', textAlign: 'center' }}>
           {connectionState === 'connecting' || connectionState === 'connected'
             ? 'Connecting to voice server...'
             : 'Voice server unavailable'}

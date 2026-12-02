@@ -56,12 +56,12 @@ function BranchNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
         width: 200,
         height,
         borderRadius: 12,
-        background: 'linear-gradient(135deg, #1a1d27 0%, #13151d 100%)',
-        border: `1px solid ${selected ? accent : 'rgba(42,47,69,0.8)'}`,
+        background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface-sunken) 100%)',
+        border: `1px solid ${selected ? accent : 'var(--t-tint)'}`,
         boxShadow: selected
-          ? `0 0 0 1px ${accent}, 0 6px 20px -6px ${accent}66`
-          : '0 4px 14px -6px rgba(0,0,0,0.6)',
-        color: '#e2e8f0',
+          ? `0 0 0 1px ${accent}, 0 6px 20px -6px color-mix(in srgb, ${accent} 40%, transparent)`
+          : '0 4px 14px -6px color-mix(in srgb, var(--u-shadow) 60%, transparent)',
+        color: 'var(--t-text)',
       }}
     >
       <Handle
@@ -83,7 +83,7 @@ function BranchNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
           alignItems: 'center',
           gap: 8,
           padding: '0 12px',
-          borderBottom: '1px solid rgba(42,47,69,0.6)',
+          borderBottom: '1px solid var(--t-line)',
         }}
       >
         <span
@@ -97,7 +97,7 @@ function BranchNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
             fontSize: '0.7rem',
             fontWeight: 800,
             color: accent,
-            background: `${accent}1f`,
+            background: `color-mix(in srgb, ${accent} 12%, transparent)`,
             flexShrink: 0,
           }}
         >
@@ -130,7 +130,7 @@ function BranchNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
             display: 'flex',
             alignItems: 'center',
             fontSize: '0.64rem',
-            color: '#94a3b8',
+            color: 'var(--t-text-dim)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -143,7 +143,7 @@ function BranchNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
       {/* Branch rows + per-branch source handles */}
       {rows.map((row, i) => {
         const top = base + i * ROW_H;
-        const dotColor = row.positive ? accent : '#64748b';
+        const dotColor = row.positive ? accent : 'var(--t-text-faint)';
         return (
           <div key={row.handle}>
             <div
@@ -158,7 +158,7 @@ function BranchNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
                 padding: '0 16px 0 12px',
                 fontSize: '0.7rem',
                 fontWeight: row.positive ? 600 : 500,
-                color: row.positive ? '#cbd5e1' : '#64748b',
+                color: row.positive ? 'var(--t-text)' : 'var(--t-text-faint)',
               }}
             >
               <span>{row.label}</span>

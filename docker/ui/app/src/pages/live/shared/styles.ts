@@ -47,7 +47,7 @@ export function heroEyebrow(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(1.7rem, 3.2vw, 2.4rem)',
     fontWeight: 800,
@@ -55,7 +55,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 38%, ${hexToRgba(accent, 0.85)} 115%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -89,7 +89,7 @@ export const td: CSSProperties = {
   padding: '13px 18px',
   fontSize: '0.85rem',
   color: GLASS.text,
-  borderTop: '1px solid rgba(255,255,255,0.05)',
+  borderTop: '1px solid var(--t-line-soft)',
   verticalAlign: 'middle',
 };
 
@@ -106,10 +106,10 @@ export const tdNum: CSSProperties = {
   ...td,
   textAlign: 'right',
   fontVariantNumeric: 'tabular-nums',
-  color: '#cbd5e1',
+  color: 'var(--t-text)',
 };
 
-export const theadRow: CSSProperties = { background: 'rgba(255,255,255,0.025)' };
+export const theadRow: CSSProperties = { background: 'var(--t-hover)' };
 
 // ── Controls (filters bar) ───────────────────────────────────────────────────
 
@@ -129,11 +129,11 @@ export function glassInput(focused: boolean, accent = GLASS.accent): CSSProperti
     boxSizing: 'border-box',
     padding: '9px 14px',
     borderRadius: 12,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.08)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.06)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     color: GLASS.text,
     fontSize: '0.85rem',
     fontFamily: 'inherit',
@@ -151,8 +151,8 @@ export const controlInput: CSSProperties = {
   boxSizing: 'border-box',
   padding: '7px 11px',
   borderRadius: 9,
-  background: 'rgba(8,10,15,0.45)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line)',
   color: GLASS.text,
   fontSize: '0.78rem',
   fontFamily: MONO,
@@ -165,9 +165,9 @@ export const selectStyle: CSSProperties = {
   appearance: 'none',
   padding: '9px 32px 9px 14px',
   borderRadius: 12,
-  border: '1px solid rgba(255,255,255,0.10)',
+  border: '1px solid var(--t-line)',
   background:
-    'rgba(255,255,255,0.04) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 12px center',
+    'var(--t-hover) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 12px center',
   color: GLASS.text,
   fontSize: '0.82rem',
   fontFamily: 'inherit',
@@ -183,7 +183,7 @@ export function statTile(accent = GLASS.accent): CSSProperties {
   return {
     padding: '16px 18px',
     borderRadius: 16,
-    background: `linear-gradient(160deg, ${hexToRgba(accent, 0.09)} 0%, rgba(255,255,255,0.012) 70%)`,
+    background: `linear-gradient(160deg, ${hexToRgba(accent, 0.09)} 0%, var(--t-hover) 70%)`,
     border: `1px solid ${hexToRgba(accent, 0.18)}`,
     backdropFilter: 'blur(14px)',
     WebkitBackdropFilter: 'blur(14px)',
@@ -220,7 +220,7 @@ export function shimmerLine(w: string | number, h: number): CSSProperties {
     height: h,
     borderRadius: 6,
     background:
-      'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+      'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };

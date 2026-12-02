@@ -49,10 +49,10 @@ export function ApiEmptyState({ isAdmin, canCreate, onCreate }: ApiEmptyStatePro
 
         {/* Webhook contract */}
         <div style={contractBox()}>
-          <div style={{ color: GLASS.accent }}># Inbound call → your Voice URL</div>
-          <div><span style={{ color: GLASS.success }}>POST</span> https://your-app.com/voice</div>
+          <div style={{ color: GLASS.accentText }}># Inbound call → your Voice URL</div>
+          <div><span style={{ color: GLASS.successText }}>POST</span> https://your-app.com/voice</div>
           <div>From=+16175551234&amp;To=+16175550000&amp;CallSid=CA…</div>
-          <div style={{ marginTop: 10, color: GLASS.accent }}># Your response (TwiML)</div>
+          <div style={{ marginTop: 10, color: GLASS.accentText }}># Your response (TwiML)</div>
           <div style={{ color: GLASS.text }}>&lt;Response&gt;&lt;Say&gt;Hello&lt;/Say&gt;&lt;Dial&gt;+16175559999&lt;/Dial&gt;&lt;/Response&gt;</div>
         </div>
 

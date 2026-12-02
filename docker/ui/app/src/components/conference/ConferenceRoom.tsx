@@ -86,16 +86,16 @@ function VideoTile({ member, isModerator, onKick, onMute, videoStream, mirrorVid
     <div
       style={{
         position: 'relative',
-        background: 'rgba(255,255,255,0.03)',
+        background: 'var(--t-hover)',
         borderRadius: 12,
         overflow: 'hidden',
         aspectRatio: '16/9',
         border: isTalking
-          ? '2px solid #3b82f6'
-          : '1px solid rgba(255,255,255,0.07)',
+          ? '2px solid var(--t-accent-line)'
+          : '1px solid var(--t-line-soft)',
         boxShadow: isTalking
-          ? '0 0 0 2px rgba(59,130,246,0.25), 0 4px 24px rgba(0,0,0,0.4)'
-          : '0 4px 16px rgba(0,0,0,0.3)',
+          ? '0 0 0 2px color-mix(in srgb, var(--t-accent) 25%, transparent), 0 4px 24px color-mix(in srgb, var(--u-shadow) 40%, transparent)'
+          : '0 4px 16px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
         transition: 'border-color 0.2s, box-shadow 0.2s',
       }}
     >
@@ -129,7 +129,7 @@ function VideoTile({ member, isModerator, onKick, onMute, videoStream, mirrorVid
           display: videoStream ? 'none' : 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: `linear-gradient(135deg, rgba(59,130,246,0.12) 0%, rgba(99,102,241,0.10) 100%)`,
+          background: `linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 12%, transparent) 0%, color-mix(in srgb, var(--t-violet) 10%, transparent) 100%)`,
         }}
       >
         <div
@@ -137,14 +137,14 @@ function VideoTile({ member, isModerator, onKick, onMute, videoStream, mirrorVid
             width: 56,
             height: 56,
             borderRadius: '50%',
-            background: 'linear-gradient(135deg, #2563eb 0%, #7c3aed 100%)',
+            background: 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-violet) 100%)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             fontSize: '1.4rem',
             fontWeight: 700,
-            color: '#fff',
-            boxShadow: '0 4px 16px rgba(59,130,246,0.4)',
+            color: 'var(--t-text-strong)',
+            boxShadow: '0 4px 16px color-mix(in srgb, var(--t-accent) 40%, transparent)',
           }}
         >
           {(member.name || '?').charAt(0).toUpperCase()}
@@ -158,7 +158,7 @@ function VideoTile({ member, isModerator, onKick, onMute, videoStream, mirrorVid
             position: 'absolute',
             inset: 0,
             borderRadius: 12,
-            border: '2px solid #3b82f6',
+            border: '2px solid var(--t-accent-line)',
             animation: 'conferencePulse 1.2s ease-in-out infinite',
             pointerEvents: 'none',
           }}
@@ -173,17 +173,17 @@ function VideoTile({ member, isModerator, onKick, onMute, videoStream, mirrorVid
           left: 0,
           right: 0,
           padding: '20px 10px 10px',
-          background: 'linear-gradient(to top, rgba(0,0,0,0.75) 0%, transparent 100%)',
+          background: 'linear-gradient(to top, var(--t-scrim) 0%, transparent 100%)',
           display: 'flex',
           alignItems: 'center',
           gap: 6,
         }}
       >
-        <span style={{ flex: 1, fontSize: '0.78rem', fontWeight: 600, color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span style={{ flex: 1, fontSize: '0.78rem', fontWeight: 600, color: 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {member.name || 'Unknown'}
         </span>
         {member.muted && (
-          <MicOff size={12} color="#ef4444" />
+          <MicOff size={12} color="var(--t-danger-fg)" />
         )}
         {isTalking && !member.muted && (
           <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 12 }}>
@@ -193,7 +193,7 @@ function VideoTile({ member, isModerator, onKick, onMute, videoStream, mirrorVid
                 style={{
                   width: 3,
                   height: h,
-                  background: '#22c55e',
+                  background: 'var(--t-ok-solid)',
                   borderRadius: 2,
                   animation: `talkBar${i} 0.6s ease-in-out infinite alternate`,
                 }}
@@ -229,7 +229,7 @@ function VideoTile({ member, isModerator, onKick, onMute, videoStream, mirrorVid
             type="button"
             onClick={() => onKick(member.id)}
             title="Remove from call"
-            style={{ ...tileBtn, color: '#ef4444' }}
+            style={{ ...tileBtn, color: 'var(--t-danger-fg)' }}
           >
             <PhoneOff size={12} />
           </button>
@@ -243,9 +243,9 @@ const tileBtn: React.CSSProperties = {
   width: 26,
   height: 26,
   borderRadius: 6,
-  background: 'rgba(0,0,0,0.65)',
-  border: '1px solid rgba(255,255,255,0.15)',
-  color: '#e2e8f0',
+  background: 'var(--t-scrim)',
+  border: '1px solid var(--t-line-strong)',
+  color: 'var(--t-text)',
   cursor: 'pointer',
   display: 'flex',
   alignItems: 'center',
@@ -266,18 +266,18 @@ interface CtrlBtnProps {
 
 function CtrlBtn({ onClick, label, active, danger, disabled, children }: CtrlBtnProps) {
   const bg = danger
-    ? 'linear-gradient(135deg, #dc2626 0%, #ef4444 100%)'
+    ? 'linear-gradient(135deg, var(--t-danger-solid) 0%, var(--t-danger-solid) 100%)'
     : active
-    ? 'rgba(59,130,246,0.25)'
-    : 'rgba(255,255,255,0.06)';
+    ? 'color-mix(in srgb, var(--t-accent) 25%, transparent)'
+    : 'var(--t-pressed)';
 
   const border = danger
-    ? '1px solid rgba(239,68,68,0.5)'
+    ? '1px solid color-mix(in srgb, var(--t-danger-solid) 50%, transparent)'
     : active
-    ? '1px solid rgba(59,130,246,0.45)'
-    : '1px solid rgba(255,255,255,0.09)';
+    ? '1px solid color-mix(in srgb, var(--t-accent) 45%, transparent)'
+    : '1px solid var(--t-pressed)';
 
-  const color = danger ? '#fff' : active ? '#60a5fa' : '#94a3b8';
+  const color = danger ? 'var(--t-text-strong)' : active ? 'var(--t-accent-line)' : 'var(--t-text-dim)';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
@@ -299,16 +299,16 @@ function CtrlBtn({ onClick, label, active, danger, disabled, children }: CtrlBtn
           cursor: disabled ? 'not-allowed' : 'pointer',
           opacity: disabled ? 0.4 : 1,
           boxShadow: danger
-            ? '0 4px 18px rgba(239,68,68,0.5)'
+            ? '0 4px 18px color-mix(in srgb, var(--t-danger-solid) 50%, transparent)'
             : active
-            ? '0 0 12px rgba(59,130,246,0.3)'
+            ? '0 0 12px color-mix(in srgb, var(--t-accent) 30%, transparent)'
             : 'none',
           transition: 'background 0.15s, box-shadow 0.15s, color 0.15s',
         }}
       >
         {children}
       </button>
-      <span style={{ fontSize: '0.6rem', color: danger ? '#ef4444' : color, fontWeight: 500 }}>
+      <span style={{ fontSize: '0.6rem', color: danger ? 'var(--t-danger-fg)' : color, fontWeight: 500 }}>
         {label}
       </span>
     </div>
@@ -331,8 +331,8 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
       style={{
         width: 260,
         flexShrink: 0,
-        background: '#131520',
-        borderLeft: '1px solid rgba(255,255,255,0.06)',
+        background: 'var(--t-surface-sunken)',
+        borderLeft: '1px solid var(--t-line-soft)',
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
@@ -342,15 +342,15 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
       <div
         style={{
           padding: '16px 16px 12px',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          borderBottom: '1px solid var(--t-line-soft)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Users size={15} color="#60a5fa" />
-          <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#e2e8f0' }}>
+          <Users size={15} color="var(--t-accent-text)" />
+          <span style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--t-text)' }}>
             Participants
           </span>
           <span
@@ -358,8 +358,8 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
               minWidth: 18,
               height: 18,
               borderRadius: 9,
-              background: '#3b82f6',
-              color: '#fff',
+              background: 'var(--t-accent)',
+              color: 'var(--t-text-on-accent)',
               fontSize: '0.65rem',
               fontWeight: 700,
               display: 'flex',
@@ -377,7 +377,7 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
           style={{
             background: 'none',
             border: 'none',
-            color: '#475569',
+            color: 'var(--t-text-faint)',
             cursor: 'pointer',
             fontSize: '1rem',
             lineHeight: 1,
@@ -391,7 +391,7 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
       {/* List */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '8px 0' }}>
         {members.length === 0 ? (
-          <div style={{ padding: '24px 16px', textAlign: 'center', color: '#475569', fontSize: '0.8rem' }}>
+          <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--t-text-faint)', fontSize: '0.8rem' }}>
             No participants yet
           </div>
         ) : (
@@ -405,8 +405,8 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
                 padding: '8px 12px',
                 borderRadius: 8,
                 margin: '1px 6px',
-                background: m.talking ? 'rgba(59,130,246,0.06)' : 'transparent',
-                border: m.talking ? '1px solid rgba(59,130,246,0.15)' : '1px solid transparent',
+                background: m.talking ? 'color-mix(in srgb, var(--t-accent) 6%, transparent)' : 'transparent',
+                border: m.talking ? '1px solid color-mix(in srgb, var(--t-accent) 15%, transparent)' : '1px solid transparent',
                 transition: 'background 0.15s, border-color 0.15s',
               }}
             >
@@ -416,15 +416,15 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
                   width: 32,
                   height: 32,
                   borderRadius: '50%',
-                  background: 'linear-gradient(135deg, rgba(59,130,246,0.25) 0%, rgba(99,102,241,0.25) 100%)',
+                  background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 25%, transparent) 0%, color-mix(in srgb, var(--t-violet) 25%, transparent) 100%)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   fontSize: '0.8rem',
                   fontWeight: 700,
-                  color: '#818cf8',
+                  color: 'var(--t-violet)',
                   flexShrink: 0,
-                  border: m.talking ? '1.5px solid #3b82f6' : '1.5px solid transparent',
+                  border: m.talking ? '1.5px solid var(--t-accent-line)' : '1.5px solid transparent',
                   transition: 'border-color 0.2s',
                 }}
               >
@@ -432,11 +432,11 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
               </div>
 
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {m.name || 'Unknown'}
                 </div>
                 {m.talking && (
-                  <div style={{ fontSize: '0.68rem', color: '#22c55e', fontWeight: 500 }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--t-ok-fg)', fontWeight: 500 }}>
                     Speaking...
                   </div>
                 )}
@@ -444,8 +444,8 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
 
               {/* Icons */}
               <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                {m.muted && <MicOff size={13} color="#ef4444" />}
-                {m.video && <Video size={13} color="#60a5fa" />}
+                {m.muted && <MicOff size={13} color="var(--t-danger-fg)" />}
+                {m.video && <Video size={13} color="var(--t-accent-text)" />}
                 {isModerator && (
                   <button
                     type="button"
@@ -455,9 +455,9 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
                       width: 22,
                       height: 22,
                       borderRadius: 5,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.07)',
-                      color: '#64748b',
+                      background: 'var(--t-hover)',
+                      border: '1px solid var(--t-line-soft)',
+                      color: 'var(--t-text-dim)',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -705,7 +705,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
   const overlayStyle: React.CSSProperties = {
     position: 'fixed',
     inset: 0,
-    background: '#0a0c13',
+    background: 'var(--t-canvas)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -713,8 +713,8 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
   };
 
   const cardStyle: React.CSSProperties = {
-    background: '#1a1d2e',
-    border: '1px solid rgba(42,47,69,0.6)',
+    background: 'var(--t-surface)',
+    border: '1px solid var(--t-line)',
     borderRadius: 16,
     padding: '32px 32px 28px',
     width: '100%',
@@ -722,7 +722,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     display: 'flex',
     flexDirection: 'column',
     gap: 24,
-    boxShadow: '0 24px 80px rgba(0,0,0,0.6)',
+    boxShadow: '0 24px 80px color-mix(in srgb, var(--u-shadow) 60%, transparent)',
   };
 
   const previewContainerStyle: React.CSSProperties = {
@@ -732,7 +732,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     borderRadius: 12,
     overflow: 'hidden',
     background: '#0d0f1a',
-    border: '1px solid rgba(42,47,69,0.5)',
+    border: '1px solid var(--t-line)',
   };
 
   const cameraOffOverlayStyle: React.CSSProperties = {
@@ -741,7 +741,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    background: 'linear-gradient(135deg, rgba(15,17,30,1) 0%, rgba(26,29,46,1) 100%)',
+    background: 'linear-gradient(135deg, rgba(15,17,30,1) 0%, var(--t-surface) 100%)',
     flexDirection: 'column',
     gap: 12,
   };
@@ -755,20 +755,20 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     justifyContent: 'center',
     cursor: 'pointer',
     transition: 'background 0.15s, border-color 0.15s, box-shadow 0.15s',
-    background: 'rgba(255,255,255,0.05)',
+    background: 'var(--t-hover)',
   };
 
   const toggleBtnOn: React.CSSProperties = {
     ...toggleBtnBase,
-    border: '1.5px solid #3b82f6',
-    color: '#60a5fa',
-    boxShadow: '0 0 10px rgba(59,130,246,0.2)',
+    border: '1.5px solid var(--t-accent-line)',
+    color: 'var(--t-accent-text)',
+    boxShadow: '0 0 10px color-mix(in srgb, var(--t-accent) 20%, transparent)',
   };
 
   const toggleBtnOff: React.CSSProperties = {
     ...toggleBtnBase,
-    border: '1.5px solid rgba(239,68,68,0.5)',
-    color: '#ef4444',
+    border: '1.5px solid color-mix(in srgb, var(--t-danger-solid) 50%, transparent)',
+    color: 'var(--t-danger-fg)',
   };
 
   return (
@@ -777,10 +777,10 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
 
         {/* Meeting title */}
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '0.7rem', fontWeight: 600, color: '#475569', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 6 }}>
+          <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--t-text-faint)', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 6 }}>
             You&apos;re about to join
           </div>
-          <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: '#e2e8f0', letterSpacing: '-0.02em' }}>
+          <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.02em' }}>
             {conferenceName}
           </h2>
         </div>
@@ -811,17 +811,17 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                   width: 64,
                   height: 64,
                   borderRadius: '50%',
-                  background: 'linear-gradient(135deg, rgba(59,130,246,0.18) 0%, rgba(99,102,241,0.14) 100%)',
-                  border: '1px solid rgba(59,130,246,0.2)',
+                  background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 18%, transparent) 0%, color-mix(in srgb, var(--t-violet) 14%, transparent) 100%)',
+                  border: '1px solid color-mix(in srgb, var(--t-accent) 20%, transparent)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#3b82f6',
+                  color: 'var(--t-accent-text)',
                 }}
               >
                 <VideoOff size={28} strokeWidth={1.5} />
               </div>
-              <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 500 }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--t-text-faint)', fontWeight: 500 }}>
                 Camera is off
               </span>
             </div>
@@ -843,8 +843,8 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                 textAlign: 'center',
               }}
             >
-              <VideoOff size={24} color="#ef4444" />
-              <span style={{ fontSize: '0.78rem', color: '#94a3b8', lineHeight: 1.5 }}>
+              <VideoOff size={24} color="var(--t-danger-fg)" />
+              <span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
                 {mediaError}
               </span>
             </div>
@@ -860,7 +860,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                 <span
                   style={{
                     fontSize: '0.7rem',
-                    color: '#64748b',
+                    color: 'var(--t-text-dim)',
                     fontWeight: 600,
                     textTransform: 'uppercase',
                     letterSpacing: '0.07em',
@@ -878,10 +878,10 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                   }}
                   style={{
                     width: '100%',
-                    background: 'rgba(255,255,255,0.04)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'var(--t-hover)',
+                    border: '1px solid var(--t-line)',
                     borderRadius: 8,
-                    color: '#e2e8f0',
+                    color: 'var(--t-text)',
                     padding: '10px 12px',
                     fontSize: '0.82rem',
                     cursor: mediaError ? 'not-allowed' : 'pointer',
@@ -890,7 +890,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                   }}
                 >
                   {audioDevices.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId} style={{ background: '#1a1d2e' }}>
+                    <option key={d.deviceId} value={d.deviceId} style={{ background: 'var(--t-surface)' }}>
                       {d.label || `Microphone ${d.deviceId.slice(0, 8)}`}
                     </option>
                   ))}
@@ -904,7 +904,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                 <span
                   style={{
                     fontSize: '0.7rem',
-                    color: '#64748b',
+                    color: 'var(--t-text-dim)',
                     fontWeight: 600,
                     textTransform: 'uppercase',
                     letterSpacing: '0.07em',
@@ -922,10 +922,10 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                   }}
                   style={{
                     width: '100%',
-                    background: 'rgba(255,255,255,0.04)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'var(--t-hover)',
+                    border: '1px solid var(--t-line)',
                     borderRadius: 8,
-                    color: '#e2e8f0',
+                    color: 'var(--t-text)',
                     padding: '10px 12px',
                     fontSize: '0.82rem',
                     cursor: mediaError ? 'not-allowed' : 'pointer',
@@ -934,7 +934,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                   }}
                 >
                   {videoDevices.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId} style={{ background: '#1a1d2e' }}>
+                    <option key={d.deviceId} value={d.deviceId} style={{ background: 'var(--t-surface)' }}>
                       {d.label || `Camera ${d.deviceId.slice(0, 8)}`}
                     </option>
                   ))}
@@ -947,8 +947,8 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
         {/* Mic level meter */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Mic size={13} color={micOn ? '#60a5fa' : '#475569'} />
-            <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: 500 }}>
+            <Mic size={13} color={micOn ? 'var(--t-accent-text)' : 'var(--t-line-strong)'} />
+            <span style={{ fontSize: '0.72rem', color: 'var(--t-text-faint)', fontWeight: 500 }}>
               {micOn ? 'Microphone' : 'Microphone (muted)'}
             </span>
           </div>
@@ -958,7 +958,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
               width: '100%',
               height: 6,
               borderRadius: 3,
-              background: 'rgba(255,255,255,0.06)',
+              background: 'var(--t-pressed)',
               overflow: 'hidden',
             }}
           >
@@ -969,8 +969,8 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                 width: `${micOn ? micLevel : 0}%`,
                 borderRadius: 3,
                 background: micLevel > 70
-                  ? '#f59e0b'
-                  : '#3b82f6',
+                  ? 'var(--t-warn-solid)'
+                  : 'var(--t-accent)',
                 transition: 'width 80ms linear, background 200ms',
               }}
             />
@@ -990,7 +990,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
             >
               {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
             </button>
-            <span style={{ fontSize: '0.65rem', color: cameraOn ? '#94a3b8' : '#ef4444', fontWeight: 500 }}>
+            <span style={{ fontSize: '0.65rem', color: cameraOn ? 'var(--t-text-dim)' : 'var(--t-danger-solid)', fontWeight: 500 }}>
               {cameraOn ? 'Camera On' : 'Camera Off'}
             </span>
           </div>
@@ -1006,7 +1006,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
             >
               {micOn ? <Mic size={20} /> : <MicOff size={20} />}
             </button>
-            <span style={{ fontSize: '0.65rem', color: micOn ? '#94a3b8' : '#ef4444', fontWeight: 500 }}>
+            <span style={{ fontSize: '0.65rem', color: micOn ? 'var(--t-text-dim)' : 'var(--t-danger-solid)', fontWeight: 500 }}>
               {micOn ? 'Mic On' : 'Mic Off'}
             </span>
           </div>
@@ -1022,15 +1022,15 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
               width: '100%',
               height: 48,
               borderRadius: 10,
-              background: joining ? 'rgba(59,130,246,0.4)' : '#3b82f6',
+              background: joining ? 'color-mix(in srgb, var(--t-accent) 40%, transparent)' : 'var(--t-accent)',
               border: 'none',
-              color: '#fff',
+              color: 'var(--t-text-strong)',
               fontSize: '0.95rem',
               fontWeight: 700,
               cursor: joining ? 'not-allowed' : 'pointer',
               letterSpacing: '-0.01em',
               transition: 'background 0.15s, opacity 0.15s',
-              boxShadow: joining ? 'none' : '0 4px 18px rgba(59,130,246,0.35)',
+              boxShadow: joining ? 'none' : '0 4px 18px color-mix(in srgb, var(--t-accent) 35%, transparent)',
             }}
           >
             {joining ? 'Joining...' : 'Join Meeting'}
@@ -1042,13 +1042,13 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
             style={{
               background: 'none',
               border: 'none',
-              color: '#475569',
+              color: 'var(--t-text-faint)',
               cursor: 'pointer',
               fontSize: '0.82rem',
               fontWeight: 500,
               padding: '4px 0',
               textDecoration: 'underline',
-              textDecorationColor: 'rgba(71,85,105,0.4)',
+              textDecorationColor: 'var(--t-text-dim)',
               transition: 'color 0.15s',
             }}
           >
@@ -1284,7 +1284,7 @@ export function ConferenceRoom({
         style={{
           position: 'fixed',
           inset: 0,
-          background: '#0a0c13',
+          background: 'var(--t-canvas)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -1299,18 +1299,18 @@ export function ConferenceRoom({
             width: 64,
             height: 64,
             borderRadius: 18,
-            background: 'linear-gradient(135deg, rgba(34,197,94,0.16) 0%, rgba(16,185,129,0.10) 100%)',
-            border: '1px solid rgba(34,197,94,0.25)',
+            background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-ok-solid) 16%, transparent) 0%, color-mix(in srgb, var(--t-ok-solid) 10%, transparent) 100%)',
+            border: '1px solid color-mix(in srgb, var(--t-ok-solid) 25%, transparent)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#22c55e',
+            color: 'var(--t-ok-fg)',
             animation: 'conferencePulse 2s ease-in-out infinite',
           }}
         >
           <Users size={30} strokeWidth={1.5} />
         </div>
-        <span style={{ fontSize: '0.9rem', color: '#475569', fontWeight: 500 }}>
+        <span style={{ fontSize: '0.9rem', color: 'var(--t-text-faint)', fontWeight: 500 }}>
           Connecting to {conferenceName}...
         </span>
       </div>
@@ -1330,7 +1330,7 @@ export function ConferenceRoom({
       style={{
         position: 'fixed',
         inset: 0,
-        background: '#0a0c12',
+        background: 'var(--t-canvas)',
         display: 'flex',
         flexDirection: 'column',
         zIndex: 200,
@@ -1355,9 +1355,9 @@ export function ConferenceRoom({
           display: 'flex',
           alignItems: 'center',
           padding: '0 20px',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          borderBottom: '1px solid var(--t-line-soft)',
           gap: 12,
-          background: 'rgba(10,12,18,0.95)',
+          background: 'var(--t-surface)',
           backdropFilter: 'blur(12px)',
         }}
       >
@@ -1370,20 +1370,20 @@ export function ConferenceRoom({
               gap: 5,
               padding: '3px 10px',
               borderRadius: 20,
-              background: 'rgba(239,68,68,0.15)',
-              border: '1px solid rgba(239,68,68,0.35)',
+              background: 'color-mix(in srgb, var(--t-danger-solid) 15%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--t-danger-solid) 35%, transparent)',
             }}
           >
-            <Circle size={8} fill="#ef4444" color="#ef4444" style={{ animation: 'conferencePulse 1.5s ease-in-out infinite' }} />
-            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#ef4444', letterSpacing: '0.06em' }}>REC</span>
+            <Circle size={8} fill="var(--t-danger-solid)" color="var(--t-danger-fg)" style={{ animation: 'conferencePulse 1.5s ease-in-out infinite' }} />
+            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--t-danger-fg)', letterSpacing: '0.06em' }}>REC</span>
           </div>
         )}
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-          <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#e2e8f0', letterSpacing: '-0.01em' }}>
+          <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.01em' }}>
             {conferenceName}
           </span>
-          <span style={{ fontSize: '0.7rem', color: '#475569' }}>
+          <span style={{ fontSize: '0.7rem', color: 'var(--t-text-faint)' }}>
             {activeCall.state === 'active'
               ? liveStatus?.is_active
                 ? `${memberCount} participant${memberCount !== 1 ? 's' : ''} in room`
@@ -1402,9 +1402,9 @@ export function ConferenceRoom({
             gap: 6,
             padding: '6px 12px',
             borderRadius: 8,
-            background: showParticipants ? 'rgba(59,130,246,0.15)' : 'rgba(255,255,255,0.04)',
-            border: showParticipants ? '1px solid rgba(59,130,246,0.35)' : '1px solid rgba(255,255,255,0.07)',
-            color: showParticipants ? '#60a5fa' : '#64748b',
+            background: showParticipants ? 'color-mix(in srgb, var(--t-accent) 15%, transparent)' : 'var(--t-hover)',
+            border: showParticipants ? '1px solid color-mix(in srgb, var(--t-accent) 35%, transparent)' : '1px solid var(--t-pressed)',
+            color: showParticipants ? 'var(--t-accent-text)' : 'var(--t-text-faint)',
             cursor: 'pointer',
             fontSize: '0.8rem',
             fontWeight: 500,
@@ -1445,22 +1445,22 @@ export function ConferenceRoom({
                   width: 80,
                   height: 80,
                   borderRadius: 22,
-                  background: 'linear-gradient(135deg, rgba(59,130,246,0.16) 0%, rgba(129,140,248,0.10) 100%)',
-                  border: '1px solid rgba(59,130,246,0.20)',
+                  background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 16%, transparent) 0%, color-mix(in srgb, var(--t-violet) 10%, transparent) 100%)',
+                  border: '1px solid color-mix(in srgb, var(--t-accent) 20%, transparent)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#3b82f6',
+                  color: 'var(--t-accent-text)',
                   animation: 'conferencePulse 3s ease-in-out infinite',
                 }}
               >
                 <Users size={36} strokeWidth={1.5} />
               </div>
               <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1rem', fontWeight: 600, color: '#64748b', marginBottom: 6 }}>
+                <div style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--t-text-dim)', marginBottom: 6 }}>
                   Waiting for participants
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#334155' }}>
+                <div style={{ fontSize: '0.8rem', color: 'var(--t-text-faint)' }}>
                   Share the room code so others can join
                 </div>
               </div>
@@ -1538,8 +1538,8 @@ export function ConferenceRoom({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 20,
-          borderTop: '1px solid rgba(255,255,255,0.06)',
-          background: 'rgba(10,12,18,0.95)',
+          borderTop: '1px solid var(--t-line-soft)',
+          background: 'var(--t-surface)',
           backdropFilter: 'blur(12px)',
           padding: '0 24px',
         }}

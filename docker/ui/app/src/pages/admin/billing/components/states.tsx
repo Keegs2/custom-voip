@@ -62,13 +62,13 @@ export function ErrorState({ message }: { message: string }) {
             justifyContent: 'center',
             background: hexToRgba(GLASS.danger, 0.12),
             border: `1px solid ${hexToRgba(GLASS.danger, 0.28)}`,
-            color: GLASS.danger,
+            color: GLASS.dangerText,
             fontWeight: 800,
           }}
         >
           !
         </span>
-        <span style={{ fontSize: '0.875rem', color: '#fca5a5', fontWeight: 500 }}>{message}</span>
+        <span style={{ fontSize: '0.875rem', color: 'var(--t-danger-fg)', fontWeight: 500 }}>{message}</span>
       </div>
     </GlassPanel>
   );
@@ -89,7 +89,7 @@ export function EmptyState({ title, body, icon }: { title: string; body?: string
               justifyContent: 'center',
               background: hexToRgba(GLASS.accent, 0.1),
               border: `1px solid ${hexToRgba(GLASS.accent, 0.22)}`,
-              color: GLASS.accent,
+              color: GLASS.accentText,
             }}
           >
             {icon}

@@ -20,7 +20,7 @@ function Chip({ kind, icon, provider, model }: { kind: string; icon: React.React
   const cloud = isCloud(provider);
   return (
     <span style={layerChip(cloud)}>
-      <span style={{ color: cloud ? GLASS.warning : GLASS.success, display: 'inline-flex' }}>{icon}</span>
+      <span style={{ color: cloud ? GLASS.warningText : GLASS.successText, display: 'inline-flex' }}>{icon}</span>
       <span style={layerKind}>{kind}</span>
       <span>{provider || 'default'}{model ? ` · ${model}` : ''}</span>
     </span>

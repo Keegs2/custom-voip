@@ -94,7 +94,7 @@ export function DocCard({ doc, folders, onDownload, onEdit, onMove, onDelete }: 
           type="button"
           onClick={(e) => { e.stopPropagation(); setShowMenu((v) => !v); }}
           style={{
-            background: 'rgba(0,0,0,0.5)',
+            background: 'var(--t-scrim)',
             border: `1px solid ${hexToRgba(GLASS.accent, showMenu ? 0.4 : 0.12)}`,
             borderRadius: 8,
             cursor: 'pointer',

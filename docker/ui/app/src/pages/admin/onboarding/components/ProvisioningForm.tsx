@@ -95,7 +95,7 @@ export function ProvisioningForm({ request, onApproved }: ProvisioningFormProps)
         )}
 
         {f.selectedDids.length > 0 && (
-          <div style={{ marginTop: 8, fontSize: '0.75rem', color: GLASS.accent, fontWeight: 600 }}>
+          <div style={{ marginTop: 8, fontSize: '0.75rem', color: GLASS.accentText, fontWeight: 600 }}>
             {f.selectedDids.length} DID{f.selectedDids.length !== 1 ? 's' : ''} selected
           </div>
         )}
@@ -109,7 +109,7 @@ export function ProvisioningForm({ request, onApproved }: ProvisioningFormProps)
             {f.selectedDids.map((did) => (
               <div key={did} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <span style={forwardRowLabel}>{fmt(did)}</span>
-                <IconArrow color={GLASS.accent} />
+                <IconArrow color={GLASS.accentText} />
                 <input
                   type="tel"
                   value={f.forwardMap[did] ?? ''}
@@ -147,7 +147,7 @@ export function ProvisioningForm({ request, onApproved }: ProvisioningFormProps)
       </Button>
 
       {f.selectedDids.length > 0 && !f.allForwardsFilled && (
-        <p style={{ fontSize: '0.75rem', color: GLASS.warning, margin: '-12px 0 0' }}>
+        <p style={{ fontSize: '0.75rem', color: GLASS.warningText, margin: '-12px 0 0' }}>
           All selected DIDs need a forwarding number before approving.
         </p>
       )}

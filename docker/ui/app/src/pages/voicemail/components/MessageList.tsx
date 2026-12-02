@@ -43,7 +43,7 @@ export function MessageList({
     <section style={listColumn}>
       <div style={listSearchWrap}>
         <div style={searchField(focused)}>
-          <Search size={14} style={{ color: focused ? GLASS.accent : GLASS.textFaint, flexShrink: 0 }} />
+          <Search size={14} style={{ color: focused ? GLASS.accentText : GLASS.textFaint, flexShrink: 0 }} />
           <input
             value={search}
             onChange={(e) => onSearch(e.target.value)}

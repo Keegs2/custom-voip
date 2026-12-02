@@ -28,8 +28,8 @@ export const filterControl: CSSProperties = {
   padding: '9px 12px',
   height: 38,
   borderRadius: 10,
-  border: '1px solid rgba(255,255,255,0.10)',
-  background: 'rgba(255,255,255,0.04)',
+  border: '1px solid var(--t-line)',
+  background: 'var(--t-hover)',
   color: GLASS.text,
   outline: 'none',
   fontFamily: 'inherit',
@@ -72,9 +72,9 @@ export const statTile: CSSProperties = {
   gap: 6,
   padding: '12px 16px',
   borderRadius: 14,
-  background: 'rgba(255,255,255,0.035)',
-  border: '1px solid rgba(255,255,255,0.08)',
-  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
+  boxShadow: 'inset 0 1px 0 var(--t-line-soft)',
 };
 
 export const statLabel: CSSProperties = {
@@ -94,7 +94,7 @@ export function statValue(accent?: string): CSSProperties {
     fontFamily: MONO,
     lineHeight: 1,
     color: accent ?? GLASS.text,
-    textShadow: accent ? `0 0 14px ${hexToRgba(accent, 0.3)}` : '0 1px 8px rgba(0,0,0,0.5)',
+    textShadow: accent ? `0 0 14px ${hexToRgba(accent, 0.3)}` : '0 1px 8px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
   };
 }
 
@@ -106,8 +106,8 @@ export function groupBtn(active: boolean, accent = GLASS.accent): CSSProperties 
     fontSize: '0.78rem',
     fontWeight: 700,
     borderRadius: 10,
-    border: `1px solid ${active ? hexToRgba(accent, 0.4) : 'rgba(255,255,255,0.10)'}`,
-    background: active ? hexToRgba(accent, 0.14) : 'rgba(255,255,255,0.03)',
+    border: `1px solid ${active ? hexToRgba(accent, 0.4) : 'var(--t-pressed)'}`,
+    background: active ? hexToRgba(accent, 0.14) : 'var(--t-line-soft)',
     color: active ? accent : GLASS.textMuted,
     cursor: 'pointer',
     fontFamily: 'inherit',
@@ -147,7 +147,7 @@ export function shimmerBlock(h: number): CSSProperties {
   return {
     height: h,
     borderRadius: 10,
-    background: 'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+    background: 'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };

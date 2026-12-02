@@ -50,7 +50,7 @@ export function CdrSummaryView({ customerId }: CdrSummaryViewProps) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* Group by selector */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <span className="text-[0.7rem] font-bold uppercase tracking-[0.1em] text-[#94a3b8]">Group by</span>
+        <span className="text-[0.7rem] font-bold uppercase tracking-[0.1em] text-[color:var(--t-text-dim)]">Group by</span>
         {(['day', 'hour', 'destination'] as GroupBy[]).map((g) => (
           <button key={g} type="button" onClick={() => setGroupBy(g)} style={groupBtn(groupBy === g)}>
             {g.charAt(0).toUpperCase() + g.slice(1)}
@@ -90,18 +90,18 @@ export function CdrSummaryView({ customerId }: CdrSummaryViewProps) {
                   return (
                     <tr key={i} className="hover:bg-white/[0.03] transition-colors">
                       <Td>
-                        <span className="font-mono text-[0.82rem] text-[#e2e8f0] whitespace-nowrap">{groupLabel(row, groupBy)}</span>
+                        <span className="font-mono text-[0.82rem] text-[color:var(--t-text)] whitespace-nowrap">{groupLabel(row, groupBy)}</span>
                       </Td>
                       <Td>
-                        {row.product_type ? <Badge variant={row.product_type as ProductType}>{row.product_type.toUpperCase()}</Badge> : <span className="text-[#94a3b8]">--</span>}
+                        {row.product_type ? <Badge variant={row.product_type as ProductType}>{row.product_type.toUpperCase()}</Badge> : <span className="text-[color:var(--t-text-dim)]">--</span>}
                       </Td>
                       <Td>
-                        {row.direction ? <Badge variant={row.direction as CallDirection}>{row.direction}</Badge> : <span className="text-[#94a3b8]">--</span>}
+                        {row.direction ? <Badge variant={row.direction as CallDirection}>{row.direction}</Badge> : <span className="text-[color:var(--t-text-dim)]">--</span>}
                       </Td>
-                      <Td><span className="tabular-nums text-[#e2e8f0]">{row.total_calls.toLocaleString()}</span></Td>
-                      <Td><span className="tabular-nums text-[#e2e8f0]">{row.answered_calls.toLocaleString()}</span></Td>
+                      <Td><span className="tabular-nums text-[color:var(--t-text)]">{row.total_calls.toLocaleString()}</span></Td>
+                      <Td><span className="tabular-nums text-[color:var(--t-text)]">{row.answered_calls.toLocaleString()}</span></Td>
                       <Td><span className={`tabular-nums text-[0.82rem] ${asrColor(asr)}`}>{asr.toFixed(1)}%</span></Td>
-                      <Td><span className="tabular-nums text-[#e2e8f0]">{formatTotalDuration(row.total_duration_sec)}</span></Td>
+                      <Td><span className="tabular-nums text-[color:var(--t-text)]">{formatTotalDuration(row.total_duration_sec)}</span></Td>
                       <Td><span className="tabular-nums text-[0.82rem] text-green-400">${row.total_cost.toFixed(4)}</span></Td>
                     </tr>
                   );

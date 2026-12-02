@@ -36,19 +36,19 @@ function getViewportWidth(): number {
 }
 
 const PRESENCE_OPTIONS: { value: PresenceStatus; label: string; color: string }[] = [
-  { value: 'available', label: 'Available',      color: '#22c55e' },
-  { value: 'away',      label: 'Away',           color: '#f59e0b' },
-  { value: 'busy',      label: 'Busy',           color: '#ef4444' },
-  { value: 'dnd',       label: 'Do Not Disturb', color: '#ef4444' },
-  { value: 'offline',   label: 'Appear Offline', color: '#64748b' },
+  { value: 'available', label: 'Available',      color: 'var(--t-ok-fg)' },
+  { value: 'away',      label: 'Away',           color: 'var(--t-warn-fg)' },
+  { value: 'busy',      label: 'Busy',           color: 'var(--t-danger-fg)' },
+  { value: 'dnd',       label: 'Do Not Disturb', color: 'var(--t-danger-fg)' },
+  { value: 'offline',   label: 'Appear Offline', color: 'var(--t-text-dim)' },
 ];
 
 const CONNECTION_LABEL: Record<string, { label: string; color: string }> = {
-  disconnected: { label: 'Disconnected',       color: '#64748b' },
-  connecting:   { label: 'Connecting...',      color: '#f59e0b' },
-  connected:    { label: 'Authenticating...', color: '#f59e0b' },
-  registered:   { label: 'Registered',         color: '#22c55e' },
-  error:        { label: 'Error',              color: '#ef4444' },
+  disconnected: { label: 'Disconnected',       color: 'var(--t-text-dim)' },
+  connecting:   { label: 'Connecting...',      color: 'var(--t-warn-fg)' },
+  connected:    { label: 'Authenticating...', color: 'var(--t-warn-fg)' },
+  registered:   { label: 'Registered',         color: 'var(--t-ok-fg)' },
+  error:        { label: 'Error',              color: 'var(--t-danger-fg)' },
 };
 
 /* ─── Position helpers ──────────────────────────────────────── */
@@ -213,7 +213,7 @@ const IconPhoneAnswer = () => (
 
 /* ─── Animated sound wave bars (for ringing state) ─────────── */
 
-function SoundWaveBars({ color = '#22c55e' }: { color?: string }) {
+function SoundWaveBars({ color = 'var(--t-ok-fg)' }: { color?: string }) {
   const bars = [0.4, 0.7, 1.0, 0.7, 0.4];
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 2, height: 20 }}>
@@ -268,7 +268,7 @@ function OutboundRingingIndicator({ remoteName, remoteNumber }: { remoteName: st
             position: 'absolute',
             inset: 0,
             borderRadius: '50%',
-            border: '2px solid rgba(59,130,246,0.6)',
+            border: '2px solid color-mix(in srgb, var(--t-accent) 60%, transparent)',
             animation: 'softphone-ripple 1.6s 0.0s ease-out infinite',
           }}
         />
@@ -277,7 +277,7 @@ function OutboundRingingIndicator({ remoteName, remoteNumber }: { remoteName: st
             position: 'absolute',
             inset: 0,
             borderRadius: '50%',
-            border: '2px solid rgba(59,130,246,0.4)',
+            border: '2px solid color-mix(in srgb, var(--t-accent) 40%, transparent)',
             animation: 'softphone-ripple 1.6s 0.5s ease-out infinite',
           }}
         />
@@ -286,7 +286,7 @@ function OutboundRingingIndicator({ remoteName, remoteNumber }: { remoteName: st
             position: 'absolute',
             inset: 0,
             borderRadius: '50%',
-            border: '2px solid rgba(59,130,246,0.25)',
+            border: '2px solid color-mix(in srgb, var(--t-accent) 25%, transparent)',
             animation: 'softphone-ripple 1.6s 1.0s ease-out infinite',
           }}
         />
@@ -295,11 +295,11 @@ function OutboundRingingIndicator({ remoteName, remoteNumber }: { remoteName: st
             width: 52,
             height: 52,
             borderRadius: '50%',
-            background: 'linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%)',
+            background: 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-accent) 100%)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 4px 20px rgba(59,130,246,0.5)',
+            boxShadow: '0 4px 20px color-mix(in srgb, var(--t-accent) 50%, transparent)',
             animation: 'softphone-glow-blue 2s ease-in-out infinite',
             zIndex: 1,
           }}
@@ -311,20 +311,20 @@ function OutboundRingingIndicator({ remoteName, remoteNumber }: { remoteName: st
       </div>
 
       <div>
-        <div style={{ fontSize: '0.7rem', fontWeight: 600, color: '#60a5fa', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
+        <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--t-accent-text)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
           Calling<AnimatedEllipsis />
         </div>
         {displayName && (
-          <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#f1f5f9', letterSpacing: '-0.02em' }}>
+          <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.02em' }}>
             {displayName}
           </div>
         )}
-        <div style={{ fontSize: displayName ? '0.8rem' : '1rem', color: displayName ? '#64748b' : '#94a3b8', fontFamily: 'monospace', fontWeight: 500 }}>
+        <div style={{ fontSize: displayName ? '0.8rem' : '1rem', color: displayName ? 'var(--t-text-dim)' : 'var(--t-text-dim)', fontFamily: 'monospace', fontWeight: 500 }}>
           {remoteNumber}
         </div>
       </div>
 
-      <SoundWaveBars color="#3b82f6" />
+      <SoundWaveBars color="var(--t-accent-text)" />
     </div>
   );
 }
@@ -343,28 +343,28 @@ const SOFTPHONE_STYLES = `
   }
 
   @keyframes softphone-pulse-green {
-    0%, 100% { box-shadow: 0 0 0 0   rgba(34,197,94,0.55); }
-    50%       { box-shadow: 0 0 0 14px rgba(34,197,94,0); }
+    0%, 100% { box-shadow: 0 0 0 0   color-mix(in srgb, var(--t-ok-solid) 55%, transparent); }
+    50%       { box-shadow: 0 0 0 14px color-mix(in srgb, var(--t-ok-solid) 0%, transparent); }
   }
 
   @keyframes softphone-pulse-fab {
-    0%, 100% { box-shadow: 0 4px 20px rgba(34,197,94,0.40), 0 0 0 0   rgba(34,197,94,0.50); }
-    50%       { box-shadow: 0 4px 32px rgba(34,197,94,0.65), 0 0 0 18px rgba(34,197,94,0); }
+    0%, 100% { box-shadow: 0 4px 20px color-mix(in srgb, var(--t-ok-solid) 40%, transparent), 0 0 0 0   color-mix(in srgb, var(--t-ok-solid) 50%, transparent); }
+    50%       { box-shadow: 0 4px 32px color-mix(in srgb, var(--t-ok-solid) 65%, transparent), 0 0 0 18px color-mix(in srgb, var(--t-ok-solid) 0%, transparent); }
   }
 
   @keyframes softphone-glow {
-    0%, 100% { box-shadow: 0 4px 20px rgba(59,130,246,0.30); }
-    50%       { box-shadow: 0 4px 32px rgba(59,130,246,0.65), 0 0 60px rgba(59,130,246,0.20); }
+    0%, 100% { box-shadow: 0 4px 20px color-mix(in srgb, var(--t-accent) 30%, transparent); }
+    50%       { box-shadow: 0 4px 32px color-mix(in srgb, var(--t-accent) 65%, transparent), 0 0 60px color-mix(in srgb, var(--t-accent) 20%, transparent); }
   }
 
   @keyframes softphone-glow-blue {
-    0%, 100% { box-shadow: 0 4px 20px rgba(59,130,246,0.45); }
-    50%       { box-shadow: 0 4px 30px rgba(59,130,246,0.75), 0 0 50px rgba(59,130,246,0.30); }
+    0%, 100% { box-shadow: 0 4px 20px color-mix(in srgb, var(--t-accent) 45%, transparent); }
+    50%       { box-shadow: 0 4px 30px color-mix(in srgb, var(--t-accent) 75%, transparent), 0 0 50px color-mix(in srgb, var(--t-accent) 30%, transparent); }
   }
 
   @keyframes softphone-glow-green-idle {
-    0%, 100% { box-shadow: 0 4px 16px rgba(34,197,94,0.35), 0 0 0 0 rgba(34,197,94,0.20); }
-    50%       { box-shadow: 0 4px 28px rgba(34,197,94,0.60), 0 0 32px rgba(34,197,94,0.18); }
+    0%, 100% { box-shadow: 0 4px 16px color-mix(in srgb, var(--t-ok-solid) 35%, transparent), 0 0 0 0 color-mix(in srgb, var(--t-ok-solid) 20%, transparent); }
+    50%       { box-shadow: 0 4px 28px color-mix(in srgb, var(--t-ok-solid) 60%, transparent), 0 0 32px color-mix(in srgb, var(--t-ok-solid) 18%, transparent); }
   }
 
   @keyframes softphone-ripple {
@@ -397,8 +397,8 @@ const SOFTPHONE_STYLES = `
   }
 
   @keyframes softphone-header-pulse {
-    0%, 100% { background: linear-gradient(90deg, rgba(22,163,74,0.18) 0%, rgba(34,197,94,0.10) 100%); }
-    50%       { background: linear-gradient(90deg, rgba(22,163,74,0.30) 0%, rgba(34,197,94,0.18) 100%); }
+    0%, 100% { background: linear-gradient(90deg, color-mix(in srgb, var(--t-ok-solid) 18%, transparent) 0%, color-mix(in srgb, var(--t-ok-solid) 10%, transparent) 100%); }
+    50%       { background: linear-gradient(90deg, color-mix(in srgb, var(--t-ok-solid) 30%, transparent) 0%, color-mix(in srgb, var(--t-ok-solid) 18%, transparent) 100%); }
   }
 
   @keyframes softphone-slide-up {
@@ -412,14 +412,14 @@ const SOFTPHONE_STYLES = `
   }
 
   @keyframes softphone-dial-flash {
-    0%   { background: rgba(59,130,246,0.30); box-shadow: 0 0 0 0 rgba(59,130,246,0.50); }
-    40%  { background: rgba(59,130,246,0.18); box-shadow: 0 0 12px 4px rgba(59,130,246,0.25); }
-    100% { background: rgba(255,255,255,0.05); box-shadow: none; }
+    0%   { background: color-mix(in srgb, var(--t-accent) 30%, transparent); box-shadow: 0 0 0 0 color-mix(in srgb, var(--t-accent) 50%, transparent); }
+    40%  { background: color-mix(in srgb, var(--t-accent) 18%, transparent); box-shadow: 0 0 12px 4px color-mix(in srgb, var(--t-accent) 25%, transparent); }
+    100% { background: var(--t-hover); box-shadow: none; }
   }
 
   @keyframes softphone-answer-pulse {
-    0%, 100% { box-shadow: 0 4px 20px rgba(34,197,94,0.50), 0 0 0 0   rgba(34,197,94,0.45); }
-    50%       { box-shadow: 0 4px 32px rgba(34,197,94,0.75), 0 0 0 16px rgba(34,197,94,0); }
+    0%, 100% { box-shadow: 0 4px 20px color-mix(in srgb, var(--t-ok-solid) 50%, transparent), 0 0 0 0   color-mix(in srgb, var(--t-ok-solid) 45%, transparent); }
+    50%       { box-shadow: 0 4px 32px color-mix(in srgb, var(--t-ok-solid) 75%, transparent), 0 0 0 16px color-mix(in srgb, var(--t-ok-solid) 0%, transparent); }
   }
 
   /* ── Incoming call answer/reject buttons ── */
@@ -428,7 +428,7 @@ const SOFTPHONE_STYLES = `
   }
   .sp-answer-btn:hover {
     transform: scale(1.10) !important;
-    box-shadow: 0 6px 32px rgba(34,197,94,0.70) !important;
+    box-shadow: 0 6px 32px color-mix(in srgb, var(--t-ok-solid) 70%, transparent) !important;
   }
   .sp-answer-btn:active {
     transform: scale(0.90) !important;
@@ -439,7 +439,7 @@ const SOFTPHONE_STYLES = `
   }
   .sp-reject-btn:hover {
     transform: scale(1.10) !important;
-    box-shadow: 0 6px 32px rgba(239,68,68,0.70) !important;
+    box-shadow: 0 6px 32px color-mix(in srgb, var(--t-danger-solid) 70%, transparent) !important;
   }
   .sp-reject-btn:active {
     transform: scale(0.90) !important;
@@ -455,15 +455,15 @@ const SOFTPHONE_STYLES = `
     transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
   }
   .sp-tab-btn:hover:not([aria-selected="true"]) {
-    color: #94a3b8 !important;
-    background: rgba(255,255,255,0.04) !important;
+    color: var(--t-text-dim) !important;
+    background: var(--t-hover) !important;
   }
   .sp-tab-btn:active {
     transform: scale(0.95);
-    background: rgba(255,255,255,0.06) !important;
+    background: var(--t-pressed) !important;
   }
   .sp-tab-btn[aria-selected="true"] {
-    color: #60a5fa !important;
+    color: var(--t-accent-text) !important;
   }
 
   /* ── Close / minimize button ── */
@@ -471,14 +471,14 @@ const SOFTPHONE_STYLES = `
     transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
   }
   .sp-close-btn:hover {
-    color: #f87171 !important;
-    background: rgba(239,68,68,0.12) !important;
-    border-color: rgba(239,68,68,0.25) !important;
+    color: var(--t-danger-fg) !important;
+    background: color-mix(in srgb, var(--t-danger-solid) 12%, transparent) !important;
+    border-color: color-mix(in srgb, var(--t-danger-solid) 25%, transparent) !important;
     transform: rotate(8deg);
   }
   .sp-close-btn:active {
     transform: scale(0.88) rotate(8deg);
-    background: rgba(239,68,68,0.20) !important;
+    background: color-mix(in srgb, var(--t-danger-solid) 20%, transparent) !important;
   }
 
   /* ── Dial pad digit buttons ── */
@@ -488,13 +488,13 @@ const SOFTPHONE_STYLES = `
     overflow: hidden;
   }
   .sp-dial-key:hover {
-    background: rgba(255,255,255,0.10) !important;
-    border-color: rgba(59,130,246,0.30) !important;
-    box-shadow: 0 0 0 1px rgba(59,130,246,0.15) inset !important;
+    background: var(--t-pressed) !important;
+    border-color: color-mix(in srgb, var(--t-accent) 30%, transparent) !important;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--t-accent) 15%, transparent) inset !important;
   }
   .sp-dial-key:active {
     transform: scale(0.92) !important;
-    background: rgba(59,130,246,0.18) !important;
+    background: color-mix(in srgb, var(--t-accent) 18%, transparent) !important;
     animation: softphone-dial-flash 0.35s ease-out forwards;
   }
 
@@ -504,11 +504,11 @@ const SOFTPHONE_STYLES = `
   }
   .sp-call-btn:not(:disabled):hover {
     transform: scale(1.05);
-    box-shadow: 0 6px 28px rgba(34,197,94,0.55) !important;
+    box-shadow: 0 6px 28px color-mix(in srgb, var(--t-ok-solid) 55%, transparent) !important;
   }
   .sp-call-btn:not(:disabled):active {
     transform: scale(0.91) !important;
-    box-shadow: 0 2px 10px rgba(34,197,94,0.40) !important;
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--t-ok-solid) 40%, transparent) !important;
   }
   .sp-call-btn:not(:disabled) {
     animation: softphone-glow-green-idle 2.4s ease-in-out infinite;
@@ -520,11 +520,11 @@ const SOFTPHONE_STYLES = `
   }
   .sp-hangup-btn:not(:disabled):hover {
     transform: scale(1.05);
-    box-shadow: 0 6px 28px rgba(239,68,68,0.65) !important;
+    box-shadow: 0 6px 28px color-mix(in srgb, var(--t-danger-solid) 65%, transparent) !important;
   }
   .sp-hangup-btn:not(:disabled):active {
     transform: scale(0.90) !important;
-    box-shadow: 0 2px 8px rgba(239,68,68,0.40) !important;
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--t-danger-solid) 40%, transparent) !important;
   }
 
   /* ── Mute / Hold / Keypad action buttons ── */
@@ -532,9 +532,9 @@ const SOFTPHONE_STYLES = `
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
   }
   .sp-action-btn:not(:disabled):hover {
-    background: rgba(255,255,255,0.12) !important;
-    color: #f1f5f9 !important;
-    border-color: rgba(255,255,255,0.18) !important;
+    background: var(--t-pressed) !important;
+    color: var(--t-text) !important;
+    border-color: var(--t-line-strong) !important;
   }
   .sp-action-btn:not(:disabled):active {
     transform: scale(0.93) !important;
@@ -545,12 +545,12 @@ const SOFTPHONE_STYLES = `
     transition: background 0.10s ease, transform 0.08s ease;
   }
   .sp-dtmf-key:hover {
-    background: rgba(255,255,255,0.10) !important;
-    border-color: rgba(59,130,246,0.25) !important;
+    background: var(--t-pressed) !important;
+    border-color: color-mix(in srgb, var(--t-accent) 25%, transparent) !important;
   }
   .sp-dtmf-key:active {
     transform: scale(0.93);
-    background: rgba(59,130,246,0.15) !important;
+    background: color-mix(in srgb, var(--t-accent) 15%, transparent) !important;
   }
 
   /* ── Back-to-controls link ── */
@@ -558,7 +558,7 @@ const SOFTPHONE_STYLES = `
     transition: color 0.12s ease;
   }
   .sp-back-btn:hover {
-    color: #94a3b8 !important;
+    color: var(--t-text-dim) !important;
   }
 
   /* ── Backspace button ── */
@@ -566,8 +566,8 @@ const SOFTPHONE_STYLES = `
     transition: color 0.12s ease, background 0.12s ease, transform 0.10s ease;
   }
   .sp-backspace-btn:hover {
-    color: #94a3b8 !important;
-    background: rgba(255,255,255,0.06) !important;
+    color: var(--t-text-dim) !important;
+    background: var(--t-pressed) !important;
   }
   .sp-backspace-btn:active {
     transform: scale(0.88);
@@ -579,11 +579,11 @@ const SOFTPHONE_STYLES = `
     border-left: 2px solid transparent;
   }
   .sp-contact-row:hover {
-    background: rgba(59,130,246,0.06) !important;
-    border-left-color: rgba(59,130,246,0.40) !important;
+    background: color-mix(in srgb, var(--t-accent) 6%, transparent) !important;
+    border-left-color: color-mix(in srgb, var(--t-accent) 40%, transparent) !important;
   }
   .sp-contact-row:active {
-    background: rgba(59,130,246,0.10) !important;
+    background: color-mix(in srgb, var(--t-accent) 10%, transparent) !important;
   }
 
   /* ── Contact call button ── */
@@ -591,9 +591,9 @@ const SOFTPHONE_STYLES = `
     transition: background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
   }
   .sp-contact-call-btn:hover {
-    background: rgba(34,197,94,0.22) !important;
+    background: color-mix(in srgb, var(--t-ok-solid) 22%, transparent) !important;
     transform: scale(1.08);
-    box-shadow: 0 0 10px rgba(34,197,94,0.30) !important;
+    box-shadow: 0 0 10px color-mix(in srgb, var(--t-ok-solid) 30%, transparent) !important;
   }
   .sp-contact-call-btn:active {
     transform: scale(0.93) !important;
@@ -610,10 +610,10 @@ const SOFTPHONE_STYLES = `
     position: relative;
   }
   .sp-history-row:hover {
-    background: rgba(255,255,255,0.04) !important;
+    background: var(--t-hover) !important;
   }
   .sp-history-row:active {
-    background: rgba(255,255,255,0.07) !important;
+    background: var(--t-pressed) !important;
   }
 
   /* ── History call-back button ── */
@@ -621,9 +621,9 @@ const SOFTPHONE_STYLES = `
     transition: background 0.12s ease, color 0.12s ease, transform 0.10s ease, box-shadow 0.12s ease;
   }
   .sp-callback-btn:hover {
-    background: rgba(34,197,94,0.22) !important;
-    color: #86efac !important;
-    box-shadow: 0 0 8px rgba(34,197,94,0.25) !important;
+    background: color-mix(in srgb, var(--t-ok-solid) 22%, transparent) !important;
+    color: var(--t-ok-fg) !important;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--t-ok-solid) 25%, transparent) !important;
   }
   .sp-callback-btn:active {
     transform: scale(0.93);
@@ -634,8 +634,8 @@ const SOFTPHONE_STYLES = `
     transition: all 0.15s ease;
   }
   .sp-filter-btn:hover {
-    background: rgba(255,255,255,0.05) !important;
-    color: #94a3b8 !important;
+    background: var(--t-hover) !important;
+    color: var(--t-text-dim) !important;
   }
   .sp-filter-btn:active {
     transform: scale(0.95);
@@ -646,10 +646,10 @@ const SOFTPHONE_STYLES = `
     transition: background 0.12s ease;
   }
   .sp-presence-opt:hover {
-    background: rgba(255,255,255,0.08) !important;
+    background: var(--t-pressed) !important;
   }
   .sp-presence-opt:active {
-    background: rgba(255,255,255,0.12) !important;
+    background: var(--t-pressed) !important;
   }
 
   /* ── Device selector ── */
@@ -657,12 +657,12 @@ const SOFTPHONE_STYLES = `
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
   .sp-device-select:hover {
-    border-color: rgba(255,255,255,0.18) !important;
-    box-shadow: 0 0 0 1px rgba(59,130,246,0.15) !important;
+    border-color: var(--t-line-strong) !important;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--t-accent) 15%, transparent) !important;
   }
   .sp-device-select:focus {
-    border-color: rgba(59,130,246,0.50) !important;
-    box-shadow: 0 0 0 2px rgba(59,130,246,0.15) !important;
+    border-color: color-mix(in srgb, var(--t-accent) 50%, transparent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--t-accent) 15%, transparent) !important;
   }
 `;
 
@@ -970,30 +970,30 @@ function SoftphoneWidgetInner() {
   /* ─── Derived visual states ──────────────────────────────────── */
 
   const fabBackground = isIncoming
-    ? 'linear-gradient(135deg, #166534 0%, #22c55e 100%)'
+    ? 'linear-gradient(135deg, var(--t-ok-solid) 0%, var(--t-ok-solid) 100%)'
     : hasActiveCall
-    ? 'linear-gradient(135deg, #16a34a 0%, #22c55e 100%)'
+    ? 'linear-gradient(135deg, var(--t-ok-solid) 0%, var(--t-ok-solid) 100%)'
     : 'linear-gradient(135deg, #1d2235 0%, #252d42 100%)';
 
   const fabBoxShadow = isIncoming
     ? undefined // driven by animation
     : hasActiveCall
-    ? '0 4px 20px rgba(34,197,94,0.45)'
+    ? '0 4px 20px color-mix(in srgb, var(--t-ok-solid) 45%, transparent)'
     : isDragging
-    ? '0 8px 32px rgba(0,0,0,0.60)'
-    : '0 2px 12px rgba(0,0,0,0.4), 0 0 20px rgba(59,130,246,0.15), inset 0 1px 0 rgba(255,255,255,0.06)';
+    ? '0 8px 32px color-mix(in srgb, var(--u-shadow) 60%, transparent)'
+    : '0 2px 12px color-mix(in srgb, var(--u-shadow) 40%, transparent), 0 0 20px color-mix(in srgb, var(--t-accent) 15%, transparent), inset 0 1px 0 var(--t-pressed)';
 
   const headerBackground = isIncoming
-    ? 'linear-gradient(90deg, rgba(22,163,74,0.22) 0%, rgba(34,197,94,0.12) 100%)'
+    ? 'linear-gradient(90deg, color-mix(in srgb, var(--t-ok-solid) 22%, transparent) 0%, color-mix(in srgb, var(--t-ok-solid) 12%, transparent) 100%)'
     : hasActiveCall && activeCall?.state === 'active'
-    ? 'rgba(22,163,74,0.08)'
+    ? 'color-mix(in srgb, var(--t-ok-solid) 8%, transparent)'
     : 'transparent';
 
   const panelBoxShadow = isDragging
-    ? '0 32px 80px rgba(0,0,0,0.80), 0 0 0 1px rgba(255,255,255,0.06)'
+    ? '0 32px 80px color-mix(in srgb, var(--u-shadow) 80%, transparent), 0 0 0 1px var(--t-pressed)'
     : isIncoming
-    ? '0 24px 64px rgba(0,0,0,0.70), 0 0 0 1px rgba(34,197,94,0.20), 0 0 40px rgba(34,197,94,0.08)'
-    : '0 8px 32px rgba(0,0,0,0.5), 0 0 40px rgba(59,130,246,0.08), inset 0 1px 0 rgba(255,255,255,0.04)';
+    ? '0 24px 64px color-mix(in srgb, var(--u-shadow) 70%, transparent), 0 0 0 1px color-mix(in srgb, var(--t-ok-solid) 20%, transparent), 0 0 40px color-mix(in srgb, var(--t-ok-solid) 8%, transparent)'
+    : '0 8px 32px color-mix(in srgb, var(--u-shadow) 50%, transparent), 0 0 40px color-mix(in srgb, var(--t-accent) 8%, transparent), inset 0 1px 0 var(--t-hover)';
 
   /* ─── Render ──────────────────────────────────────────────────── */
 
@@ -1034,8 +1034,8 @@ function SoftphoneWidgetInner() {
               maxHeight: 520,
               display: 'flex',
               flexDirection: 'column',
-              background: 'linear-gradient(180deg, #131825 0%, #0f1420 100%)',
-              border: '1px solid rgba(59,130,246,0.15)',
+              background: 'linear-gradient(180deg, #131825 0%, var(--t-canvas) 100%)',
+              border: '1px solid color-mix(in srgb, var(--t-accent) 15%, transparent)',
               borderRadius: 20,
               boxShadow: panelBoxShadow,
               overflow: 'hidden',
@@ -1054,8 +1054,8 @@ function SoftphoneWidgetInner() {
                 justifyContent: 'space-between',
                 padding: '14px 16px 10px',
                 borderBottom: isIncoming
-                  ? '1px solid rgba(34,197,94,0.20)'
-                  : '1px solid rgba(255,255,255,0.06)',
+                  ? '1px solid color-mix(in srgb, var(--t-ok-solid) 20%, transparent)'
+                  : '1px solid var(--t-line-soft)',
                 flexShrink: 0,
                 cursor: isDragging ? 'grabbing' : 'grab',
                 userSelect: 'none',
@@ -1066,7 +1066,7 @@ function SoftphoneWidgetInner() {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {/* Grip dots — visual affordance */}
-                <span style={{ color: 'rgba(255,255,255,0.18)', flexShrink: 0, display: 'flex' }}>
+                <span style={{ color: 'var(--t-text-faint)', flexShrink: 0, display: 'flex' }}>
                   <IconGripDots />
                 </span>
 
@@ -1104,10 +1104,10 @@ function SoftphoneWidgetInner() {
                         position: 'absolute',
                         top: 20,
                         left: 0,
-                        background: '#1e2435',
-                        border: '1px solid rgba(255,255,255,0.10)',
+                        background: 'var(--t-surface-raised)',
+                        border: '1px solid var(--t-line)',
                         borderRadius: 10,
-                        boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+                        boxShadow: '0 8px 24px color-mix(in srgb, var(--u-shadow) 60%, transparent)',
                         zIndex: 10,
                         minWidth: 160,
                         overflow: 'hidden',
@@ -1132,9 +1132,9 @@ function SoftphoneWidgetInner() {
                             gap: 8,
                             width: '100%',
                             padding: '8px 12px',
-                            background: presence === opt.value ? 'rgba(255,255,255,0.06)' : 'transparent',
+                            background: presence === opt.value ? 'var(--t-pressed)' : 'transparent',
                             border: 'none',
-                            color: '#e2e8f0',
+                            color: 'var(--t-text)',
                             fontSize: '0.8rem',
                             cursor: 'pointer',
                             textAlign: 'left',
@@ -1148,7 +1148,7 @@ function SoftphoneWidgetInner() {
                   )}
                 </div>
 
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#94a3b8', letterSpacing: '-0.01em' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--t-text-dim)', letterSpacing: '-0.01em' }}>
                   Softphone
                 </span>
 
@@ -1158,8 +1158,8 @@ function SoftphoneWidgetInner() {
                     fontSize: '0.6rem',
                     fontWeight: 600,
                     color: connInfo.color,
-                    background: `${connInfo.color}18`,
-                    border: `1px solid ${connInfo.color}30`,
+                    background: `color-mix(in srgb, ${connInfo.color} 9%, transparent)`,
+                    border: `1px solid color-mix(in srgb, ${connInfo.color} 19%, transparent)`,
                     borderRadius: 10,
                     padding: '2px 6px',
                     letterSpacing: '0.04em',
@@ -1177,9 +1177,9 @@ function SoftphoneWidgetInner() {
                       gap: 4,
                       fontSize: '0.6rem',
                       fontWeight: 600,
-                      color: '#22c55e',
-                      background: 'rgba(34,197,94,0.12)',
-                      border: '1px solid rgba(34,197,94,0.25)',
+                      color: 'var(--t-ok-fg)',
+                      background: 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--t-ok-solid) 25%, transparent)',
                       borderRadius: 10,
                       padding: '2px 6px',
                     }}
@@ -1189,7 +1189,7 @@ function SoftphoneWidgetInner() {
                         width: 5,
                         height: 5,
                         borderRadius: '50%',
-                        background: '#22c55e',
+                        background: 'var(--t-ok-solid)',
                         animation: 'softphone-pulse-green 1.4s ease-in-out infinite',
                         flexShrink: 0,
                       }}
@@ -1203,9 +1203,9 @@ function SoftphoneWidgetInner() {
                     style={{
                       fontSize: '0.6rem',
                       fontWeight: 600,
-                      color: '#86efac',
-                      background: 'rgba(34,197,94,0.15)',
-                      border: '1px solid rgba(34,197,94,0.30)',
+                      color: 'var(--t-ok-fg)',
+                      background: 'color-mix(in srgb, var(--t-ok-solid) 15%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--t-ok-solid) 30%, transparent)',
                       borderRadius: 10,
                       padding: '2px 6px',
                       animation: 'softphone-dot 1.4s ease-in-out infinite',
@@ -1227,10 +1227,10 @@ function SoftphoneWidgetInner() {
                 aria-label="Minimize softphone"
                 className="sp-close-btn"
                 style={{
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid rgba(255,255,255,0.08)',
+                  background: 'var(--t-hover)',
+                  border: '1px solid var(--t-line)',
                   borderRadius: 6,
-                  color: '#475569',
+                  color: 'var(--t-text-faint)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -1255,7 +1255,7 @@ function SoftphoneWidgetInner() {
                   gap: 20,
                   padding: '32px 24px 36px',
                   flex: 1,
-                  background: 'linear-gradient(180deg, rgba(22,163,74,0.08) 0%, transparent 60%)',
+                  background: 'linear-gradient(180deg, color-mix(in srgb, var(--t-ok-solid) 8%, transparent) 0%, transparent 60%)',
                 }}
               >
                 {/* Caller avatar / pulse ring stack */}
@@ -1275,7 +1275,7 @@ function SoftphoneWidgetInner() {
                       position: 'absolute',
                       inset: 0,
                       borderRadius: '50%',
-                      border: '2px solid rgba(34,197,94,0.55)',
+                      border: '2px solid color-mix(in srgb, var(--t-ok-solid) 55%, transparent)',
                       animation: 'softphone-ripple 1.8s 0.0s ease-out infinite',
                     }}
                   />
@@ -1284,7 +1284,7 @@ function SoftphoneWidgetInner() {
                       position: 'absolute',
                       inset: 0,
                       borderRadius: '50%',
-                      border: '2px solid rgba(34,197,94,0.35)',
+                      border: '2px solid color-mix(in srgb, var(--t-ok-solid) 35%, transparent)',
                       animation: 'softphone-ripple 1.8s 0.6s ease-out infinite',
                     }}
                   />
@@ -1293,7 +1293,7 @@ function SoftphoneWidgetInner() {
                       position: 'absolute',
                       inset: 0,
                       borderRadius: '50%',
-                      border: '2px solid rgba(34,197,94,0.20)',
+                      border: '2px solid color-mix(in srgb, var(--t-ok-solid) 20%, transparent)',
                       animation: 'softphone-ripple 1.8s 1.2s ease-out infinite',
                     }}
                   />
@@ -1302,12 +1302,12 @@ function SoftphoneWidgetInner() {
                       width: 64,
                       height: 64,
                       borderRadius: '50%',
-                      background: 'linear-gradient(135deg, #14532d 0%, #166534 100%)',
-                      border: '2px solid rgba(34,197,94,0.40)',
+                      background: 'linear-gradient(135deg, #14532d 0%, var(--t-ok-solid) 100%)',
+                      border: '2px solid color-mix(in srgb, var(--t-ok-solid) 40%, transparent)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      boxShadow: '0 4px 20px rgba(34,197,94,0.35)',
+                      boxShadow: '0 4px 20px color-mix(in srgb, var(--t-ok-solid) 35%, transparent)',
                       zIndex: 1,
                     }}
                   >
@@ -1316,7 +1316,7 @@ function SoftphoneWidgetInner() {
                       style={{
                         fontSize: '1.4rem',
                         fontWeight: 700,
-                        color: '#86efac',
+                        color: 'var(--t-ok-fg)',
                         lineHeight: 1,
                         userSelect: 'none',
                       }}
@@ -1334,7 +1334,7 @@ function SoftphoneWidgetInner() {
                   style={{
                     fontSize: '0.65rem',
                     fontWeight: 700,
-                    color: '#4ade80',
+                    color: 'var(--t-ok-fg)',
                     textTransform: 'uppercase',
                     letterSpacing: '0.12em',
                   }}
@@ -1348,7 +1348,7 @@ function SoftphoneWidgetInner() {
                     style={{
                       fontSize: '1.15rem',
                       fontWeight: 700,
-                      color: '#f1f5f9',
+                      color: 'var(--t-text)',
                       letterSpacing: '-0.02em',
                       lineHeight: 1.2,
                     }}
@@ -1361,7 +1361,7 @@ function SoftphoneWidgetInner() {
                     <div
                       style={{
                         fontSize: '0.82rem',
-                        color: '#64748b',
+                        color: 'var(--t-text-dim)',
                         fontFamily: 'monospace',
                         marginTop: 4,
                       }}
@@ -1392,19 +1392,19 @@ function SoftphoneWidgetInner() {
                         width: 64,
                         height: 64,
                         borderRadius: '50%',
-                        background: '#ef4444',
-                        border: '2px solid rgba(239,68,68,0.40)',
-                        color: '#fff',
+                        background: 'var(--t-danger-solid)',
+                        border: '2px solid color-mix(in srgb, var(--t-danger-solid) 40%, transparent)',
+                        color: 'var(--t-text-on-accent)',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        boxShadow: '0 4px 20px rgba(239,68,68,0.40)',
+                        boxShadow: '0 4px 20px color-mix(in srgb, var(--t-danger-solid) 40%, transparent)',
                       }}
                     >
                       <IconPhoneDown />
                     </button>
-                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#94a3b8', letterSpacing: '0.04em' }}>
+                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: 'var(--t-text-dim)', letterSpacing: '0.04em' }}>
                       Decline
                     </span>
                   </div>
@@ -1420,9 +1420,9 @@ function SoftphoneWidgetInner() {
                         width: 64,
                         height: 64,
                         borderRadius: '50%',
-                        background: '#22c55e',
-                        border: '2px solid rgba(34,197,94,0.40)',
-                        color: '#fff',
+                        background: 'var(--t-ok-solid)',
+                        border: '2px solid color-mix(in srgb, var(--t-ok-solid) 40%, transparent)',
+                        color: 'var(--t-text-strong)',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
@@ -1432,7 +1432,7 @@ function SoftphoneWidgetInner() {
                     >
                       <IconPhoneAnswer />
                     </button>
-                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#94a3b8', letterSpacing: '0.04em' }}>
+                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: 'var(--t-text-dim)', letterSpacing: '0.04em' }}>
                       Answer
                     </span>
                   </div>
@@ -1453,7 +1453,7 @@ function SoftphoneWidgetInner() {
               <div
                 style={{
                   display: 'flex',
-                  borderBottom: '1px solid rgba(255,255,255,0.06)',
+                  borderBottom: '1px solid var(--t-line-soft)',
                   flexShrink: 0,
                 }}
               >
@@ -1478,8 +1478,8 @@ function SoftphoneWidgetInner() {
                         padding: '8px 4px',
                         background: 'transparent',
                         border: 'none',
-                        borderBottom: isActive ? '2px solid #3b82f6' : '2px solid transparent',
-                        color: isActive ? '#60a5fa' : '#475569',
+                        borderBottom: isActive ? '2px solid var(--t-accent-line)' : '2px solid transparent',
+                        color: isActive ? 'var(--t-accent-text)' : 'var(--t-line-strong)',
                         cursor: 'pointer',
                         fontSize: '0.58rem',
                         fontWeight: 600,
@@ -1500,8 +1500,8 @@ function SoftphoneWidgetInner() {
                             minWidth: 14,
                             height: 14,
                             borderRadius: 7,
-                            background: '#ef4444',
-                            color: '#fff',
+                            background: 'var(--t-danger-solid)',
+                            color: 'var(--t-text-on-accent)',
                             fontSize: '0.55rem',
                             fontWeight: 700,
                             display: 'flex',
@@ -1594,9 +1594,9 @@ function SoftphoneWidgetInner() {
             borderRadius: 28,
             background: fabBackground,
             border: isIncoming
-              ? '1px solid rgba(34,197,94,0.40)'
-              : '1px solid rgba(59,130,246,0.25)',
-            color: hasActiveCall || isIncoming ? '#fff' : '#94a3b8',
+              ? '1px solid color-mix(in srgb, var(--t-ok-solid) 40%, transparent)'
+              : '1px solid color-mix(in srgb, var(--t-accent) 25%, transparent)',
+            color: hasActiveCall || isIncoming ? 'var(--t-text-strong)' : 'var(--t-line-strong)',
             cursor: isDragging ? 'grabbing' : 'pointer',
             boxShadow: fabBoxShadow,
             transition: isDragging ? 'none' : 'box-shadow 0.2s, background 0.25s',
@@ -1637,9 +1637,9 @@ function SoftphoneWidgetInner() {
               width: 7,
               height: 7,
               borderRadius: '50%',
-              background: isIncoming ? '#22c55e' : connInfo.color,
+              background: isIncoming ? 'var(--t-ok-solid)' : connInfo.color,
               flexShrink: 0,
-              boxShadow: `0 0 4px ${isIncoming ? '#22c55e' : connInfo.color}`,
+              boxShadow: `0 0 4px ${isIncoming ? 'var(--t-ok-solid)' : connInfo.color}`,
               animation: isIncoming ? 'softphone-pulse-green 1.2s ease-in-out infinite' : undefined,
             }}
           />
@@ -1654,9 +1654,9 @@ function SoftphoneWidgetInner() {
                 minWidth: 18,
                 height: 18,
                 borderRadius: 9,
-                background: '#22c55e',
-                border: '2px solid #0f1420',
-                color: '#fff',
+                background: 'var(--t-ok-solid)',
+                border: '2px solid var(--t-line)',
+                color: 'var(--t-text-strong)',
                 fontSize: '0.6rem',
                 fontWeight: 700,
                 display: 'flex',

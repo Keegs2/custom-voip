@@ -92,7 +92,7 @@ export function InviteParticipantsModal({
       <div
         style={{
           padding: '18px 20px 14px',
-          borderBottom: '1px solid rgba(255,255,255,0.07)',
+          borderBottom: '1px solid var(--t-line-soft)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -119,7 +119,7 @@ export function InviteParticipantsModal({
       <div
         style={{
           padding: '12px 16px',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          borderBottom: '1px solid var(--t-line-soft)',
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
@@ -145,9 +145,9 @@ export function InviteParticipantsModal({
                 gap: 5,
                 padding: '6px 12px',
                 borderRadius: 8,
-                border: `1px solid ${role === r ? hexToRgba(GLASS.accent, 0.4) : 'rgba(255,255,255,0.08)'}`,
-                background: role === r ? hexToRgba(GLASS.accent, 0.12) : 'rgba(255,255,255,0.03)',
-                color: role === r ? '#93c5fd' : GLASS.textMuted,
+                border: `1px solid ${role === r ? hexToRgba(GLASS.accent, 0.4) : 'var(--t-pressed)'}`,
+                background: role === r ? hexToRgba(GLASS.accent, 0.12) : 'var(--t-line-soft)',
+                color: role === r ? 'var(--t-accent-line)' : GLASS.textMuted,
                 fontSize: '0.75rem',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -206,7 +206,7 @@ export function InviteParticipantsModal({
                     fontFamily: 'inherit',
                   }}
                   onMouseEnter={(e) => {
-                    if (!isChecked) e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
+                    if (!isChecked) e.currentTarget.style.background = 'var(--t-hover)';
                   }}
                   onMouseLeave={(e) => {
                     if (!isChecked) e.currentTarget.style.background = 'transparent';
@@ -223,7 +223,7 @@ export function InviteParticipantsModal({
                         height: 9,
                         borderRadius: '50%',
                         background: presenceColor,
-                        border: '1.5px solid #131520',
+                        border: '1.5px solid var(--t-line)',
                       }}
                     />
                   </div>
@@ -249,7 +249,7 @@ export function InviteParticipantsModal({
                       width: 18,
                       height: 18,
                       borderRadius: 6,
-                      border: `1.5px solid ${isChecked ? GLASS.accent : 'rgba(255,255,255,0.18)'}`,
+                      border: `1.5px solid ${isChecked ? GLASS.accent : 'color-mix(in srgb, var(--t-text) 18%, transparent)'}`,
                       background: isChecked ? GLASS.accent : 'transparent',
                       display: 'flex',
                       alignItems: 'center',
@@ -258,7 +258,7 @@ export function InviteParticipantsModal({
                       transition: 'all 0.12s',
                     }}
                   >
-                    {isChecked && <Check size={11} color="#fff" strokeWidth={3} />}
+                    {isChecked && <Check size={11} color="var(--t-text-strong)" strokeWidth={3} />}
                   </div>
                 </button>
               );
@@ -271,7 +271,7 @@ export function InviteParticipantsModal({
       <div
         style={{
           padding: '12px 16px',
-          borderTop: '1px solid rgba(255,255,255,0.07)',
+          borderTop: '1px solid var(--t-line-soft)',
           display: 'flex',
           gap: 8,
           justifyContent: 'flex-end',

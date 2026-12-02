@@ -42,7 +42,7 @@ export function DecksControlsBar({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Layers size={17} style={{ color: GLASS.accent }} />
+              <Layers size={17} style={{ color: GLASS.accentText }} />
               <h2 style={sectionTitle}>Rate Decks</h2>
             </div>
             <p style={sectionSubtitle}>Per-carrier cost-per-minute by destination prefix — the inputs to every LCO decision.</p>
@@ -67,7 +67,7 @@ export function DecksControlsBar({
           }}
         >
           <div style={searchWrap(focused)}>
-            <Search size={15} color={focused ? GLASS.accent : GLASS.textFaint} style={{ flexShrink: 0 }} />
+            <Search size={15} color={focused ? GLASS.accentText : GLASS.textFaint} style={{ flexShrink: 0 }} />
             <input
               type="text"
               value={search}

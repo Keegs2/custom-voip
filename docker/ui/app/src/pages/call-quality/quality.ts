@@ -13,7 +13,7 @@ import { GLASS } from '../../components/glass/glass';
 import type { Cdr } from '../../types/cdr';
 import type { DailyQuality, FilterState, OverviewStats } from './types';
 
-const NEUTRAL = '#4a5568';
+const NEUTRAL = 'var(--t-line-strong)';
 
 export function mosColor(mos: number | null | undefined): string {
   if (mos == null) return NEUTRAL;
@@ -23,10 +23,10 @@ export function mosColor(mos: number | null | undefined): string {
 }
 
 export function mosBg(mos: number | null | undefined): string {
-  if (mos == null) return 'rgba(74,85,104,0.15)';
-  if (mos >= 4.0) return 'rgba(34,197,94,0.12)';
-  if (mos >= 3.5) return 'rgba(245,158,11,0.12)';
-  return 'rgba(239,68,68,0.12)';
+  if (mos == null) return 'var(--t-neutral-bg)';
+  if (mos >= 4.0) return 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)';
+  if (mos >= 3.5) return 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)';
+  return 'color-mix(in srgb, var(--t-danger-solid) 12%, transparent)';
 }
 
 export function rFactorColor(r: number | null | undefined): string {

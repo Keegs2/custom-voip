@@ -32,7 +32,7 @@ function DeviceSelect({ label, icon, value, onChange, devices }: SelectProps) {
           gap: 6,
           fontSize: '0.7rem',
           fontWeight: 600,
-          color: '#64748b',
+          color: 'var(--t-text-dim)',
           textTransform: 'uppercase',
           letterSpacing: '0.08em',
         }}
@@ -47,10 +47,10 @@ function DeviceSelect({ label, icon, value, onChange, devices }: SelectProps) {
         className="sp-device-select"
         style={{
           width: '100%',
-          background: 'rgba(255,255,255,0.04)',
-          border: '1px solid rgba(255,255,255,0.08)',
+          background: 'var(--t-hover)',
+          border: '1px solid var(--t-line)',
           borderRadius: 8,
-          color: '#e2e8f0',
+          color: 'var(--t-text)',
           fontSize: '0.78rem',
           padding: '7px 10px',
           outline: 'none',
@@ -87,10 +87,10 @@ export function DeviceSelector() {
 
   if (!hasDevices) {
     return (
-      <div style={{ fontSize: '0.8rem', color: '#475569', textAlign: 'center', padding: '16px 0' }}>
+      <div style={{ fontSize: '0.8rem', color: 'var(--t-text-faint)', textAlign: 'center', padding: '16px 0' }}>
         No audio devices found.
         <br />
-        <span style={{ fontSize: '0.7rem', color: '#334155' }}>
+        <span style={{ fontSize: '0.7rem', color: 'var(--t-text-faint)' }}>
           Grant microphone access to populate this list.
         </span>
       </div>

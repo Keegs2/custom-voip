@@ -73,9 +73,9 @@ export function RcfTabBar({ active, onChange }: RcfTabBarProps) {
                 fontFamily: 'inherit',
                 color: isActive ? GLASS.text : GLASS.textFaint,
                 background: isActive
-                  ? 'linear-gradient(135deg, rgba(59,130,246,0.22) 0%, rgba(59,130,246,0.12) 100%)'
+                  ? 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 22%, transparent) 0%, color-mix(in srgb, var(--t-accent) 12%, transparent) 100%)'
                   : 'transparent',
-                boxShadow: isActive ? '0 0 14px rgba(59,130,246,0.18), inset 0 1px 0 rgba(255,255,255,0.06)' : 'none',
+                boxShadow: isActive ? '0 0 14px color-mix(in srgb, var(--t-accent) 18%, transparent), inset 0 1px 0 var(--t-line-soft)' : 'none',
                 transition: 'all 0.18s ease',
                 whiteSpace: 'nowrap',
                 letterSpacing: isActive ? '-0.01em' : 'normal',

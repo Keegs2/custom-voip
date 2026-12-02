@@ -84,7 +84,7 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
         >
           <DemoBadge size="xs" label="Demo" />
           <span style={{ fontSize: '0.76rem', color: GLASS.textMuted, lineHeight: 1.5 }}>
-            No real card number is entered. In production this is a Stripe-hosted element — we only ever receive a <code style={{ fontFamily: 'ui-monospace, monospace', color: GLASS.accentSecondary }}>pm_…</code> token. Pick a test card to simulate.
+            No real card number is entered. In production this is a Stripe-hosted element — we only ever receive a <code style={{ fontFamily: 'ui-monospace, monospace', color: GLASS.accentText }}>pm_…</code> token. Pick a test card to simulate.
           </span>
         </div>
 
@@ -103,9 +103,9 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
                   gap: 7,
                   padding: '8px 12px',
                   borderRadius: 10,
-                  border: `1px solid ${cardIdx === i ? hexToRgba(c.color, 0.6) : 'rgba(255,255,255,0.12)'}`,
-                  background: cardIdx === i ? hexToRgba(c.color, 0.14) : 'rgba(255,255,255,0.03)',
-                  color: cardIdx === i ? '#fff' : GLASS.textMuted,
+                  border: `1px solid ${cardIdx === i ? hexToRgba(c.color, 0.6) : 'var(--t-pressed)'}`,
+                  background: cardIdx === i ? hexToRgba(c.color, 0.14) : 'var(--t-line-soft)',
+                  color: cardIdx === i ? 'var(--t-line-strong)' : GLASS.textMuted,
                   fontSize: '0.76rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -126,8 +126,8 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
           <div
             style={{
               borderRadius: 12,
-              border: '1px solid rgba(255,255,255,0.12)',
-              background: 'rgba(8,10,15,0.55)',
+              border: '1px solid var(--t-line)',
+              background: 'var(--t-surface-sunken)',
               overflow: 'hidden',
             }}
           >
@@ -137,7 +137,7 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
                 alignItems: 'center',
                 gap: 10,
                 padding: '12px 14px',
-                borderBottom: '1px solid rgba(255,255,255,0.07)',
+                borderBottom: '1px solid var(--t-line-soft)',
               }}
             >
               <span style={{ color: GLASS.textMuted }}><IconCard /></span>
@@ -147,7 +147,7 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
               <span style={{ width: 10, height: 10, borderRadius: 2, background: card.color }} />
             </div>
             <div style={{ display: 'flex' }}>
-              <div style={{ flex: 1, padding: '12px 14px', borderRight: '1px solid rgba(255,255,255,0.07)', fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem', color: GLASS.textMuted }}>
+              <div style={{ flex: 1, padding: '12px 14px', borderRight: '1px solid var(--t-line-soft)', fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem', color: GLASS.textMuted }}>
                 12 / {String(nextYear).slice(-2)}
               </div>
               <div style={{ flex: 1, padding: '12px 14px', fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem', color: GLASS.textMuted }}>

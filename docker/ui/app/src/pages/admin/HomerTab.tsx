@@ -18,10 +18,10 @@ export function HomerTab() {
           justifyContent: 'space-between',
           gap: 12,
           padding: '20px 24px',
-          background: 'linear-gradient(135deg, rgba(30,33,48,0.9) 0%, rgba(19,21,29,0.95) 100%)',
-          border: '1px solid rgba(42,47,69,0.6)',
+          background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface) 100%)',
+          border: '1px solid var(--t-line)',
           borderRadius: 16,
-          boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+          boxShadow: '0 4px 20px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
         }}
       >
         <div>
@@ -29,7 +29,7 @@ export function HomerTab() {
             style={{
               fontSize: '1rem',
               fontWeight: 700,
-              color: '#e2e8f0',
+              color: 'var(--t-text)',
               margin: 0,
               letterSpacing: '-0.01em',
             }}
@@ -39,7 +39,7 @@ export function HomerTab() {
           <p
             style={{
               fontSize: '0.78rem',
-              color: '#718096',
+              color: 'var(--t-text-dim)',
               marginTop: 4,
             }}
           >
@@ -67,22 +67,22 @@ export function HomerTab() {
             justifyContent: 'center',
             gap: 16,
             padding: '80px 16px',
-            background: 'linear-gradient(135deg, rgba(30,33,48,0.6) 0%, rgba(19,21,29,0.7) 100%)',
-            border: '1px solid rgba(42,47,69,0.6)',
+            background: 'linear-gradient(135deg, var(--t-tint) 0%, var(--t-tint) 100%)',
+            border: '1px solid var(--t-line)',
             borderRadius: 16,
             textAlign: 'center',
           }}
         >
-          <p style={{ fontWeight: 600, color: '#e2e8f0', fontSize: '0.95rem' }}>
+          <p style={{ fontWeight: 600, color: 'var(--t-text)', fontSize: '0.95rem' }}>
             Homer is not reachable
           </p>
-          <p style={{ fontSize: '0.82rem', color: '#718096', maxWidth: 400, lineHeight: 1.6 }}>
+          <p style={{ fontSize: '0.82rem', color: 'var(--t-text-dim)', maxWidth: 400, lineHeight: 1.6 }}>
             The Homer SIP capture interface at{' '}
             <span
               style={{
                 fontFamily: 'monospace',
-                color: '#93c5fd',
-                background: 'rgba(59,130,246,0.1)',
+                color: 'var(--t-accent-text)',
+                background: 'color-mix(in srgb, var(--t-accent) 10%, transparent)',
                 padding: '2px 6px',
                 borderRadius: 4,
               }}
@@ -96,7 +96,7 @@ export function HomerTab() {
             target="_blank"
             rel="noopener noreferrer"
             style={{
-              color: '#3b82f6',
+              color: 'var(--t-accent-text)',
               fontSize: '0.88rem',
               textDecoration: 'none',
             }}
@@ -113,10 +113,10 @@ export function HomerTab() {
       ) : (
         <div
           style={{
-            border: '1px solid rgba(42,47,69,0.6)',
+            border: '1px solid var(--t-line)',
             borderRadius: 16,
             overflow: 'hidden',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+            boxShadow: '0 4px 20px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
           }}
         >
           <iframe
@@ -127,7 +127,7 @@ export function HomerTab() {
               width: '100%',
               height: 'calc(100vh - 220px)',
               border: 'none',
-              background: '#1a1d27',
+              background: 'var(--t-surface)',
               display: 'block',
             }}
           />

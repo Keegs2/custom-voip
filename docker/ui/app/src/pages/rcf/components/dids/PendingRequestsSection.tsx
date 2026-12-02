@@ -24,13 +24,13 @@ export function PendingRequestsSection({ items }: { items: DidInventoryItem[] })
           </thead>
           <tbody>
             {items.map((item, idx) => (
-              <tr key={item.id} style={{ borderBottom: idx < items.length - 1 ? '1px solid rgba(59,130,246,0.06)' : 'none' }}>
+              <tr key={item.id} style={{ borderBottom: idx < items.length - 1 ? '1px solid color-mix(in srgb, var(--t-accent) 6%, transparent)' : 'none' }}>
                 <td style={{ padding: '12px 16px' }}>
                   <div style={{ fontSize: '0.88rem', fontWeight: 700, color: GLASS.text, fontFamily: 'monospace', letterSpacing: '0.02em' }}>{fmt(item.did)}</div>
                 </td>
                 <td style={{ padding: '12px 16px' }}><span style={{ fontSize: '0.82rem', color: GLASS.textMuted }}>{item.city ?? '—'}</span></td>
                 <td style={{ padding: '12px 16px' }}><span style={{ fontSize: '0.82rem', color: GLASS.textMuted, fontWeight: 600 }}>{item.state ?? '—'}</span></td>
-                <td style={{ padding: '12px 16px' }}><span style={{ fontSize: '0.78rem', color: '#64748b', fontVariantNumeric: 'tabular-nums' }}>{fmtAssignedDate(item.assigned_at)}</span></td>
+                <td style={{ padding: '12px 16px' }}><span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)', fontVariantNumeric: 'tabular-nums' }}>{fmtAssignedDate(item.assigned_at)}</span></td>
                 <td style={{ padding: '12px 16px' }}><DidStatusBadge status={item.status} /></td>
               </tr>
             ))}

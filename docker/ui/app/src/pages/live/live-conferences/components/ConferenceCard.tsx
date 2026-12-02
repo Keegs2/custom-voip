@@ -28,7 +28,7 @@ export function ConferenceCard({ conference, index, onActed }: ConferenceCardPro
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0,
-            color: GLASS.blue,
+            color: GLASS.accentText,
             background: hexToRgba(GLASS.accent, 0.12),
             border: `1px solid ${hexToRgba(GLASS.accent, 0.25)}`,
           }}

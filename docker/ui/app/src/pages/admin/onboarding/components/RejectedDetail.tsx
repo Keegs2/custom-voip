@@ -22,7 +22,7 @@ export function RejectedDetail({ request }: { request: OnboardingRequest }) {
       {request.rejection_reason && (
         <div>
           <span style={fieldLabel}>Reason</span>
-          <p style={{ fontSize: '0.82rem', margin: 0, color: '#fca5a5', lineHeight: 1.55 }}>
+          <p style={{ fontSize: '0.82rem', margin: 0, color: 'var(--t-danger-fg)', lineHeight: 1.55 }}>
             {request.rejection_reason}
           </p>
         </div>

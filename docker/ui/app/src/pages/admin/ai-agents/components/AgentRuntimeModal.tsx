@@ -85,7 +85,7 @@ export function AgentRuntimeModal({ agent, open, onClose }: AgentRuntimeModalPro
       )}
 
       {isError && (
-        <p style={{ color: '#f87171', fontSize: '0.85rem' }}>Could not resolve the runtime configuration for this agent.</p>
+        <p style={{ color: 'var(--t-danger-fg)', fontSize: '0.85rem' }}>Could not resolve the runtime configuration for this agent.</p>
       )}
 
       {data && (
@@ -139,7 +139,7 @@ export function AgentRuntimeModal({ agent, open, onClose }: AgentRuntimeModalPro
                   gap: 5,
                   fontSize: '0.68rem',
                   fontWeight: 700,
-                  color: copied ? GLASS.success : GLASS.accent,
+                  color: copied ? GLASS.successText : GLASS.accentText,
                   background: hexToRgba(copied ? GLASS.success : GLASS.accent, 0.1),
                   border: `1px solid ${hexToRgba(copied ? GLASS.success : GLASS.accent, 0.3)}`,
                   borderRadius: 8,
@@ -154,7 +154,7 @@ export function AgentRuntimeModal({ agent, open, onClose }: AgentRuntimeModalPro
             </div>
             <pre style={codeBlock()}>{data.connect_twiml_template}</pre>
             <div style={{ fontSize: '0.72rem', color: GLASS.textFaint, marginTop: 8 }}>
-              Media WebSocket: <code style={{ fontFamily: MONO, color: '#93c5fd' }}>{data.ws_path}</code> · the flow/DID layer substitutes the real CallSid at call time.
+              Media WebSocket: <code style={{ fontFamily: MONO, color: 'var(--t-accent-text)' }}>{data.ws_path}</code> · the flow/DID layer substitutes the real CallSid at call time.
             </div>
           </div>
         </div>

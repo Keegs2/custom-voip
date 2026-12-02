@@ -4,8 +4,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from './components/ui/ToastContext';
 import { ErrorBoundary } from './components/errors/ErrorBoundary';
 import { RootErrorFallback } from './components/errors/fallbacks';
+import { ThemeProvider } from './contexts/ThemeContext';
 import { App } from './App';
 import './index.css';
+// Production design system (RCF-V1): light/dark tokens (--t-*), the app shell
+// chrome, the layout kit and the one dropdown. See docker/ui/CLAUDE.md.
+import './styles/theme.css';
+import './styles/app-shell.css';
+import './styles/layout-kit.css';
+// Global rules only this full-product branch needs (uses the tokens above).
+import './styles/unified-extras.css';
+// LAST of the globals on purpose: the portaled Select menu must win ties.
+import './styles/select.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -39,11 +49,13 @@ createRoot(rootElement).render(
         provider or the router itself throws, and offers reload + a
         copy-details report affordance instead of a white screen. */}
     <ErrorBoundary scope="root" fallback={(error) => <RootErrorFallback error={error} />}>
-      <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <App />
-        </ToastProvider>
-      </QueryClientProvider>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <ToastProvider>
+            <App />
+          </ToastProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   </StrictMode>,
 );

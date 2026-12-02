@@ -42,7 +42,7 @@ export function heroBadgeLabel(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(1.9rem, 3.4vw, 2.6rem)',
     fontWeight: 800,
@@ -50,7 +50,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -86,7 +86,7 @@ export function cardIconBadge(accent = GLASS.accent): CSSProperties {
     background: hexToRgba(accent, 0.12),
     border: `1px solid ${hexToRgba(accent, 0.26)}`,
     color: accent,
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.10)`,
+    boxShadow: `inset 0 1px 0 var(--t-line-soft)`,
   };
 }
 
@@ -96,7 +96,7 @@ export const cardTitle: CSSProperties = {
   fontWeight: 700,
   color: GLASS.text,
   letterSpacing: '-0.01em',
-  textShadow: '0 1px 10px rgba(0,0,0,0.45)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 45%, transparent)',
 };
 
 export const cardSubtitle: CSSProperties = {
@@ -115,7 +115,7 @@ export const cardBody: CSSProperties = {
 
 export const divider: CSSProperties = {
   height: 1,
-  background: 'rgba(255,255,255,0.08)',
+  background: 'var(--t-pressed)',
 };
 
 // ── Fields ───────────────────────────────────────────────────────────────────
@@ -137,15 +137,15 @@ export const fieldLabel: CSSProperties = {
 export const readOnlyValue: CSSProperties = {
   padding: '10px 13px',
   borderRadius: 10,
-  background: 'rgba(8,10,15,0.42)',
-  border: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line)',
   fontSize: '0.875rem',
   color: GLASS.text,
   userSelect: 'all',
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
-  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.04)',
+  boxShadow: 'inset 0 1px 0 var(--t-line-soft)',
 };
 
 export const readOnlyGrid: CSSProperties = {
@@ -160,11 +160,11 @@ export function textInput(focused: boolean, disabled: boolean, accent = GLASS.ac
     boxSizing: 'border-box',
     padding: '10px 13px',
     borderRadius: 10,
-    background: disabled ? 'rgba(8,10,15,0.30)' : 'rgba(8,10,15,0.42)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.5) : 'rgba(255,255,255,0.10)'}`,
+    background: disabled ? 'var(--t-surface-sunken)' : 'var(--t-surface-sunken)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.5) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.13)}, inset 0 1px 0 rgba(255,255,255,0.05)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.04)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.13)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     outline: 'none',
     fontSize: '0.875rem',
     fontFamily: 'inherit',
@@ -212,7 +212,7 @@ export function submitBtn(hovered: boolean, saving: boolean, accent = GLASS.acce
     borderRadius: 10,
     border: 'none',
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, hovered && !saving ? 0.92 : 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.82rem',
     fontWeight: 700,
     fontFamily: 'inherit',

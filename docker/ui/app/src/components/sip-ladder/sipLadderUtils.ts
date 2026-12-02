@@ -9,39 +9,39 @@ import type { NodeRole } from './sipLadderTypes';
  */
 export const LADDER_COLORS = {
   // Surface
-  bg: '#0f1117',
-  surface: '#13151d',
-  surfaceHover: '#1a1d27',
-  border: 'rgba(42,47,69,0.6)',
-  borderLight: 'rgba(42,47,69,0.3)',
+  bg: 'var(--t-canvas)',
+  surface: 'var(--t-surface-sunken)',
+  surfaceHover: 'var(--t-surface)',
+  border: 'var(--t-line)',
+  borderLight: 'var(--t-line-soft)',
 
   // Text
-  text: '#e2e8f0',
-  textMuted: '#94a3b8',
-  textFaint: '#475569',
+  text: 'var(--t-text)',
+  textMuted: 'var(--t-text-dim)',
+  textFaint: 'var(--t-line-strong)',
 
   // SIP methods (requests)
-  invite: '#3b82f6',
-  bye: '#94a3b8',
-  ack: '#22d3ee',
+  invite: 'var(--t-accent)',
+  bye: 'var(--t-text-dim)',
+  ack: 'var(--t-accent-line)',
 
   // SIP responses
-  provisional: '#8b5cf6',
-  success: '#22c55e',
-  redirect: '#f59e0b',
-  clientError: '#f59e0b',
-  serverError: '#ef4444',
+  provisional: 'var(--t-violet)',
+  success: 'var(--t-ok-solid)',
+  redirect: 'var(--t-warn-solid)',
+  clientError: 'var(--t-warn-solid)',
+  serverError: 'var(--t-danger-solid)',
 
   // Call legs
-  aLeg: '#3b82f6',
-  bLeg: '#f59e0b',
+  aLeg: 'var(--t-accent)',
+  bLeg: 'var(--t-warn-solid)',
 
   // Retransmission
-  retransmission: 'rgba(148,163,184,0.3)',
+  retransmission: 'var(--t-neutral-bg)',
 
   // Diagram elements
-  columnLine: 'rgba(42,47,69,0.3)',
-  arrowHead: '#e2e8f0',
+  columnLine: 'var(--t-tint)',
+  arrowHead: 'var(--t-text)',
 } as const;
 
 // ─── SIP response descriptions ─────────────────────────────────────────────

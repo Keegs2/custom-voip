@@ -77,7 +77,7 @@ export function TfnImportModal({ customers, carriers, onClose }: TfnImportModalP
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
               <span style={{ fontSize: '0.72rem', fontWeight: 700, color: GLASS.text }}>Numbers</span>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.7rem', color: GLASS.accent, cursor: 'pointer', fontWeight: 700 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.7rem', color: GLASS.accentText, cursor: 'pointer', fontWeight: 700 }}>
                 <FileUp size={13} />
                 Upload CSV
                 <input type="file" accept=".csv,.txt" onChange={(e) => onFile(e.target.files?.[0])} style={{ display: 'none' }} />
@@ -136,11 +136,11 @@ export function TfnImportModal({ customers, carriers, onClose }: TfnImportModalP
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-              {done ? <CheckCircle2 size={16} style={{ color: GLASS.success }} /> : <span style={{ ...statLabel, color: GLASS.accent }}>Processing…</span>}
+              {done ? <CheckCircle2 size={16} style={{ color: GLASS.successText }} /> : <span style={{ ...statLabel, color: GLASS.accentText }}>Processing…</span>}
               <span style={{ fontSize: '0.82rem', fontWeight: 700, color: GLASS.text }}>
                 {done ? 'Import complete' : 'Importing…'}
               </span>
-              {batch?.idempotent_replay && <span style={{ fontSize: '0.68rem', color: GLASS.warning }}>(already imported)</span>}
+              {batch?.idempotent_replay && <span style={{ fontSize: '0.68rem', color: GLASS.warningText }}>(already imported)</span>}
             </div>
             <div style={progressTrack()}>
               <div style={progressFill(done ? 100 : pct)} />
@@ -152,30 +152,30 @@ export function TfnImportModal({ customers, carriers, onClose }: TfnImportModalP
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <div style={importStat(GLASS.success)}>
-              <div style={{ ...statValue, color: GLASS.success }}>{(batch?.inserted ?? 0).toLocaleString()}</div>
+              <div style={{ ...statValue, color: GLASS.successText }}>{(batch?.inserted ?? 0).toLocaleString()}</div>
               <div style={statLabel}>Inserted</div>
             </div>
             <div style={importStat(GLASS.blue)}>
-              <div style={{ ...statValue, color: GLASS.blue }}>{(batch?.updated ?? 0).toLocaleString()}</div>
+              <div style={{ ...statValue, color: GLASS.accentText }}>{(batch?.updated ?? 0).toLocaleString()}</div>
               <div style={statLabel}>Updated</div>
             </div>
             <div style={importStat(GLASS.warning)}>
-              <div style={{ ...statValue, color: GLASS.warning }}>{(batch?.skipped ?? 0).toLocaleString()}</div>
+              <div style={{ ...statValue, color: GLASS.warningText }}>{(batch?.skipped ?? 0).toLocaleString()}</div>
               <div style={statLabel}>Skipped</div>
             </div>
             <div style={importStat(GLASS.danger)}>
-              <div style={{ ...statValue, color: GLASS.danger }}>{(batch?.failed ?? 0).toLocaleString()}</div>
+              <div style={{ ...statValue, color: GLASS.dangerText }}>{(batch?.failed ?? 0).toLocaleString()}</div>
               <div style={statLabel}>Failed</div>
             </div>
           </div>
 
           {batch && batch.errors.length > 0 && (
             <div style={noteBox}>
-              <div style={{ fontWeight: 700, color: GLASS.warning, marginBottom: 6 }}>Skipped ({batch.errors.length} shown):</div>
+              <div style={{ fontWeight: 700, color: GLASS.warningText, marginBottom: 6 }}>Skipped ({batch.errors.length} shown):</div>
               <div style={{ maxHeight: 130, overflowY: 'auto', fontFamily: 'ui-monospace, monospace', fontSize: '0.7rem' }}>
                 {batch.errors.map((e, i) => (
                   <div key={i} style={{ color: GLASS.textMuted }}>
-                    <span style={{ color: '#f87171' }}>{e.value}</span> — {e.error}
+                    <span style={{ color: 'var(--t-danger-fg)' }}>{e.value}</span> — {e.error}
                   </div>
                 ))}
               </div>

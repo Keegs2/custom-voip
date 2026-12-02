@@ -33,7 +33,7 @@ export function NewFolderModal({ parentId, folders, onSave, onClose }: NewFolder
         <div style={{ position: 'relative', zIndex: 1, padding: 28 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 22 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '1.125rem', fontWeight: 700, color: GLASS.text, letterSpacing: '-0.01em' }}>
-              <FolderPlus size={18} color="#60a5fa" strokeWidth={1.8} />
+              <FolderPlus size={18} color="var(--t-accent-text)" strokeWidth={1.8} />
               New Folder
             </div>
             <button

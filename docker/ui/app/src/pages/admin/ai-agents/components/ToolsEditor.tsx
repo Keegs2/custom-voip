@@ -43,9 +43,9 @@ export function ToolsEditor({ value, onChange, parse }: ToolsEditorProps) {
       {/* Built-in tools — always available */}
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <Wrench size={13} style={{ color: GLASS.accent }} />
+          <Wrench size={13} style={{ color: GLASS.accentText }} />
           <span style={{ fontSize: '0.72rem', fontWeight: 700, color: GLASS.text }}>Built-in tools</span>
-          <span style={{ fontSize: '0.66rem', color: GLASS.success, fontWeight: 700 }}>always available</span>
+          <span style={{ fontSize: '0.66rem', color: GLASS.successText, fontWeight: 700 }}>always available</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
           {BUILTIN_TOOLS.map((t) => (
@@ -54,13 +54,13 @@ export function ToolsEditor({ value, onChange, parse }: ToolsEditorProps) {
               style={{
                 padding: '10px 12px',
                 borderRadius: 10,
-                background: 'rgba(255,255,255,0.02)',
+                background: 'var(--t-hover)',
                 border: `1px solid ${hexToRgba(GLASS.accent, 0.18)}`,
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <CheckCircle2 size={12} style={{ color: GLASS.success, flexShrink: 0 }} />
-                <code style={{ fontFamily: MONO, fontSize: '0.72rem', color: '#93c5fd', fontWeight: 700 }}>{t.name}</code>
+                <CheckCircle2 size={12} style={{ color: GLASS.successText, flexShrink: 0 }} />
+                <code style={{ fontFamily: MONO, fontSize: '0.72rem', color: 'var(--t-accent-text)', fontWeight: 700 }}>{t.name}</code>
               </div>
               <div style={{ fontSize: '0.68rem', color: GLASS.textMuted, marginTop: 4, lineHeight: 1.45 }}>{t.description}</div>
             </div>
@@ -81,7 +81,7 @@ export function ToolsEditor({ value, onChange, parse }: ToolsEditorProps) {
               gap: 5,
               fontSize: '0.68rem',
               fontWeight: 700,
-              color: GLASS.accent,
+              color: GLASS.accentText,
               background: hexToRgba(GLASS.accent, 0.1),
               border: `1px solid ${hexToRgba(GLASS.accent, 0.28)}`,
               borderRadius: 8,
@@ -105,19 +105,19 @@ export function ToolsEditor({ value, onChange, parse }: ToolsEditorProps) {
         />
         <div style={{ marginTop: 8 }}>
           {parse.ok ? (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: GLASS.success, fontWeight: 600 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: GLASS.successText, fontWeight: 600 }}>
               <CheckCircle2 size={13} />
               {parse.count === 0 ? 'No custom tools — built-ins only' : `${parse.count} custom tool${parse.count === 1 ? '' : 's'} valid`}
             </span>
           ) : (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#f87171', fontWeight: 600 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: 'var(--t-danger-fg)', fontWeight: 600 }}>
               <AlertTriangle size={13} />
               {parse.error}
             </span>
           )}
         </div>
         <p style={{ ...helpNote, marginTop: 8 }}>
-          Each entry is an OpenAI function schema. Add an <code style={{ fontFamily: MONO, color: '#93c5fd' }}>{'"http": { "url": ... }'}</code> block to
+          Each entry is an OpenAI function schema. Add an <code style={{ fontFamily: MONO, color: 'var(--t-accent-text)' }}>{'"http": { "url": ... }'}</code> block to
           let the runtime call an internal API when the model invokes the tool.
         </p>
       </div>

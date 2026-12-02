@@ -56,7 +56,7 @@ export function CustomersControlsBar({
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
           {hasData && (
-            <GlassChip label={`${total} customer${total === 1 ? '' : 's'}`} color={GLASS.accent} />
+            <GlassChip label={`${total} customer${total === 1 ? '' : 's'}`} color={GLASS.accentText} />
           )}
           <Button variant="primary" size="sm" onClick={onToggleCreate} style={{ flexShrink: 0 }}>
             {showCreateForm ? 'Cancel' : '+ New Customer'}

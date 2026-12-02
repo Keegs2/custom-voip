@@ -15,25 +15,25 @@ import { IconDocs } from '../components/icons/ProductIcons';
 /* ─── Design tokens ──────────────────────────────────────── */
 
 const C = {
-  bg: '#13151d',
-  surface: '#1a1d27',
-  surfaceAlt: '#1e2130',
-  border: 'rgba(42,47,69,0.6)',
-  borderSubtle: 'rgba(42,47,69,0.35)',
-  text: '#e2e8f0',
-  textMuted: '#94a3b8',
-  textFaint: '#4a5568',
-  accent: '#3b82f6',
-  green: '#22c55e',
-  purple: '#a855f7',
-  amber: '#f59e0b',
-  red: '#ef4444',
+  bg: 'var(--t-surface-sunken)',
+  surface: 'var(--t-surface)',
+  surfaceAlt: 'var(--t-surface-raised)',
+  border: 'var(--t-line)',
+  borderSubtle: 'var(--t-line-soft)',
+  text: 'var(--t-text)',
+  textMuted: 'var(--t-text-dim)',
+  textFaint: 'var(--t-line-strong)',
+  accent: 'var(--t-accent)',
+  green: 'var(--t-ok-solid)',
+  purple: 'var(--t-violet)',
+  amber: 'var(--t-warn-solid)',
+  red: 'var(--t-danger-solid)',
   codeBg: '#0d1117',
-  codeKey: '#79c0ff',
+  codeKey: 'var(--t-accent-line)',
   codeStr: '#a5d6ff',
   codeComment: '#6e7681',
-  codeKeyword: '#ff7b72',
-  codeNumber: '#f0883e',
+  codeKeyword: 'var(--t-danger-solid)',
+  codeNumber: 'var(--t-warn-solid)',
   codePunct: '#8b949e',
 };
 
@@ -117,7 +117,7 @@ function tokenizeLine(line: string): Token[] {
     if (/[A-Z]/.test(ch)) {
       const match = line.slice(i).match(/^(GET|POST|PUT|DELETE|PATCH|OPTIONS|HEAD)\b/);
       if (match) {
-        push(match[0], '#ff7b72');
+        push(match[0], 'var(--t-danger-solid)');
         i += match[0].length;
         continue;
       }
@@ -156,7 +156,7 @@ function CodeBlock({ code, label }: { code: string; label?: string }) {
         position: 'relative',
         borderRadius: 10,
         overflow: 'hidden',
-        border: `1px solid rgba(48,54,82,0.8)`,
+        border: `1px solid var(--t-line)`,
         marginTop: 10,
         marginBottom: 6,
       }}
@@ -169,12 +169,12 @@ function CodeBlock({ code, label }: { code: string; label?: string }) {
           justifyContent: 'space-between',
           padding: '7px 14px',
           background: 'rgba(22,27,34,0.95)',
-          borderBottom: `1px solid rgba(48,54,82,0.6)`,
+          borderBottom: `1px solid var(--t-line)`,
         }}
       >
         <div style={{ display: 'flex', gap: 6 }}>
-          <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff5f57' }} />
-          <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#febc2e' }} />
+          <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--t-danger-solid)' }} />
+          <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--t-warn-solid)' }} />
           <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#28c840' }} />
         </div>
         {label && (
@@ -194,9 +194,9 @@ function CodeBlock({ code, label }: { code: string; label?: string }) {
             borderRadius: 5,
             fontSize: '0.7rem',
             fontWeight: 600,
-            background: copied ? 'rgba(34,197,94,0.12)' : 'rgba(48,54,82,0.5)',
+            background: copied ? 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)' : 'var(--t-tint)',
             color: copied ? C.green : C.textMuted,
-            border: `1px solid ${copied ? 'rgba(34,197,94,0.25)' : 'rgba(48,54,82,0.8)'}`,
+            border: `1px solid ${copied ? 'color-mix(in srgb, var(--t-ok-solid) 25%, transparent)' : 'var(--t-tint)'}`,
             cursor: 'pointer',
             transition: 'all 0.15s',
             letterSpacing: '0.04em',
@@ -242,11 +242,11 @@ function CodeBlock({ code, label }: { code: string; label?: string }) {
 
 function HttpBadge({ method }: { method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' }) {
   const palette: Record<string, { bg: string; fg: string }> = {
-    GET:    { bg: 'rgba(34,197,94,0.1)',   fg: '#4ade80' },
-    POST:   { bg: 'rgba(59,130,246,0.12)', fg: '#60a5fa' },
-    PUT:    { bg: 'rgba(245,158,11,0.12)', fg: '#fbbf24' },
-    DELETE: { bg: 'rgba(239,68,68,0.12)',  fg: '#f87171' },
-    PATCH:  { bg: 'rgba(168,85,247,0.12)', fg: '#c084fc' },
+    GET:    { bg: 'color-mix(in srgb, var(--t-ok-solid) 10%, transparent)',   fg: 'var(--t-ok-solid)' },
+    POST:   { bg: 'color-mix(in srgb, var(--t-accent) 12%, transparent)', fg: 'var(--t-accent-line)' },
+    PUT:    { bg: 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)', fg: 'var(--t-warn-solid)' },
+    DELETE: { bg: 'color-mix(in srgb, var(--t-danger-solid) 12%, transparent)',  fg: 'var(--t-danger-solid)' },
+    PATCH:  { bg: 'color-mix(in srgb, var(--t-violet) 12%, transparent)', fg: 'var(--t-violet)' },
   };
   const { bg, fg } = palette[method] ?? palette.GET;
   return (
@@ -288,7 +288,7 @@ function Endpoint({
         gap: 12,
         padding: '12px 16px',
         borderRadius: 8,
-        background: 'rgba(13,17,23,0.6)',
+        background: 'var(--t-surface-sunken)',
         border: `1px solid ${C.borderSubtle}`,
         marginBottom: 8,
       }}
@@ -298,7 +298,7 @@ function Endpoint({
         <code
           style={{
             fontSize: '0.81rem',
-            color: '#79c0ff',
+            color: 'var(--t-accent-text)',
             fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
             display: 'block',
             marginBottom: 3,
@@ -343,13 +343,13 @@ function IC({ children }: { children: React.ReactNode }) {
   return (
     <code
       style={{
-        background: 'rgba(13,17,23,0.7)',
+        background: 'var(--t-surface-sunken)',
         border: `1px solid ${C.borderSubtle}`,
         borderRadius: 4,
         padding: '1px 6px',
         fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
         fontSize: '0.78rem',
-        color: '#79c0ff',
+        color: 'var(--t-accent-text)',
       }}
     >
       {children}
@@ -376,7 +376,7 @@ function ParamTable({ rows }: { rows: ParamRow[] }) {
     >
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
         <thead>
-          <tr style={{ background: 'rgba(13,17,23,0.7)' }}>
+          <tr style={{ background: 'var(--t-surface-sunken)' }}>
             {['Parameter', 'Type', 'Required', 'Description'].map(h => (
               <th
                 key={h}
@@ -401,15 +401,15 @@ function ParamTable({ rows }: { rows: ParamRow[] }) {
           {rows.map((row, i) => (
             <tr
               key={i}
-              style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(13,17,23,0.25)' }}
+              style={{ background: i % 2 === 0 ? 'transparent' : 'var(--t-surface-sunken)' }}
             >
               <td style={{ padding: '9px 14px', borderBottom: `1px solid ${C.borderSubtle}`, whiteSpace: 'nowrap' }}>
-                <code style={{ color: '#79c0ff', fontFamily: 'monospace', fontSize: '0.78rem' }}>
+                <code style={{ color: 'var(--t-accent-text)', fontFamily: 'monospace', fontSize: '0.78rem' }}>
                   {row.name}
                 </code>
               </td>
               <td style={{ padding: '9px 14px', borderBottom: `1px solid ${C.borderSubtle}`, whiteSpace: 'nowrap' }}>
-                <span style={{ color: '#f0883e', fontFamily: 'monospace', fontSize: '0.78rem' }}>
+                <span style={{ color: 'var(--t-warn-fg)', fontFamily: 'monospace', fontSize: '0.78rem' }}>
                   {row.type}
                 </span>
               </td>
@@ -419,8 +419,8 @@ function ParamTable({ rows }: { rows: ParamRow[] }) {
                     fontSize: '0.68rem',
                     fontWeight: 700,
                     letterSpacing: '0.05em',
-                    color: row.required ? '#f87171' : C.textFaint,
-                    background: row.required ? 'rgba(239,68,68,0.08)' : 'rgba(74,85,104,0.12)',
+                    color: row.required ? 'var(--t-danger-fg)' : C.textFaint,
+                    background: row.required ? 'color-mix(in srgb, var(--t-danger-solid) 8%, transparent)' : 'var(--t-neutral-bg)',
                     padding: '1px 7px',
                     borderRadius: 4,
                   }}
@@ -459,7 +459,7 @@ function TierTable({ rows }: { rows: TierRow[] }) {
     >
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
         <thead>
-          <tr style={{ background: 'rgba(13,17,23,0.7)' }}>
+          <tr style={{ background: 'var(--t-surface-sunken)' }}>
             {['Tier', 'Max CPS', 'Per-Call Fee', 'Monthly'].map(h => (
               <th
                 key={h}
@@ -485,8 +485,8 @@ function TierTable({ rows }: { rows: TierRow[] }) {
               key={i}
               style={{
                 background: row.highlight
-                  ? 'rgba(168,85,247,0.06)'
-                  : i % 2 === 0 ? 'transparent' : 'rgba(13,17,23,0.25)',
+                  ? 'color-mix(in srgb, var(--t-violet) 6%, transparent)'
+                  : i % 2 === 0 ? 'transparent' : 'var(--t-surface-sunken)',
               }}
             >
               <td style={{ padding: '10px 14px', borderBottom: `1px solid ${C.borderSubtle}` }}>
@@ -505,7 +505,7 @@ function TierTable({ rows }: { rows: TierRow[] }) {
                       fontSize: '0.65rem',
                       fontWeight: 700,
                       color: C.purple,
-                      background: 'rgba(168,85,247,0.12)',
+                      background: 'color-mix(in srgb, var(--t-violet) 12%, transparent)',
                       padding: '1px 6px',
                       borderRadius: 4,
                       letterSpacing: '0.06em',
@@ -597,10 +597,10 @@ function AccordionSection({
           gap: 16,
           padding: '20px 28px',
           background: open
-            ? `linear-gradient(90deg, ${accent}0d 0%, transparent 60%)`
+            ? `linear-gradient(90deg, color-mix(in srgb, ${accent} 5%, transparent) 0%, transparent 60%)`
             : 'transparent',
           border: 'none',
-          borderBottom: open ? `1px solid ${accent}25` : '1px solid transparent',
+          borderBottom: open ? `1px solid color-mix(in srgb, ${accent} 15%, transparent)` : '1px solid transparent',
           cursor: 'pointer',
           textAlign: 'left',
           transition: 'background 0.2s',
@@ -615,8 +615,8 @@ function AccordionSection({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            background: `linear-gradient(135deg, ${accent}20 0%, ${accent}08 100%)`,
-            border: `1px solid ${accent}35`,
+            background: `linear-gradient(135deg, color-mix(in srgb, ${accent} 13%, transparent) 0%, color-mix(in srgb, ${accent} 3%, transparent) 100%)`,
+            border: `1px solid color-mix(in srgb, ${accent} 21%, transparent)`,
             color: accent,
             flexShrink: 0,
           }}
@@ -681,8 +681,8 @@ function Callout({
         gap: 12,
         padding: '14px 18px',
         borderRadius: 8,
-        background: `${accent}0a`,
-        border: `1px solid ${accent}25`,
+        background: `color-mix(in srgb, ${accent} 4%, transparent)`,
+        border: `1px solid color-mix(in srgb, ${accent} 15%, transparent)`,
         marginBottom: 16,
         fontSize: '0.84rem',
         color: C.textMuted,
@@ -730,8 +730,8 @@ function AuthSection() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: `linear-gradient(135deg, ${C.accent}20 0%, ${C.accent}08 100%)`,
-              border: `1px solid ${C.accent}30`,
+              background: `linear-gradient(135deg, color-mix(in srgb, ${C.accent} 13%, transparent) 0%, color-mix(in srgb, ${C.accent} 3%, transparent) 100%)`,
+              border: `1px solid color-mix(in srgb, ${C.accent} 19%, transparent)`,
               color: C.accent,
               flexShrink: 0,
             }}
@@ -774,14 +774,14 @@ function AuthSection() {
               style={{
                 padding: '14px 18px',
                 borderRadius: 8,
-                background: 'rgba(13,17,23,0.55)',
+                background: 'var(--t-surface-sunken)',
                 border: `1px solid ${C.borderSubtle}`,
               }}
             >
               <div style={{ fontSize: '0.67rem', fontWeight: 700, color: C.textFaint, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
                 {label}
               </div>
-              <code style={{ fontFamily: 'monospace', fontSize: '0.82rem', color: '#79c0ff' }}>
+              <code style={{ fontFamily: 'monospace', fontSize: '0.82rem', color: 'var(--t-accent-text)' }}>
                 {value}
               </code>
             </div>
@@ -982,8 +982,8 @@ function RcfSection() {
             style={{
               padding: '14px 16px',
               borderRadius: 8,
-              background: 'rgba(34,197,94,0.04)',
-              border: `1px solid rgba(34,197,94,0.15)`,
+              background: 'color-mix(in srgb, var(--t-ok-solid) 4%, transparent)',
+              border: `1px solid color-mix(in srgb, var(--t-ok-solid) 15%, transparent)`,
             }}
           >
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color: C.green, marginBottom: 6 }}>
@@ -1176,8 +1176,8 @@ function SipTrunkingSection() {
             style={{
               padding: '14px 16px',
               borderRadius: 8,
-              background: 'rgba(245,158,11,0.04)',
-              border: `1px solid rgba(245,158,11,0.15)`,
+              background: 'color-mix(in srgb, var(--t-warn-solid) 4%, transparent)',
+              border: `1px solid color-mix(in srgb, var(--t-warn-solid) 15%, transparent)`,
             }}
           >
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color: C.amber, marginBottom: 6 }}>
@@ -1391,7 +1391,7 @@ Direction=inbound`}
       >
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.81rem' }}>
           <thead>
-            <tr style={{ background: 'rgba(13,17,23,0.7)' }}>
+            <tr style={{ background: 'var(--t-surface-sunken)' }}>
               {['Event', 'Description'].map(h => (
                 <th
                   key={h}
@@ -1421,9 +1421,9 @@ Direction=inbound`}
               { event: 'busy',        desc: 'Destination returned a busy signal (SIP 486).' },
               { event: 'failed',      desc: 'Call could not be completed due to a platform or network error.' },
             ].map((row, i) => (
-              <tr key={row.event} style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(13,17,23,0.25)' }}>
+              <tr key={row.event} style={{ background: i % 2 === 0 ? 'transparent' : 'var(--t-surface-sunken)' }}>
                 <td style={{ padding: '9px 14px', borderBottom: `1px solid ${C.borderSubtle}` }}>
-                  <code style={{ color: '#c084fc', fontFamily: 'monospace', fontSize: '0.78rem' }}>
+                  <code style={{ color: 'var(--t-violet)', fontFamily: 'monospace', fontSize: '0.78rem' }}>
                     {row.event}
                   </code>
                 </td>

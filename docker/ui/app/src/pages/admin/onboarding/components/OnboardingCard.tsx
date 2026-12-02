@@ -141,7 +141,7 @@ export function OnboardingCard({ request, isExpanded, index, onToggle, onApprove
           {isBillingVerified && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <ProvisioningForm request={request} onApproved={onApproved} />
-              <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 16 }}>
+              <div style={{ borderTop: '1px solid var(--t-line)', paddingTop: 16 }}>
                 <RejectForm request={request} onSuccess={noop} />
               </div>
             </div>

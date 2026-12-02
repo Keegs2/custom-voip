@@ -20,8 +20,8 @@ export const inputStyle: CSSProperties = {
   fontSize: '0.82rem',
   padding: '9px 13px',
   borderRadius: 10,
-  border: '1px solid rgba(255,255,255,0.12)',
-  background: 'rgba(8,10,15,0.5)',
+  border: '1px solid var(--t-line)',
+  background: 'var(--t-surface-sunken)',
   color: GLASS.text,
   outline: 'none',
   boxSizing: 'border-box',
@@ -144,7 +144,7 @@ export const companyName: CSSProperties = {
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  textShadow: '0 1px 10px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const companyContact: CSSProperties = {
@@ -199,7 +199,7 @@ export const detailPanel: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 24,
-  borderTop: '1px solid rgba(255,255,255,0.08)',
+  borderTop: '1px solid var(--t-line)',
 };
 
 // ── Column header (above the card list) ─────────────────────────────────────────
@@ -224,9 +224,9 @@ export const colHeaderLabel: CSSProperties = {
 export const didListWrap: CSSProperties = {
   maxHeight: 220,
   overflowY: 'auto',
-  border: '1px solid rgba(255,255,255,0.1)',
+  border: '1px solid var(--t-line)',
   borderRadius: 12,
-  background: 'rgba(8,10,15,0.4)',
+  background: 'var(--t-surface-sunken)',
 };
 
 export function didRow(selected: boolean): CSSProperties {
@@ -237,7 +237,7 @@ export function didRow(selected: boolean): CSSProperties {
     padding: '9px 14px',
     cursor: 'pointer',
     background: selected ? hexToRgba(GLASS.accent, 0.1) : 'transparent',
-    borderBottom: '1px solid rgba(255,255,255,0.05)',
+    borderBottom: '1px solid var(--t-line-soft)',
     transition: 'background 0.12s',
   };
 }
@@ -284,8 +284,8 @@ export function modalBanner(accent: string): CSSProperties {
 }
 
 export const credBox: CSSProperties = {
-  background: 'rgba(8,10,15,0.5)',
-  border: '1px solid rgba(255,255,255,0.1)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line)',
   borderRadius: 14,
   padding: '16px 18px',
   display: 'flex',
@@ -299,7 +299,7 @@ export const credCode: CSSProperties = {
   borderRadius: 9,
   background: hexToRgba(GLASS.accent, 0.08),
   border: `1px solid ${hexToRgba(GLASS.accent, 0.22)}`,
-  color: '#bfdbfe',
+  color: 'var(--t-accent-text)',
   fontSize: '0.9rem',
   letterSpacing: '0.04em',
   fontFamily: MONO,
@@ -312,8 +312,8 @@ export const provisionedDidRow: CSSProperties = {
   justifyContent: 'space-between',
   padding: '8px 13px',
   borderRadius: 9,
-  background: 'rgba(255,255,255,0.03)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line-soft)',
 };
 
 // ── Skeleton shimmer ─────────────────────────────────────────────────────────────
@@ -324,7 +324,7 @@ export function shimmerLine(w: string | number, h: number): CSSProperties {
     height: h,
     borderRadius: 6,
     background:
-      'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.1) 37%, rgba(255,255,255,0.04) 63%)',
+      'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };
@@ -373,7 +373,7 @@ export function heroBadge(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(1.7rem, 3vw, 2.3rem)',
     fontWeight: 800,
@@ -381,7 +381,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',

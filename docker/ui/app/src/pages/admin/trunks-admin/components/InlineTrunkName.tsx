@@ -58,7 +58,7 @@ export function InlineTrunkName({ trunkId, name }: { trunkId: number; name: stri
       title="Click to rename"
     >
       <span style={{ color: GLASS.text, fontWeight: 600, fontSize: '0.875rem' }}>{name}</span>
-      {hovered && <IconPencil color={GLASS.accent} />}
+      {hovered && <IconPencil color={GLASS.accentText} />}
     </span>
   );
 }

@@ -116,7 +116,7 @@ export function FlowHistoryModal({ open, onClose, flowId }: FlowHistoryModalProp
         <CenteredSpinner label="Loading versions…" />
       ) : versionsQuery.isError ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>
-          <p style={{ margin: 0, fontSize: '0.8rem', color: '#fca5a5' }}>
+          <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--t-danger-fg)' }}>
             {versionsQuery.error instanceof ApiError
               ? versionsQuery.error.message
               : 'Failed to load version history.'}
@@ -144,22 +144,22 @@ export function FlowHistoryModal({ open, onClose, flowId }: FlowHistoryModalProp
                   gap: 12,
                   padding: '10px 12px',
                   borderRadius: 10,
-                  background: 'rgba(26,29,39,0.9)',
-                  border: `1px solid ${isConfirming ? 'rgba(245,158,11,0.5)' : 'rgba(42,47,69,0.8)'}`,
+                  background: 'var(--t-surface)',
+                  border: `1px solid ${isConfirming ? 'color-mix(in srgb, var(--t-warn-solid) 50%, transparent)' : 'var(--t-tint)'}`,
                 }}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
-                  <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#e2e8f0' }}>
+                  <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--t-text)' }}>
                     Version #{v.version}
                   </span>
-                  <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--t-text-dim)' }}>
                     Published {formatStamp(v.published_at)}
                   </span>
                 </div>
 
                 {isConfirming ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: '0.72rem', color: '#fbbf24' }}>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--t-warn-fg)' }}>
                       Replace canvas?
                     </span>
                     <Button
@@ -219,7 +219,7 @@ function EmptyHint({ text }: { text: string }) {
         padding: '32px 16px',
         textAlign: 'center',
         fontSize: '0.8rem',
-        color: '#718096',
+        color: 'var(--t-text-dim)',
       }}
     >
       {text}

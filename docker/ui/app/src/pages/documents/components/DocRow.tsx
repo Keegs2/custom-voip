@@ -78,7 +78,7 @@ export function DocRow({ doc, folders, onDownload, onEdit, onMove, onDelete }: D
           type="button"
           onClick={() => setShowMenu((v) => !v)}
           style={iconActionBtn(showMenu)}
-          onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; e.currentTarget.style.color = GLASS.text; }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--t-pressed)'; e.currentTarget.style.color = GLASS.text; }}
           onMouseLeave={(e) => { if (!showMenu) { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = GLASS.textMuted; } }}
         >
           <MoreVertical size={15} strokeWidth={2} />

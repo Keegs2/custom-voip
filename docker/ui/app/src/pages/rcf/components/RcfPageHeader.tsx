@@ -19,7 +19,7 @@ export function RcfPageHeader({ title, subtitle, totalNumbers, activeCount, disa
   const stats: { value: number; label: string; color: string }[] = [
     { value: totalNumbers, label: 'Total', color: BLUE_LIGHT },
     { value: activeCount, label: 'Active', color: BLUE },
-    ...(disabledCount > 0 ? [{ value: disabledCount, label: 'Disabled', color: GLASS.danger }] : []),
+    ...(disabledCount > 0 ? [{ value: disabledCount, label: 'Disabled', color: GLASS.dangerText }] : []),
   ];
 
   return (
@@ -67,7 +67,7 @@ export function RcfPageHeader({ title, subtitle, totalNumbers, activeCount, disa
           <div style={{ fontSize: '0.6rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: BLUE, opacity: 0.85, marginBottom: 6 }}>
             Remote Call Forwarding
           </div>
-          <h1 style={{ fontSize: 'clamp(1.2rem, 2.5vw, 1.55rem)', fontWeight: 800, color: GLASS.text, letterSpacing: '-0.025em', lineHeight: 1.15, margin: '0 0 8px', textShadow: '0 1px 12px rgba(0,0,0,0.5)' }}>
+          <h1 style={{ fontSize: 'clamp(1.2rem, 2.5vw, 1.55rem)', fontWeight: 800, color: GLASS.text, letterSpacing: '-0.025em', lineHeight: 1.15, margin: '0 0 8px', textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 50%, transparent)' }}>
             {title}
           </h1>
           <p style={{ fontSize: '0.85rem', color: GLASS.textMuted, lineHeight: 1.65, margin: 0, maxWidth: 500 }}>
@@ -84,8 +84,8 @@ export function RcfPageHeader({ title, subtitle, totalNumbers, activeCount, disa
                 style={{
                   textAlign: 'center',
                   padding: '12px 16px',
-                  background: 'rgba(15,17,23,0.45)',
-                  border: '1px solid rgba(59,130,246,0.12)',
+                  background: 'var(--t-surface-sunken)',
+                  border: '1px solid color-mix(in srgb, var(--t-accent) 12%, transparent)',
                   borderRadius: 12,
                   minWidth: 68,
                 }}

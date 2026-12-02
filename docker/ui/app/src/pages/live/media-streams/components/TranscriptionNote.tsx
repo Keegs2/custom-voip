@@ -11,7 +11,7 @@ export function TranscriptionNote() {
   return (
     <GlassPanel padding="16px 18px" style={{ marginBottom: 24 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-        <Captions size={18} color={GLASS.blue} style={{ marginTop: 2, flexShrink: 0 }} />
+        <Captions size={18} color={GLASS.accentText} style={{ marginTop: 2, flexShrink: 0 }} />
         <div style={{ fontSize: '0.85rem', color: GLASS.textMuted, lineHeight: 1.6 }}>
           <span style={{ color: GLASS.text, fontWeight: 700 }}>Transcription-ready.</span>{' '}
           Each active stream is a pluggable hook point — a speech-to-text (STT) consumer can subscribe to the

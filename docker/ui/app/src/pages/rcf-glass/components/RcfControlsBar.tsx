@@ -71,7 +71,7 @@ export function RcfControlsBar({ search, onSearch, sort, onSort, view, onView, i
         {/* Count + activity spinner */}
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
           {busy && <span style={spinner()} />}
-          <GlassChip label={`${count} line${count === 1 ? '' : 's'}`} color={GLASS.accent} />
+          <GlassChip label={`${count} line${count === 1 ? '' : 's'}`} color={GLASS.accentText} />
         </div>
       </div>
     </GlassPanel>

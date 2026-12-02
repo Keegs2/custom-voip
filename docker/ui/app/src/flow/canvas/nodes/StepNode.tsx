@@ -68,12 +68,12 @@ function StepNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
         minWidth: 168,
         maxWidth: 230,
         borderRadius: 12,
-        background: 'linear-gradient(135deg, #1a1d27 0%, #13151d 100%)',
-        border: `1px solid ${selected ? accent : 'rgba(42,47,69,0.8)'}`,
+        background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface-sunken) 100%)',
+        border: `1px solid ${selected ? accent : 'var(--t-tint)'}`,
         boxShadow: selected
-          ? `0 0 0 1px ${accent}, 0 6px 20px -6px ${accent}66`
-          : '0 4px 14px -6px rgba(0,0,0,0.6)',
-        color: '#e2e8f0',
+          ? `0 0 0 1px ${accent}, 0 6px 20px -6px color-mix(in srgb, ${accent} 40%, transparent)`
+          : '0 4px 14px -6px color-mix(in srgb, var(--u-shadow) 60%, transparent)',
+        color: 'var(--t-text)',
         overflow: 'hidden',
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
@@ -91,7 +91,7 @@ function StepNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
           alignItems: 'center',
           gap: 8,
           padding: '8px 12px',
-          borderBottom: '1px solid rgba(42,47,69,0.6)',
+          borderBottom: '1px solid var(--t-line)',
         }}
       >
         <span
@@ -105,7 +105,7 @@ function StepNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
             fontSize: '0.7rem',
             fontWeight: 800,
             color: accent,
-            background: `${accent}1f`,
+            background: `color-mix(in srgb, ${accent} 12%, transparent)`,
             flexShrink: 0,
           }}
         >
@@ -129,7 +129,7 @@ function StepNodeImpl({ data, type, selected }: NodeProps<RFNode>) {
         style={{
           padding: '7px 12px 9px',
           fontSize: '0.68rem',
-          color: '#94a3b8',
+          color: 'var(--t-text-dim)',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',

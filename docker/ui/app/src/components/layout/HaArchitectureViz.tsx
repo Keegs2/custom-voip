@@ -611,8 +611,8 @@ export function HaArchitectureViz() {
     //   Pulse steps per window (e.g. 10%–20%):
     //   10.5% DIM → 12% PEAK → 14% DIM → 16% PEAK → 18% DIM → 19.5% PEAK (recover)
 
-    const F_DIM  = 'drop-shadow(0 0 6px rgba(220,38,38,0.35)) drop-shadow(0 0 18px rgba(220,38,38,0.15))';
-    const F_PEAK = 'drop-shadow(0 0 10px rgba(220,38,38,0.55)) drop-shadow(0 0 28px rgba(220,38,38,0.25))';
+    const F_DIM  = 'drop-shadow(0 0 6px color-mix(in srgb, var(--t-danger-solid) 35%, transparent)) drop-shadow(0 0 18px color-mix(in srgb, var(--t-danger-solid) 15%, transparent))';
+    const F_PEAK = 'drop-shadow(0 0 10px color-mix(in srgb, var(--t-danger-solid) 55%, transparent)) drop-shadow(0 0 28px color-mix(in srgb, var(--t-danger-solid) 25%, transparent))';
     const OP_FAIL_DIM  = 0.50;
     const OP_FAIL_PEAK = 0.62;
 
@@ -673,8 +673,8 @@ export function HaArchitectureViz() {
 }
 @keyframes ${uid}-node-kdbackup {
   0%, 89.9%   { opacity: 0.48; filter: none; }
-  90%         { opacity: 1; filter: drop-shadow(0 0 10px rgba(251,191,36,0.70)) drop-shadow(0 0 24px rgba(251,191,36,0.35)) brightness(1.05); }
-  99.9%       { opacity: 1; filter: drop-shadow(0 0 10px rgba(251,191,36,0.70)) drop-shadow(0 0 24px rgba(251,191,36,0.35)) brightness(1.05); }
+  90%         { opacity: 1; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--t-warn-solid) 70%, transparent)) drop-shadow(0 0 24px color-mix(in srgb, var(--t-warn-solid) 35%, transparent)) brightness(1.05); }
+  99.9%       { opacity: 1; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--t-warn-solid) 70%, transparent)) drop-shadow(0 0 24px color-mix(in srgb, var(--t-warn-solid) 35%, transparent)) brightness(1.05); }
   100%        { opacity: 0.48; filter: none; }
 }`;
 
@@ -817,7 +817,7 @@ export function HaArchitectureViz() {
           style={{
             flex: 1,
             height: 1,
-            background: 'linear-gradient(90deg, transparent, rgba(59,130,246,0.30))',
+            background: 'linear-gradient(90deg, transparent, color-mix(in srgb, var(--t-accent) 30%, transparent))',
           }}
         />
 
@@ -827,8 +827,8 @@ export function HaArchitectureViz() {
             fontWeight: 700,
             letterSpacing: '0.18em',
             textTransform: 'uppercase',
-            color: '#3b82f6',
-            textShadow: '0 0 24px rgba(59,130,246,0.45)',
+            color: 'var(--t-accent-text)',
+            textShadow: '0 0 24px color-mix(in srgb, var(--t-accent) 45%, transparent)',
             whiteSpace: 'nowrap',
           }}
         >
@@ -840,7 +840,7 @@ export function HaArchitectureViz() {
           style={{
             flex: 1,
             height: 1,
-            background: 'linear-gradient(90deg, rgba(59,130,246,0.30), transparent)',
+            background: 'linear-gradient(90deg, color-mix(in srgb, var(--t-accent) 30%, transparent), transparent)',
           }}
         />
       </div>
@@ -851,13 +851,13 @@ export function HaArchitectureViz() {
           maxWidth: 1560,
           margin: '0 auto',
           marginBottom: 48,
-          background: 'rgba(19, 21, 29, 0.70)',
+          background: 'var(--t-tint)',
           backdropFilter: 'blur(10px)',
           WebkitBackdropFilter: 'blur(10px)',
-          border: '1px solid rgba(59,130,246,0.12)',
+          border: '1px solid color-mix(in srgb, var(--t-accent) 12%, transparent)',
           borderRadius: 20,
           padding: '24px 32px 20px',
-          boxShadow: '0 4px 24px -8px rgba(0,0,0,0.50)',
+          boxShadow: '0 4px 24px -8px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
           overflow: 'hidden',
           position: 'relative',
         }}
@@ -1285,14 +1285,14 @@ function NlbNode({
       <text y={S / 2 + 12} textAnchor="middle" fontSize={isBackup ? 6.5 : 7.5}
         fontFamily="'SF Mono', 'Fira Code', 'Consolas', monospace"
         letterSpacing="0.09em"
-        fill={isBackup ? 'rgba(148,163,184,0.45)' : 'rgba(148,163,184,0.62)'}
+        fill={isBackup ? 'var(--t-text-dim)' : 'var(--t-neutral-bg)'}
         fontWeight="600">
         Key
       </text>
       <text y={S / 2 + 21} textAnchor="middle" fontSize={isBackup ? 5.5 : 6}
         fontFamily="'SF Mono', 'Fira Code', 'Consolas', monospace"
         letterSpacing="0.07em"
-        fill={isBackup ? 'rgba(100,116,139,0.40)' : 'rgba(100,116,139,0.52)'}
+        fill={isBackup ? 'var(--t-text-dim)' : 'var(--t-neutral-bg)'}
         fontWeight="500">
         Distributor
       </text>
@@ -1531,7 +1531,7 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
     fontWeight: 700,
     letterSpacing: '0.07em',
     color: 'rgba(252,165,165,0.95)',
-    textShadow: '0 0 10px rgba(239,68,68,0.50)',
+    textShadow: '0 0 10px color-mix(in srgb, var(--t-danger-solid) 50%, transparent)',
   };
 
   const rowStyle: CSSProperties = {
@@ -1558,17 +1558,17 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Normal — green */}
       <div className={`${uid}-status-normal`} style={rowStyle}>
         <div style={{ position: 'relative', width: 8, height: 8 }}>
-          <div style={haloStyle('rgba(34,197,94,0.18)')} />
-          <div style={dotStyle('rgba(34,197,94,0.90)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-ok-solid) 18%, transparent)')} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-ok-solid) 90%, transparent)')} />
         </div>
-        <span style={textStyle('rgba(134,239,172,0.80)')}>All Systems Operational</span>
+        <span style={textStyle('color-mix(in srgb, var(--t-ok-solid) 80%, transparent)')}>All Systems Operational</span>
       </div>
 
       {/* Failover: Signal Key 2 Granite Central */}
       <div className={`${uid}-status-sbc2c`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Signal Key 2 Granite Central</span>
       </div>
@@ -1576,8 +1576,8 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Failover: Granite West Zone */}
       <div className={`${uid}-status-west`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Granite West Zone</span>
       </div>
@@ -1585,8 +1585,8 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Failover: Dallas PoP */}
       <div className={`${uid}-status-dallas`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Dallas PoP</span>
       </div>
@@ -1594,8 +1594,8 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Failover: Signal Key 1 Granite East */}
       <div className={`${uid}-status-sbc1e`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Signal Key 1 Granite East</span>
       </div>
@@ -1603,8 +1603,8 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Failover: Primary Key Distributor */}
       <div className={`${uid}-status-kdprimary`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Primary Key Distributor</span>
       </div>

@@ -25,11 +25,11 @@ export function PageHeader({ title, subtitle, actions, className }: PageHeaderPr
       )}
     >
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight text-[#e2e8f0] leading-tight">
+        <h1 className="text-xl font-semibold tracking-tight text-[color:var(--t-text)] leading-tight">
           {title}
         </h1>
         {subtitle && (
-          <p className="text-sm text-[#718096] mt-1 max-w-[68ch]">{subtitle}</p>
+          <p className="text-sm text-[color:var(--t-text-dim)] mt-1 max-w-[68ch]">{subtitle}</p>
         )}
       </div>
       {actions && (

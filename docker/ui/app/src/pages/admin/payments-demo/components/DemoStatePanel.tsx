@@ -62,7 +62,7 @@ export function DemoStatePanel({ state, seeded }: { state?: DemoState; seeded: b
             value={state?.balance ?? 0}
             format={(v) => fmtDollars(v)}
             style={{ fontSize: '1.4rem', fontWeight: 800, fontFamily: MONO, color: GLASS.text }}
-            flashColor="#bfdbfe"
+            flashColor="var(--t-accent-text)"
           />
         </Stat>
 
@@ -74,12 +74,12 @@ export function DemoStatePanel({ state, seeded }: { state?: DemoState; seeded: b
           <AnimatedNumber
             value={openTabs}
             format={(v) => String(Math.round(v))}
-            style={{ fontSize: '1.4rem', fontWeight: 800, fontFamily: MONO, color: '#c4b5fd' }}
+            style={{ fontSize: '1.4rem', fontWeight: 800, fontFamily: MONO, color: 'var(--t-violet)' }}
           />
         </Stat>
 
         <Stat label="Last scenario">
-          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: lastScenario ? GLASS.accent : GLASS.textFaint }}>
+          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: lastScenario ? GLASS.accentText : GLASS.textFaint }}>
             {lastScenario ?? 'none yet'}
           </div>
         </Stat>

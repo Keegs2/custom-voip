@@ -162,7 +162,7 @@ function extractSdpInfo(sdpBody: string): SdpInfo {
 // ─── Styles ─────────────────────────────────────────────────────────────────
 
 const panelStyle: React.CSSProperties = {
-  background: 'linear-gradient(135deg, rgba(19,21,29,0.98) 0%, rgba(15,17,23,0.95) 100%)',
+  background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface) 100%)',
   border: `1px solid ${LADDER_COLORS.border}`,
   borderRadius: 12,
   margin: '4px 0 8px',
@@ -208,7 +208,7 @@ const headerValueStyle: React.CSSProperties = {
 
 const importantHeaderNameStyle: React.CSSProperties = {
   ...headerNameStyle,
-  color: '#60a5fa',
+  color: 'var(--t-accent-text)',
 };
 
 const rawBlockStyle: React.CSSProperties = {
@@ -216,7 +216,7 @@ const rawBlockStyle: React.CSSProperties = {
   fontSize: '0.72rem',
   lineHeight: 1.6,
   color: LADDER_COLORS.textMuted,
-  background: 'rgba(0,0,0,0.3)',
+  background: 'color-mix(in srgb, var(--u-shadow) 30%, transparent)',
   borderRadius: 8,
   padding: '12px 16px',
   margin: '0 16px 16px',
@@ -286,8 +286,8 @@ function SdpInfoCard({ sdpInfo }: { sdpInfo: SdpInfo }) {
         <div
           key={item.label}
           style={{
-            background: item.highlight ? 'rgba(59,130,246,0.06)' : 'rgba(255,255,255,0.02)',
-            border: `1px solid ${item.highlight ? 'rgba(59,130,246,0.2)' : LADDER_COLORS.borderLight}`,
+            background: item.highlight ? 'color-mix(in srgb, var(--t-accent) 6%, transparent)' : 'var(--t-hover)',
+            border: `1px solid ${item.highlight ? 'color-mix(in srgb, var(--t-accent) 20%, transparent)' : LADDER_COLORS.borderLight}`,
             borderRadius: 8,
             padding: '8px 12px',
           }}
@@ -309,7 +309,7 @@ function SdpInfoCard({ sdpInfo }: { sdpInfo: SdpInfo }) {
               fontFamily: 'ui-monospace, monospace',
               fontSize: '0.8rem',
               fontWeight: 600,
-              color: item.highlight ? '#60a5fa' : LADDER_COLORS.text,
+              color: item.highlight ? 'var(--t-accent-text)' : LADDER_COLORS.text,
             }}
           >
             {item.value}
@@ -358,7 +358,7 @@ export function PacketDetailPanel({ rawMsg, accentColor, onClose }: PacketDetail
           justifyContent: 'space-between',
           padding: '8px 16px',
           borderBottom: `1px solid ${LADDER_COLORS.borderLight}`,
-          background: 'rgba(0,0,0,0.15)',
+          background: 'color-mix(in srgb, var(--u-shadow) 15%, transparent)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -403,7 +403,7 @@ export function PacketDetailPanel({ rawMsg, accentColor, onClose }: PacketDetail
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.color = LADDER_COLORS.text;
-            e.currentTarget.style.background = 'rgba(255,255,255,0.05)';
+            e.currentTarget.style.background = 'var(--t-hover)';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.color = LADDER_COLORS.textFaint;
@@ -433,7 +433,7 @@ export function PacketDetailPanel({ rawMsg, accentColor, onClose }: PacketDetail
           style={sectionHeaderStyle}
           onClick={handleHeadersToggle}
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'rgba(255,255,255,0.02)';
+            e.currentTarget.style.background = 'var(--t-hover)';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.background = 'transparent';
@@ -458,7 +458,7 @@ export function PacketDetailPanel({ rawMsg, accentColor, onClose }: PacketDetail
                     padding: '3px 0',
                     borderBottom:
                       idx < parsed.headers.length - 1
-                        ? `1px solid rgba(42,47,69,0.15)`
+                        ? `1px solid var(--t-line-soft)`
                         : 'none',
                   }}
                 >
@@ -480,7 +480,7 @@ export function PacketDetailPanel({ rawMsg, accentColor, onClose }: PacketDetail
             style={sectionHeaderStyle}
             onClick={handleSdpToggle}
             onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'rgba(255,255,255,0.02)';
+              e.currentTarget.style.background = 'var(--t-hover)';
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.background = 'transparent';
@@ -507,7 +507,7 @@ export function PacketDetailPanel({ rawMsg, accentColor, onClose }: PacketDetail
           style={sectionHeaderStyle}
           onClick={handleRawToggle}
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'rgba(255,255,255,0.02)';
+            e.currentTarget.style.background = 'var(--t-hover)';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.background = 'transparent';

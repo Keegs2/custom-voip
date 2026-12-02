@@ -124,11 +124,11 @@ export function VoicemailPlayer({ messageId, durationMs, peaks, onFirstPlay }: V
         padding: 16,
         borderRadius: 16,
         background:
-          'linear-gradient(160deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0.015) 100%)',
+          'linear-gradient(160deg, var(--t-hover) 0%, var(--t-hover) 100%)',
         border: `1px solid ${hexToRgba(ACCENT, 0.22)}`,
         backdropFilter: 'blur(16px) saturate(150%)',
         WebkitBackdropFilter: 'blur(16px) saturate(150%)',
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 40px -18px rgba(0,0,0,0.6)',
+        boxShadow: 'inset 0 1px 0 var(--t-line-soft), 0 14px 40px -18px color-mix(in srgb, var(--u-shadow) 60%, transparent)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -148,7 +148,7 @@ export function VoicemailPlayer({ messageId, durationMs, peaks, onFirstPlay }: V
             justifyContent: 'center',
             border: 'none',
             cursor: player.isLoading ? 'wait' : 'pointer',
-            color: '#fff',
+            color: 'var(--t-text-on-accent)',
             background: `linear-gradient(135deg, ${ACCENT} 0%, ${hexToRgba(ACCENT, 0.72)} 100%)`,
             boxShadow: `0 4px 16px ${hexToRgba(ACCENT, 0.5)}`,
             transition: 'transform 0.1s',
@@ -161,8 +161,8 @@ export function VoicemailPlayer({ messageId, durationMs, peaks, onFirstPlay }: V
               style={{
                 width: 18,
                 height: 18,
-                border: '2px solid rgba(255,255,255,0.4)',
-                borderTopColor: '#fff',
+                border: '2px solid var(--t-line-strong)',
+                borderTopColor: 'var(--t-line-strong)',
                 borderRadius: '50%',
                 animation: 'glass-spin 0.8s linear infinite',
               }}
@@ -211,8 +211,8 @@ export function VoicemailPlayer({ messageId, durationMs, peaks, onFirstPlay }: V
                   height: `${Math.round(peak * 100)}%`,
                   minHeight: 3,
                   borderRadius: 2,
-                  background: active ? ACCENT : 'rgba(148,163,184,0.22)',
-                  boxShadow: active ? `0 0 6px ${ACCENT}66` : 'none',
+                  background: active ? ACCENT : 'var(--t-neutral-bg)',
+                  boxShadow: active ? `0 0 6px color-mix(in srgb, ${ACCENT} 40%, transparent)` : 'none',
                   transition: 'background 0.12s, box-shadow 0.12s',
                 }}
               />
@@ -224,7 +224,7 @@ export function VoicemailPlayer({ messageId, durationMs, peaks, onFirstPlay }: V
         <span
           style={{
             fontSize: '0.72rem',
-            color: '#94a3b8',
+            color: 'var(--t-text-dim)',
             fontVariantNumeric: 'tabular-nums',
             flexShrink: 0,
             minWidth: 78,
@@ -238,7 +238,7 @@ export function VoicemailPlayer({ messageId, durationMs, peaks, onFirstPlay }: V
       {/* Speed control + error */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontSize: '0.66rem', color: '#475569', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+          <span style={{ fontSize: '0.66rem', color: 'var(--t-text-faint)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
             Speed
           </span>
           {SPEEDS.map((rate) => {
@@ -255,9 +255,9 @@ export function VoicemailPlayer({ messageId, durationMs, peaks, onFirstPlay }: V
                   fontWeight: 700,
                   fontFamily: 'inherit',
                   cursor: 'pointer',
-                  border: active ? `1px solid ${ACCENT}55` : '1px solid rgba(255,255,255,0.08)',
-                  background: active ? `${ACCENT}22` : 'transparent',
-                  color: active ? ACCENT : '#64748b',
+                  border: active ? `1px solid color-mix(in srgb, ${ACCENT} 33%, transparent)` : '1px solid var(--t-pressed)',
+                  background: active ? `color-mix(in srgb, ${ACCENT} 13%, transparent)` : 'transparent',
+                  color: active ? ACCENT : 'var(--t-text-faint)',
                   transition: 'all 0.12s',
                 }}
               >
@@ -267,7 +267,7 @@ export function VoicemailPlayer({ messageId, durationMs, peaks, onFirstPlay }: V
           })}
         </div>
         {player.error && (
-          <span style={{ fontSize: '0.7rem', color: '#f87171' }}>{player.error}</span>
+          <span style={{ fontSize: '0.7rem', color: 'var(--t-danger-fg)' }}>{player.error}</span>
         )}
       </div>
     </div>

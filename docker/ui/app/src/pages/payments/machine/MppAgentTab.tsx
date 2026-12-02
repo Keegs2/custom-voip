@@ -26,9 +26,9 @@ const AGENT_NAMES = ['Support voicebot', 'Outbound SDR agent', 'Survey caller', 
 function statusMeta(status: MppSession['status']): { color: string; label: string } {
   switch (status) {
     case 'open':
-      return { color: GLASS.success, label: 'Open' };
+      return { color: GLASS.successText, label: 'Open' };
     case 'settled':
-      return { color: GLASS.accent, label: 'Settled' };
+      return { color: GLASS.accentText, label: 'Settled' };
     default:
       return { color: GLASS.textFaint, label: 'Closed' };
   }
@@ -56,8 +56,8 @@ function SessionRow({
       style={{
         padding: '16px 18px',
         borderRadius: 16,
-        background: streaming ? hexToRgba(GLASS.accent, 0.06) : 'rgba(255,255,255,0.03)',
-        border: `1px solid ${streaming ? hexToRgba(GLASS.accent, 0.3) : 'rgba(255,255,255,0.08)'}`,
+        background: streaming ? hexToRgba(GLASS.accent, 0.06) : 'var(--t-hover)',
+        border: `1px solid ${streaming ? hexToRgba(GLASS.accent, 0.3) : 'var(--t-pressed)'}`,
         transition: 'background 0.3s, border-color 0.3s',
       }}
     >
@@ -70,9 +70,9 @@ function SessionRow({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            background: hexToRgba('#a78bfa', 0.14),
-            border: `1px solid ${hexToRgba('#a78bfa', 0.3)}`,
-            color: '#a78bfa',
+            background: hexToRgba('var(--t-violet)', 0.14),
+            border: `1px solid ${hexToRgba('var(--t-violet)', 0.3)}`,
+            color: 'var(--t-violet)',
             flexShrink: 0,
           }}
         >
@@ -93,20 +93,20 @@ function SessionRow({
           value={session.total_charged}
           format={(v) => fmtDollars(v, 4)}
           style={{ fontSize: '1.35rem', fontWeight: 800, fontFamily: MONO, color: GLASS.text }}
-          flashColor="#c4b5fd"
+          flashColor="var(--t-violet)"
         />
         <span style={{ fontSize: '0.72rem', color: GLASS.textMuted, fontFamily: MONO }}>
           / {fmtDollars(session.spend_limit, 2)} limit
         </span>
       </div>
-      <div style={{ height: 8, borderRadius: 999, background: 'rgba(255,255,255,0.06)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.06)' }}>
+      <div style={{ height: 8, borderRadius: 999, background: 'var(--t-pressed)', overflow: 'hidden', border: '1px solid var(--t-line-soft)' }}>
         <div
           style={{
             width: `${pct}%`,
             height: '100%',
             borderRadius: 999,
-            background: `linear-gradient(90deg, #a78bfa, ${GLASS.accentSecondary})`,
-            boxShadow: `0 0 14px -2px ${hexToRgba('#a78bfa', 0.8)}`,
+            background: `linear-gradient(90deg, var(--t-violet), ${GLASS.accentSecondary})`,
+            boxShadow: `0 0 14px -2px ${hexToRgba('var(--t-violet)', 0.8)}`,
             transition: 'width 0.6s cubic-bezier(0.2,0.7,0.3,1)',
           }}
         />
@@ -125,13 +125,13 @@ function SessionRow({
               padding: '8px 14px',
               borderRadius: 10,
               border: 'none',
-              background: `linear-gradient(135deg, #a78bfa, #8b5cf6)`,
-              color: '#fff',
+              background: `linear-gradient(135deg, var(--t-violet), var(--t-violet))`,
+              color: 'var(--t-text-on-accent)',
               fontSize: '0.78rem',
               fontWeight: 700,
               cursor: 'pointer',
               fontFamily: 'inherit',
-              boxShadow: `0 6px 18px -6px ${hexToRgba('#a78bfa', 0.7)}`,
+              boxShadow: `0 6px 18px -6px ${hexToRgba('var(--t-violet)', 0.7)}`,
             }}
           >
             Stream usage
@@ -149,7 +149,7 @@ function SessionRow({
               borderRadius: 10,
               border: `1px solid ${hexToRgba(GLASS.warning, 0.4)}`,
               background: hexToRgba(GLASS.warning, 0.1),
-              color: GLASS.warning,
+              color: GLASS.warningText,
               fontSize: '0.78rem',
               fontWeight: 700,
               cursor: 'pointer',
@@ -177,9 +177,9 @@ function SessionRow({
               style={{
                 fontSize: '0.64rem',
                 fontFamily: MONO,
-                color: '#c4b5fd',
-                background: hexToRgba('#a78bfa', 0.1),
-                border: `1px solid ${hexToRgba('#a78bfa', 0.24)}`,
+                color: 'var(--t-violet)',
+                background: hexToRgba('var(--t-violet)', 0.1),
+                border: `1px solid ${hexToRgba('var(--t-violet)', 0.24)}`,
                 borderRadius: 999,
                 padding: '3px 9px',
                 animation: 'glass-rise 0.35s ease both',
@@ -215,7 +215,7 @@ export function MppAgentTab({ sessions }: { sessions: MppSession[] }) {
     <GlassPanel padding="24px 26px" radius={20}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 18, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '0.6rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: hexToRgba('#a78bfa', 0.9), marginBottom: 6 }}>
+          <div style={{ fontSize: '0.6rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: hexToRgba('var(--t-violet)', 0.9), marginBottom: 6 }}>
             Stripe MPP · agent tabs
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -237,13 +237,13 @@ export function MppAgentTab({ sessions }: { sessions: MppSession[] }) {
             padding: '10px 18px',
             borderRadius: 12,
             border: 'none',
-            background: `linear-gradient(135deg, #a78bfa, #8b5cf6)`,
-            color: '#fff',
+            background: `linear-gradient(135deg, var(--t-violet), var(--t-violet))`,
+            color: 'var(--t-text-on-accent)',
             fontSize: '0.82rem',
             fontWeight: 700,
             cursor: createSession.isPending ? 'not-allowed' : 'pointer',
             fontFamily: 'inherit',
-            boxShadow: `0 8px 22px -8px ${hexToRgba('#a78bfa', 0.6)}`,
+            boxShadow: `0 8px 22px -8px ${hexToRgba('var(--t-violet)', 0.6)}`,
             opacity: createSession.isPending ? 0.7 : 1,
             flexShrink: 0,
           }}
@@ -260,7 +260,7 @@ export function MppAgentTab({ sessions }: { sessions: MppSession[] }) {
             textAlign: 'center',
             color: GLASS.textMuted,
             fontSize: '0.85rem',
-            border: '1px dashed rgba(167,139,250,0.3)',
+            border: '1px dashed color-mix(in srgb, var(--t-violet) 30%, transparent)',
             borderRadius: 14,
           }}
         >
