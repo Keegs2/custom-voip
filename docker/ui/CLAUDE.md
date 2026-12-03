@@ -1,7 +1,8 @@
 # UI Frontend — CLAUDE.md
 
 Complete reference for the React SPA living under `docker/ui/app/`.
-Read this before touching any frontend code.
+Read this before touching any frontend code. The product is **Granite CRAG**
+("CRAG" for short) in every string a user can read.
 
 ---
 
@@ -10,21 +11,24 @@ Read this before touching any frontend code.
 | Concern | Library / Tool |
 |---|---|
 | Framework | React 19, functional components + hooks only |
-| Language | TypeScript 6, strict mode, `noEmit`, `noUnusedLocals/Parameters` |
+| Language | TypeScript 6, strict mode, `noUnusedLocals/Parameters` |
 | Bundler | Vite 8 with `@vitejs/plugin-react` |
 | Routing | React Router v7 (`BrowserRouter`) |
 | Server state | TanStack React Query v5 |
-| Styling | Tailwind CSS v4 (via `@tailwindcss/vite` plugin) + inline styles |
+| Styling | Tailwind CSS v4 (via `@tailwindcss/vite` plugin) + inline styles, colours from the theme tokens only (§15) |
 | UI primitives | Hand-rolled components in `src/components/ui/` — no third-party UI library |
 | Icons | `lucide-react` (product icons wrapped in `src/components/icons/ProductIcons.tsx`) |
-| Flow builder canvas | `@xyflow/react` (React Flow) + `@dagrejs/dagre` (auto-layout) + `zustand`/`zundo` (graph state + undo/redo) + `nanoid` — powers the Call Flow Builder (`src/flow/`). Replaced the old `@dnd-kit` IVR tree builder, which has been removed. |
+| Flow builder canvas | `@xyflow/react` (React Flow) + `@dagrejs/dagre` (auto-layout) + `zustand`/`zundo` (graph state + undo/redo) + `nanoid` — powers the Call Flow Builder (`src/flow/`) |
+| Calendar | `@fullcalendar/*` (read-only calendar views) |
+| Softphone | `src/lib/verto.ts` — our own FreeSWITCH mod_verto JSON-RPC client over native `WebSocket` + `RTCPeerConnection` (no SIP.js / JsSIP) |
 | Class merging | `clsx` + `tailwind-merge` via `src/utils/cn.ts` |
-| Build check | `tsc -b && vite build` (TypeScript errors block the Docker build) |
-
-> Note: `class-variance-authority` is listed in `package.json` dependencies but is
-> currently **unused** — the codebase hand-rolls variant logic instead.
 
 Path alias: `@/` resolves to `src/` (configured in `vite.config.ts`).
+
+**The build check is `npm run build`** (`tsc -b && vite build`) — the command the
+Docker image runs. **Never use `tsc --noEmit`**: `tsconfig.json` is a solution
+file (`"files": []` + references), so that command type-checks zero files and
+always passes. Lint with `npx eslint src` (0 errors).
 
 ---
 
@@ -32,56 +36,48 @@ Path alias: `@/` resolves to `src/` (configured in `vite.config.ts`).
 
 ### Multi-Stage Dockerfile (`docker/ui/Dockerfile`)
 
-Two stages — no Homer frontend is built or bundled any more.
-
-**Stage 1 — build** (`node:20-alpine`)
-```
-npm ci
-npm run build   # tsc -b && vite build
-```
-Output lands in `/app/dist`.
+**Stage 1 — build** (`node:20-alpine`): `npm ci` then `npm run build`
+(`tsc -b && vite build`); output in `/app/dist`. TypeScript errors (including
+unused imports) fail the image build.
 
 **Stage 2 — nginx:alpine**
-- Removes the stock `default.conf`.
-- Generates a self-signed TLS cert at build time (10-year, `voiceplatform.local`).
-  WebRTC (`getUserMedia`) requires HTTPS — both ports 80 and 443 are served.
-- Copies `nginx-maps.conf` as `00-maps.conf` (WebSocket upgrade map).
-- Copies `nginx.conf` as `rcf-ui.conf`.
-- Copies React `dist/` to `/usr/share/nginx/html`.
-
-> The old 3-stage build that extracted `ghcr.io/sipcapture/homer-app`, patched its
-> `index.html` to `PREFIX: "/homer/"`, and copied Homer assets into the image is
-> **gone**. SIP-trace troubleshooting is now a native React page (see
-> `TroubleshootingPage` + `components/sip-ladder/`) backed by the API's
-> `/homer/search` endpoint. Grafana provides the optional deep-link dashboard.
+- Generates a self-signed TLS cert at build time (WebRTC `getUserMedia` needs
+  HTTPS); ports 80 and 443 both serve the app.
+- Copies `nginx-maps.conf` (WebSocket upgrade map) and `nginx.conf`
+  (`conf.d/rcf-ui.conf`), then the React `dist/`.
+- `entrypoint.sh` templates the conf at container start, then execs nginx.
 
 ### nginx routing (`docker/ui/nginx.conf`)
 
-There is **no** `homer-webapp` upstream and **no** `/api/v3` or `/homer/` location.
-The route table, in nginx match order:
+**No address is written in the file.** Two placeholders are filled by
+`entrypoint.sh`: `__VERTO_PROXY_TARGET__` from the `VERTO_PROXY_TARGET` env var
+(host:port of FreeSWITCH's plain-ws Verto listener; validated as host:port) and
+`__NGINX_RESOLVER__` from the container's `/etc/resolv.conf` (override:
+`NGINX_RESOLVER`).
 
 | Path | Destination | Notes |
 |---|---|---|
-| `/grafana/*` | `grafana:3000` | Homer 10 / SIP visualization dashboard. Strips `X-Frame-Options` for embedding. Must come before `/api/`. |
-| `/ws/verto/*` | `http://10.142.0.100:8082/` | FreeSWITCH `mod_verto` WebSocket (wss→ws unwrap). **⚠ HARDCODED East SBC-1 IP (`10.142.0.100`)** — this is East-specific and would break in West/Central zones during multi-datacenter expansion. Needs to become an env-driven upstream. |
-| `/api/ws/*` | FastAPI WebSocket (`api:8000`) with Upgrade headers | strips `/api` prefix |
-| `/api/*` | FastAPI backend (`api:8000`), strips `/api` prefix | uses `$http_host` to preserve port |
-| `/docs`, `/redoc`, `/openapi.json` | FastAPI docs direct | |
-| `/api/sipp/*` | SIPp runner (`sipp:8001`), rewritten to `/sipp/*` | variable upstream (`resolver`) |
-| `/*` | React SPA (`try_files $uri $uri/ /index.html`) | |
-| `/health` (exact) | FastAPI health (`api:8000/health`), no logging | |
+| `/grafana/*` | `grafana:3000` | SIP dashboard. Variable upstream, so nginx starts without grafana. |
+| `/ws/verto/*` | `http://<VERTO_PROXY_TARGET>/` | mod_verto WebSocket (wss → ws). The ONLY client path to Verto. |
+| `/api/ws/*` | `api:8000` with Upgrade headers | chat socket; strips `/api` |
+| `/api/*` | `api:8000`, strips `/api` | every REST call, **including `/api/sipp/*`** and the API's own docs: `/api/docs`, `/api/redoc`, `/api/openapi.json` |
+| `/health` (exact) | `api:8000/health` | load-balancer check |
+| `/*` | React SPA (`try_files … /index.html`) | includes **`/docs`**, the SPA's guides hub |
+
+Two things that are deliberately NOT there:
+- **No `/docs`, `/redoc`, `/openapi.json` → API location.** `/docs` is the SPA.
+- **No direct `/api/sipp/` → runner location.** The load-test runner is reached
+  only through the API (admin-authenticated); a direct route would expose it to
+  anyone who can reach the UI.
 
 ### Local development
 
 ```bash
 cd docker/ui/app
 npm run dev      # Vite on :5173 — proxies /api → localhost:8000
-npm run build    # Production build (runs tsc first)
-npm run lint     # ESLint
+npm run build    # tsc -b && vite build  ← the type check
+npx eslint src   # lint
 ```
-
-The Vite dev proxy (`vite.config.ts`) forwards `/api/*` to `http://localhost:8000`
-so the frontend behaves identically to production without changing any URLs.
 
 ---
 
@@ -89,132 +85,171 @@ so the frontend behaves identically to production without changing any URLs.
 
 ### `src/main.tsx`
 
-Bootstraps the app. Provider nesting order (outermost first):
+Provider nesting order (outermost first):
 ```
 StrictMode
-  QueryClientProvider     (TanStack React Query)
-    ToastProvider         (global toast notifications)
-      App                 (BrowserRouter + AuthProvider + Routes)
+  ErrorBoundary (root)
+    ThemeProvider           (light/dark, §15)
+      QueryClientProvider   (TanStack React Query)
+        ToastProvider       (global toast notifications)
+          App
 ```
+and inside `App.tsx`:
+```
+BrowserRouter
+  AuthProvider              (session, customer view, logout tasks)
+    SoftphoneProvider       (Verto softphone — inert unless UCaaS-entitled)
+      ChatProvider          (chat list + socket — inert unless UCaaS-entitled)
+        Routes
+```
+`AuthProvider` is inside `BrowserRouter` (it navigates) and inside
+`QueryClientProvider` (it clears the cache on login/logout).
 
-QueryClient defaults:
-- Queries: `staleTime: 30_000`, retry up to 2x — **no retries on 4xx**
-- Mutations: `retry: false`
+QueryClient defaults: `staleTime: 30_000`, retry up to 2× but **never on 4xx**;
+mutations never retry.
+
+**StrictMode double-mounts every effect in development.** Anything that opens a
+socket or a timer must own it in the effect's closure and ignore late events
+from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
 
 ### `src/App.tsx` — Route Map
 
 ```
-/login                    → redirect to /          (old bookmarks)
-/ (index)                 DashboardPage            (PUBLIC — outside RequireAuth, inside AppLayout)
+/login                    → redirect to /
+── inside AppLayout, PUBLIC (no auth) ──
+/                         DashboardPage            (public home; always dark)
+/docs                     DocsHubPage              (guides hub)
+/docs/rcf | programmable-voice | sip-trunking | unified-communications
+     | ai-agents | toll-free | billing | platform      one guide page each
+/documentation, /docs/api, /docs/integration           → redirects into /docs
 
-── inside AppLayout + RequireAuth (auth required) ──
-/rcf                      RcfPage
-/api-dids                 ApiDidsPage
-/trunks                   TrunksPage
-/flows                    CallFlowBuilderPage      (Universal Call Flow Builder — wrapped in RequireAdmin)
-/documentation            → redirect to /docs/rcf
-/docs/rcf                 RcfDocsPage
-/docs/api                 ApiDocsPage
-/docs/integration         → redirect to /docs/api
-/call-quality             CallQualityPage
-/account                  AccountPage
+── inside AppLayout + RequireAuth ──
+/rcf                      RcfPage                  RequireProduct(rcfEntitled)
+/trunks                   TrunksPage               RequireProduct(trunksEntitled)
+/api-dids                 → /programmable-voice
+/programmable-voice       ProgrammableVoicePage    RequireProduct(programmableVoiceEntitled)
+/call-quality             CallQualityPage          RequireProduct(callQualityEntitled)
+/billing                  PaymentsPage             RequireProduct(billingEntitled)
+/account                  AccountPage              (any signed-in user)
+/communications, /calendar, /live-calls, /recordings, /queues,
+/media-streams, /conferences/live                  RequireProduct(ucaasEntitled)
+/admin …                  AdminPage shell          RequireAdmin
+/admin/platform …         PlatformManagementPage   RequireAdmin
+/admin/payments/control | dashboard                RequireAdmin
 
-  ── legacy redirects ──
-  /admin/did-search       → redirect to /admin/platform/dids
-  /admin/user             → redirect to /admin/customers/users
-  /admin/user/:userId     → redirect to /admin/customers/users/:userId
-
-  ── Customer Management shell: AdminPage (tab shell, RequireAdmin) ──
-  /admin                          → redirect to /admin/customers (index)
-  /admin/onboarding               OnboardingAdminPage
-  /admin/customers                CustomersAdminPage
-  /admin/customers/:customerId    CustomerAccountPage
-  /admin/trunks                   TrunksAdminPage
-  /admin/customers/users          UserDetailPage
-  /admin/customers/users/:userId  UserDetailPage
-
-  ── Platform Management shell: PlatformManagementPage (tab shell, RequireAdmin) ──
-  /admin/platform                 → redirect to /admin/platform/carriers (index)
-  /admin/platform/carriers        CarriersAdminPage
-  /admin/platform/cdrs            CdrsAdminPage
-  /admin/platform/rates           RatesAdminPage
-  /admin/platform/tiers           TiersAdminPage
-  /admin/platform/sipp            SippAdminPage
-  /admin/platform/dids            DIDSearchPage
-
-── full-screen, outside AppLayout, RequireAuth ──
-/troubleshooting          TroubleshootingPage      (renders its own Sidebar)
+── full-screen, OUTSIDE AppLayout (each renders its own Sidebar) ──
+/troubleshooting          TroubleshootingPage      RequireAuth → RequireAdmin
+/flows                    CallFlowBuilderPage      RequireAuth → RequireAdmin
+/chat, /conference, /documents                     RequireAuth → RequireProduct(ucaasEntitled)
+/voicemail                VoicemailPage            RequireAuth → RequireProduct(voicemailEntitled)
 
 *                         → redirect to /
 ```
 
 **Key facts that bite:**
-- The **homepage (`DashboardPage`) is PUBLIC** — it lives outside `RequireAuth`.
-  Every other route requires authentication.
-- `/login` now just **redirects to `/`**. `LoginPage.tsx` still exists in
-  `src/pages/` but is **orphaned** — it is not referenced by any route. Login is
-  handled inline (see Auth section). Do not assume a `/login` page renders.
-- Admin is split into **two tab shells**: `AdminPage` at `/admin` (Customer
-  Management — onboarding, customers, customer 360, customer trunks, user lookup)
-  and `PlatformManagementPage` at `/admin/platform` (carriers, CDRs, rates, tiers,
-  SIPp testing, DID search). Both wrap their children in `RequireAdmin`.
-- There is **no `DocsPage`**. Docs are split into `docs/RcfDocsPage` and
-  `docs/ApiDocsPage` (shared bits in `docs/shared.tsx`).
-- `UserDetailRedirect` is a tiny helper component that forwards
-  `/admin/user/:userId` to `/admin/customers/users/:userId`.
-
-`AuthProvider` is intentionally **inside** `BrowserRouter` so it can call `useNavigate`.
+- The home page and every `/docs/*` page are **public**. Public copy never names
+  a carrier or a cloud vendor and never claims a product is live that is not.
+- There is no login page: the sign-in form is in the sidebar on the home page.
+  `RequireAuth` bounces to `/` with `state.from`, which the form honours
+  (`components/auth/loginRedirect.ts`).
+- Full-screen pages live outside `AppLayout`; putting one inside double-wraps it
+  (second sidebar + the content gutters).
+- Every product route has a guard, and the guard's predicate is the one the
+  Sidebar uses for that product's nav item (§4). Add a route → add both.
 
 ---
 
-## 4. Authentication Flow
+## 4. Authentication, Entitlements and Guards
 
-### `src/contexts/AuthContext.tsx`
+### `src/contexts/AuthContext.tsx` (hook + types in `./useAuth`)
 
-Single context that owns all auth state. Exposed via `useAuth()`.
-
-**Context shape:**
 ```typescript
 {
-  user: User | null
+  user: User | null              // the person signed in (real identity)
+  effectiveUser: User | null     // who the app renders FOR (see customer view)
   token: string | null
   isAuthenticated: boolean
-  isAdmin: boolean           // user.role === 'admin'
-  isLoading: boolean         // true while validating persisted token on mount
+  isAdmin: boolean               // role admin AND not in customer view
+  isActualAdmin: boolean         // role admin, whatever the view
+  customerViewMode: boolean
+  viewCustomer: ViewCustomer | null
+  enterCustomerView(customer): void   // a customer is REQUIRED
+  exitCustomerView(): void
+  isLoading: boolean
   login(email, password): Promise<void>
   logout(): void
-  refreshUser(): Promise<void>  // re-fetches /auth/me, use after profile edits
+  addLogoutTask(task): () => void      // work to do BEFORE the token goes
+  refreshUser(): Promise<void>
 }
 ```
 
-**Bootstrap sequence:**
-1. On mount, reads `auth_token` from `localStorage`.
-2. If token exists, calls `GET /auth/me` to validate it.
-3. Sets `isLoading = false` when done (either way).
-4. On 401, clears token and stays unauthenticated.
+- **Bootstrap:** a stored `auth_token` is validated with `GET /auth/me`; protected
+  routes wait (`isLoading`). A 401 clears it. Session tokens carry `typ:
+  "session"`; older tokens are rejected by the API and the user signs in again.
+- **Login** stores the JWT and calls **`queryClient.clear()`** first, so nothing
+  cached for a previous session is shown to the new account.
+- **Logout** runs the registered logout tasks first, while the token still works
+  (the softphone stops and sets presence offline), bounded to 2 s; THEN removes
+  the token, clears the query cache and navigates to `/`. Never write presence
+  (or anything) from an effect cleanup after logout: there is no token left.
+- **Customer view** ("View as Customer"): entering it requires picking a
+  customer (the sidebar banner's `CustomerViewPicker`, which shares
+  `useCustomerOptions` with the page-level `AdminCustomerSelector`). From then on
+  `isAdmin` is false and `effectiveUser` is the admin with role `user` and that
+  customer's `customer_id`, `account_type`, `ucaas_enabled`, `voicemail_enabled`.
+  The nav, the route guards and the pages all key on `effectiveUser`, so the
+  admin sees one customer's app and that customer's data. Not persisted: a
+  reload returns to the admin view.
+  - Pages scope with
+    `const customerId = isAdmin ? adminSelectedCustomer : effectiveUser?.customer_id ?? undefined;`
+  - Use `user` only for the PERSON (profile, "is this my message", the
+    softphone's own registration, the chat socket).
+  - Never test `user.role === 'admin'` in a component: use `isAdmin`.
 
-**Login:** calls `POST /auth/login`, stores JWT in `localStorage`, sets user in state.
-There is **no standalone login page** — the login form lives in the sidebar on the
-public homepage (`DashboardPage`). `LoginPage.tsx` still exists but is orphaned.
+### 401 handling — `src/api/client.ts`
 
-**Logout:** clears localStorage, nulls state, navigates to `/` (the public home).
+**A 401 means "no valid session" and nothing else.** `handleUnauthorized()`
+clears the session and redirects to `/` only when the request **carried a
+token** and the path is **not `/auth/login`** (a 401 there is wrong
+credentials). A signed-out visitor's 401 is just an error. Every raw `fetch` /
+XHR that sends the Bearer token (uploads, blob downloads) calls the same
+function. A wrong CURRENT password on `PUT /auth/me` is a 400, not a 401.
 
-**401 interceptor in `src/api/client.ts`:** any API call that gets a 401 clears
-the token and calls `window.location.replace('/')` (the homepage with the sidebar
-login form) as a safety net on top of the context-level handling.
+### `src/components/auth/entitlements.ts` — the ONE source of predicates
 
-### `src/components/auth/RequireAuth.tsx`
+`rcfEntitled`, `trunksEntitled`, `programmableVoiceEntitled`, `ucaasEntitled`,
+`voicemailEntitled`, `billingEntitled`, `callQualityEntitled` — each
+`(user, isAdmin) => boolean`, mirroring the server's product gates (403
+`product_not_enabled`; admins exempt) — and **`canWrite(user)`** (false for
+`readonly`). They are called with `effectiveUser` + `isAdmin` by:
 
-Wraps protected route subtrees. Usable as a layout route (`<Outlet />`) or as a
-wrapper component (`children`). Shows a full-page spinner while `isLoading` is true
-(prevents flash of redirect). When unauthenticated, redirects to `/` (the public
-homepage, where the sidebar login form lives) with `state.from` set to the intended
-destination so the app can navigate there post-login.
+- the route guard `<RequireProduct entitled={…}>` (`components/auth/RequireProduct.tsx`),
+- the Sidebar (each nav item carries its `entitled` predicate),
+- the UCaaS providers (with the REAL `user` + `isActualAdmin`: the socket is the
+  person's own), and
+- every write control (`canWrite(effectiveUser)` — never `role !== 'readonly'`
+  inline).
 
-### `src/components/auth/RequireAdmin.tsx`
+Do not write an entitlement test anywhere else.
 
-Wraps admin-only routes. Must be rendered inside `RequireAuth`. Redirects
-non-admin users to `/` silently.
+### Guards
+
+- `RequireAuth` — layout route or wrapper; spinner while validating; redirects
+  to `/` with `state.from`.
+- `RequireAdmin` — `isAdmin` (so customer view cannot open admin pages). Must be
+  inside `RequireAuth`.
+- `RequireProduct` — see above. Must be inside `RequireAuth`.
+
+### Tokens in URLs
+
+The session JWT is **never** put in a URL. Only two purpose-built, short-lived
+tokens are:
+- **WebSocket tickets** — `POST /auth/ws-ticket` → `?ticket=` on `/api/ws/chat`
+  (60 s, one per connection attempt).
+- **Recording playback** — `POST /recordings/{id}/playback-token` → `stream_url`
+  (120 s, one recording), minted when Play/Download is clicked
+  (`pages/live/recordings/components/RecordingAudio.tsx`). Voicemail playback
+  uses the same pattern.
 
 ---
 
@@ -222,66 +257,59 @@ non-admin users to `/` silently.
 
 ### `src/api/client.ts` — `apiRequest<T>()`
 
-The single fetch wrapper used by all API modules.
-
 ```typescript
 apiRequest<T>(method, path, body?): Promise<T>
 ```
 
-- **Base URL:** `/api` — always relative, proxied by nginx in production and Vite
-  in development.
-- **Auth header:** reads `localStorage.getItem('auth_token')` and sets
-  `Authorization: Bearer <token>` automatically.
-- **Content-Type:** set to `application/json` when `body` is provided.
-- **204 No Content:** returns `undefined as T`.
-- **Error handling:** throws `ApiError` (subclass of `Error`) with:
-  - `status: number` — HTTP status code
-  - `message: string` — extracted from FastAPI `{ detail: string }` or
-    `{ detail: [{ msg, loc }] }` shapes
-  - `raw?: unknown` — raw parsed body for debugging
+- **Base URL:** `/api` — relative, proxied by nginx (and by Vite in dev).
+- **Auth header:** `Authorization: Bearer <auth_token>` when signed in. Helpers:
+  `AUTH_TOKEN_KEY`, `getAuthToken()`, `handleUnauthorized()`.
+- **204** returns `undefined as T`.
+- **Errors:** throws `ApiError` (`status`, `message` extracted from FastAPI's
+  `detail`, `raw`). Callers branch on `err instanceof ApiError && err.status`.
 
-**`ApiError` is the only error type thrown by the API layer.**
-Callers can check `err instanceof ApiError` then `err.status`.
+### Write verbs follow the API, not habit
 
-### File Upload (`src/api/documents.ts`)
-
-`uploadDocument()` uses `XMLHttpRequest` directly (not `apiRequest`) to support
-`onProgress` callbacks (0–100). Reads the token from `localStorage` manually and
-sets the `Authorization` header.
+`PUT /customers/{id}`, `PUT /api-dids/{did}` (addressed by the **number**, e.g.
+`+16175551234`, URL-encoded — not the row id), `PUT /chat/messages/{id}`,
+`PUT /trunks/{id}`. Carriers, rates, tiers, AI agents, LCO decks and toll-free
+numbers are `PATCH`. Check the router before adding a call.
 
 ### Normalisation pattern
 
-Several list endpoints may return either a plain array or `{ items, total }`.
-The API modules all normalise to `{ items: T[], total: number }` so consumers
-never need to branch on the response shape:
+List endpoints may return a plain array or `{ items, total }`; the API modules
+normalise to `{ items, total }`.
 
-```typescript
-const raw = await apiRequest<T[] | ListResponse<T>>('GET', '/foo');
-if (Array.isArray(raw)) return { items: raw, total: raw.length };
-return { items: raw.items ?? [], total: raw.total ?? raw.items?.length ?? 0 };
-```
+### API modules (`src/api/`)
 
-### API modules
+| Module | Notes |
+|---|---|
+| `auth.ts` | login, me, users, **`getWsTicket`** |
+| `customers.ts` | CRUD (`PUT` update) |
+| `tiers.ts` | tier CRUD + per-customer tiers: `getCustomerTier` → `{ trunk_tier, api_tier }`, `assignCustomerTier(id, 'trunk'\|'api', tierId)`, `removeCustomerTier(id, type)` |
+| `rcf.ts`, `trunks.ts`, `apiDids.ts` | product CRUD (trunks: IPs, DIDs, delete) |
+| `didInventory.ts` | inventory, `requestDid(did, productType, notes?)` — a requested number is `reserved` ("Pending approval") until an admin assigns it; `requestDidRelease(did)` — a customer's release REQUEST (the number keeps working, shows "Release requested"); `unassignDid` is admin-only |
+| `cdrs.ts`, `lco.ts`, `rates.ts`, `carriers.ts`, `sbc.ts`, `homer.ts`, `tollFree.ts`, `aiAgents.ts`, `onboarding.ts` | admin / reporting |
+| `sipp.ts` | `getSippStatus` (`{ configured }`), presets, run |
+| `payments.ts` | billing reads + the simulated payment rails; **`getPaymentsStatus`** (`{ demo_mode, can_mutate }`) |
+| `webrtc.ts`, `extensions.ts`, `presence.ts` | softphone credentials, directory, presence |
+| `chat.ts` | conversations, messages, `editMessage(id, content)`, `uploadFile(conversationId, file, messageId?)` |
+| `conference.ts`, `conferencesLive.ts`, `liveCalls.ts`, `queues.ts`, `mediaStreams.ts`, `recordings.ts` | UCaaS voice operations |
 
-| Module | Path prefix | Key operations |
-|---|---|---|
-| `auth.ts` | `/auth` | `login`, `getMe`, `listUsers`, `createUser`, `updateUser`, `deleteUser` |
-| `customers.ts` | `/customers` | CRUD + search/filter/pagination |
-| `rcf.ts` | `/rcf` | CRUD + search/filter |
-| `trunks.ts` | `/trunks` | CRUD + IPs, DIDs, stats, call-path packages |
-| `apiDids.ts` | `/api-dids` | CRUD + filter |
-| `carriers.ts` | `/carriers` | CRUD + `testCarrier` |
-| `cdrs.ts` | `/cdrs` | `searchCdrs`, `getCdr`, `rateCdr`, `getCdrSummary`, customer-scoped helpers |
-| `rates.ts` | `/rates` | CRUD + `getMarginsData`, `lookupRate` |
-| `callFlows.ts` | `/call-flows` | CRUD + `publishFlow`, `simulateFlow`, version history (`listFlowVersions`/`getFlowVersion`/`restoreFlowVersion`) for the generalized `call_flows` backend. The primary module behind the Call Flow Builder. |
-| `ivr.ts` | `/ivr` | Read-only list/get of legacy `ivr_flows` rows — now used only by the builder's **Import IVR** action (`flow/compile/fromLegacyIvr.ts`) to convert an old flow onto the canvas. |
-| `documents.ts` | `/documents` | folders CRUD, document upload/download/update/delete, stats |
-| `sipp.ts` | `/sipp` | `listSippPresets`, `runSipp` |
-| `health.ts` | `/health` | `getHealth`, `getDetailedHealth` |
-| `homer.ts` | `/homer` | `searchSipTraces` — `POST /homer/search`, returns `{ data: HomerSearchResult[], correlations: Record<string, string[]> }`. Powers the Troubleshooting SIP-trace page. |
-| `didInventory.ts` | `/dids` (inventory) | `listDidInventory`, `listAvailableDids`, `getDidStats`, `listMyDids`, `syncDidInventory`, `assignDid`, `unassignDid`, `requestDid` |
-| `onboarding.ts` | `/onboarding` | `submitOnboardingRequest`, `listOnboardingRequests`, `getOnboardingRequest`, `verifyBilling`, `approveOnboarding`, `rejectOnboarding` |
-| `sbc.ts` | (SBC stats) | `getSbcStats(minutes)` — per-SBC call distribution for the admin `SbcDistribution` panel |
+**Secrets the API does not hand out** — never build UI that expects them:
+- No GET returns a voicemail PIN or a softphone (SIP) password. A new
+  extension's PIN comes back once (`initial_voicemail_pin` on create /
+  auto-provision) and is shown once (`CustomerUcaasSection`). The SIP password
+  is only ever replaced (`POST /extensions/{id}/rotate-sip-password`, admin).
+- A conference's `pin` / `moderator_pin` go only to its creator, moderators and
+  admins; everyone else gets `has_pin` / `has_moderator_pin`. Use
+  `conferenceHasPin()` / `pinDisplay()` (`pages/conference/helpers.ts`), and
+  send a PIN on update only when the user edited it.
+- A number that is `reserved` cannot be used by any product: voicemail's
+  number claim answers 409 `number_pending_approval` (an outcome, not an
+  error); other products answer 409 with a sentence to show as-is.
+| `voicemail.ts`, `documents.ts`, `calendar.ts` | UCaaS / voicemail surfaces |
+| `callFlows.ts`, `ivr.ts` | Call Flow Builder (+ legacy IVR import) |
 
 ---
 
@@ -289,181 +317,117 @@ return { items: raw.items ?? [], total: raw.total ?? raw.items?.length ?? 0 };
 
 ### Server state — TanStack React Query
 
-All remote data lives in React Query. Pages use `useQuery` for reads and
-`useMutation` for writes. After a successful mutation, call
-`queryClient.invalidateQueries({ queryKey: ['...'] })` to refresh.
+All remote data lives in React Query: `useQuery` for reads, `useMutation` for
+writes, `invalidateQueries` after a write. Conditional queries use `enabled:`
+(never a conditional hook, §13). The cache is cleared on login and logout, and
+customer-scoped queries are dropped when customer view is entered or left.
 
-Standard query key conventions:
-```
-['customers', { search, offset }]
-['customers-dropdown']          // lightweight list for selectors
-['rcf', { customerId, search }]
-['trunks', { customerId }]
-['api-dids', { customerId }]
-['cdrs', { ...params }]
-['rates', { ...params }]
-['carriers']
-['tiers']
-['ivr-flows']
-```
+### Client state
 
-### Client state — React `useState` / `useReducer`
+- Form state: local `useState`.
+- Call Flow Builder graph: `zustand` + `zundo` (`src/flow/store/flowStore.ts`).
+- Sidebar group open/close: `localStorage` `sidebar_groups_open`; collapse:
+  `sidebar_collapsed`; theme: `crag_theme`.
 
-- **Form state:** local `useState` inside each page.
-- **Call Flow Builder graph:** `zustand` store with `zundo` temporal middleware in
-  `src/flow/store/flowStore.ts` — nodes/edges, selection, undo/redo, and `loadDoc()`.
-  (The old `@dnd-kit` `useReducer` IVR tree builder was removed.)
-- **Sidebar group open/close:** `useState` + persisted to `localStorage` under
-  key `sidebar_groups_open`.
+### Contexts (`src/contexts/`)
 
-### Global UI state — Contexts
+Each provider lives in `XContext.tsx`; its context object, value type and hook
+live in `useX.ts` (so component files export only components).
 
-| Context | File | Purpose |
-|---|---|---|
-| `AuthContext` | `src/contexts/AuthContext.tsx` | Auth state, login, logout |
-| `ToastContext` | `src/components/ui/ToastContext.tsx` | Global toast notifications |
+| Context | Purpose |
+|---|---|
+| `AuthContext` / `useAuth` | Session, roles, customer view, logout tasks (§4) |
+| `SoftphoneContext` / `useSoftphone` | The Verto softphone (below) |
+| `ChatContext` / `useChat` | Conversation list, unread counts, the chat socket (below) |
+| `ThemeContext` | Light/dark theme (§15) |
+| `components/ui/ToastContext` / `useToast` | Toasts |
+
+### The softphone (`SoftphoneContext` + `src/lib/verto.ts`)
+
+- **Inert unless `ucaasEntitled(user, isActualAdmin)`:** no credentials request,
+  no socket, no microphone prompt, no presence writes.
+- Credentials come from `GET /webrtc/credentials` (`login`, `password` — the
+  extension's SIP password, never the voicemail PIN — `ws_url`, `ice_servers`).
+  They are never logged; `verto.ts` logs no login, number, name or SDP.
+- `VertoClient.start()` connects, logs in and **stays connected**: one reconnect
+  path, capped backoff (1 → 30 s) with no attempt limit, an immediate retry on
+  `online` / tab focus, and a reconnect after ANY close (1000 included). Only
+  `stop()` ends it (logout task / provider cleanup). A refused login refetches
+  the credentials before the next attempt.
+- **One call at a time.** While a call that has not ended exists, a second
+  inbound invite is answered busy (`USER_BUSY`) and never replaces `activeCall`.
+  `incomingCall` is cleared when that call is answered or ends.
+- `makeCall()` and `answerCall()` **never reject**: on failure the client has
+  stopped the tracks and closed the peer, the context has rolled its state back
+  and shown a toast, and the promise resolves `null` / `false`. `makeCall`
+  resolves the new call's id.
+- **Audio:** ONE remote-audio sink, a detached `<audio>` owned by `VertoClient`.
+  The selected speaker is applied to it with `setSinkId`; the selected
+  microphone is requested with `deviceId: { exact }`. Components render no
+  `<audio>` for call audio, and `localVideoStream` / `remoteVideoStream` are for
+  **muted** `<video>` only — a second sink plays the far end twice.
+
+### Chat (`ChatContext`)
+
+- Inert unless UCaaS-entitled. Loads conversations, then opens `/api/ws/chat`
+  with a fresh **ticket per attempt**; capped exponential backoff 1 → 30 s;
+  stops on close code `4003` (not entitled); on `4001` fetches a new ticket.
+- The socket, its timers and the attempt counter live in the effect's closure
+  (StrictMode-safe: a superseded socket's late `onclose` does nothing).
+- Events are re-dispatched on `window` for the open thread
+  (`CHAT_WINDOW_EVENTS` in `types/chat.ts`): new / edited / deleted message and
+  `resync` after a reconnect. A message for an unknown conversation reloads the
+  list.
 
 ---
 
 ## 7. Pages
 
-### Customer-facing pages (inside AppLayout)
+Each page is a thin composition file in `src/pages/`; its hooks, styles and
+presentational components live in a folder of the same name
+(`pages/rcf/`, `pages/trunks/`, …).
 
-**`DashboardPage`** (`/`)
-Navigation hub. Static card grid linking to all product areas. No API calls.
-Shows a "Phase 2" badge on API Calling (the customer-facing `ApiDidsPage` is still
-a placeholder).
+### Public
+- **`DashboardPage`** (`/`) — the public home: the Granite CRAG lockup
+  (`dashboard/components/Hero.tsx`, `/crag-mark.webp|png`), product grid and the
+  `HaArchitectureViz` diagram. Always dark.
+- **`pages/docs/`** — `DocsHubPage` plus one guide per product, driven by
+  `docs/guides/registry.ts` (also the Sidebar's Documentation group).
 
-**`RcfPage`** (`/rcf`)
-Lists RCF entries for the authenticated customer (or all customers for admin via
-`AdminCustomerSelector`). Supports card and table view modes, sorting, pagination,
-and inline `forward_to` editing. API: `GET /rcf`.
+### Customer products
+- **`RcfPage`** (`/rcf`) — numbers (cards or table, inline `forward_to`), call
+  activity, and number management: request a number (→ "Pending approval"),
+  release one.
+- **`TrunksPage`** (`/trunks`) — trunks, auth IPs, DIDs, stats.
+- **`ProgrammableVoicePage`** (`/programmable-voice`) — API numbers, voice URL /
+  status callback, webhook signing secret.
+- **`PaymentsPage`** (`/billing`) — "Demo — simulated payments". Balance,
+  ledger, invoices and usage for everyone; add-funds, cards, auto-recharge and
+  the machine-payment simulators only when `GET /payments/status` says
+  `can_mutate`.
+- **`CallQualityPage`** (`/call-quality`) — the customer's own calls (admins:
+  platform-wide, with a customer filter). Customers never see carrier, traffic
+  grade, rate or cost; the API withholds them and the page does not render them.
+- **`VoicemailPage`** (`/voicemail`) — the Visual Voicemail product.
+- **`AccountPage`** (`/account`) — profile and password (`PUT /auth/me`).
 
-**`TrunksPage`** (`/trunks`)
-Currently a placeholder/coming-soon shell. Shows the page header but no data.
-Full trunk management lives in `admin/TrunksAdminPage`.
+### UCaaS
+`CommunicationsPage`, `ChatPage`, `ConferencePage` (+ `components/conference/ConferenceRoom`,
+which is "joined" only for the call id its own Join created), `CalendarPage`,
+`DocumentsPage`, and Voice Operations: `LiveCallsPage`, `RecordingsPage`,
+`QueuesPage`, `MediaStreamsPage`, `LiveConferencesPage` (`pages/live/`).
 
-**`ApiDidsPage`** (`/api-dids`)
-Currently a placeholder/coming-soon shell.
-
-**`CallFlowBuilderPage`** (`/flows`, **admin-only — wrapped in `RequireAdmin`**)
-The Universal Call Flow Builder: a React Flow node-graph editor that designs the
-call-handling logic for ANY product (IVR / API / RCF / Conference / Trunk / UCaaS).
-A product selector drives the node palette, the per-product compiler, and the
-validation rules. Save creates/updates a `call_flows` row; Publish compiles to the
-product's native sink (e.g. IVR→`ivr_flows.flow_config`, RCF→`rcf_numbers`,
-UCaaS→`extensions.ring_plan`, Trunk→`trunk_dids.route_plan`) and snapshots a
-version. Also offers **Simulate** (dry-run a caller/time against the flow) and
-**version history** (view/restore). See §11 for internals. This replaced the old
-`/ivr` page entirely.
-
-**`RcfDocsPage`** (`/docs/rcf`) and **`ApiDocsPage`** (`/docs/api`)
-Static inline documentation pages. No API calls. `/documentation` redirects to
-`/docs/rcf`; `/docs/integration` redirects to `/docs/api`. Shared layout helpers
-live in `pages/docs/shared.tsx`. There is no single `DocsPage`.
-
-**`CallQualityPage`** (`/call-quality`)
-Platform-wide SIP quality analysis. Sections: filter bar, stat cards (ASR, MOS,
-packet loss, jitter, R-factor), trend charts, paginated CDR table, slide-out
-call detail panel. APIs: `GET /cdrs`, `GET /customers`, `GET /trunks`.
-
-**`TroubleshootingPage`** (`/troubleshooting`)
-Full-screen page (outside `AppLayout`, renders its own `Sidebar`). This is a
-**native React SIP-trace search page** — there is no Homer iframe any more.
-
-- A search form (From, To, Call-ID, date range) calls `searchSipTraces()`
-  (`POST /api/homer/search` via `api/homer.ts`) using a React Query `useMutation`.
-- The returned `data` (flat `HomerSearchResult[]`) plus the `correlations` map
-  (Call-ID → related Call-IDs) are grouped into per-call rows via an in-component
-  **union-find** (`groupMessagesByCall`) so A-leg and B-leg messages merge into one
-  call. Each group computes a representative message, final status, and duration.
-- Results render as a table; expanding a row renders the custom **`<SipLadder>`**
-  diagram (see Components → SIP Ladder) for that call's messages.
-- Each row also offers an "Open in Grafana" deep link (`/grafana/d/sip-search/...`)
-  scoped to the call's correlated Call-IDs, and the header has an "Open SIP
-  Dashboard" link to `/grafana/`.
-
-**`AccountPage`** (`/account`)
-Profile page. Lets users update their display name and password via
-`PATCH /api/auth/me` (calls `apiRequest('PATCH', '/auth/me', ...)`).
-Calls `refreshUser()` from `AuthContext` on success.
-
-### Admin pages (require `RequireAdmin`)
-
-Admin is split into **two tab shells**, each a tab bar + `<Outlet />`:
-
-**`AdminPage`** (`/admin`) — **Customer Management** shell.
-Tabs: Onboarding, Customers, Customer Trunks, User Lookup. Index redirects to
-`/admin/customers`. Children: `OnboardingAdminPage`, `CustomersAdminPage`,
-`CustomerAccountPage` (`customers/:customerId`), `TrunksAdminPage`, `UserDetailPage`
-(`customers/users` and `customers/users/:userId`).
-
-**`PlatformManagementPage`** (`/admin/platform`) — **Platform Management** shell.
-Tabs: Carrier Trunks, CDRs, Rates, Tiers, Testing, DID Search. Index redirects to
-`/admin/platform/carriers`. Children: `CarriersAdminPage`, `CdrsAdminPage`,
-`RatesAdminPage`, `TiersAdminPage`, `SippAdminPage`, `DIDSearchPage` (`dids`).
-
-**`OnboardingAdminPage`** (`/admin/onboarding`)
-Customer onboarding request queue. Filter tabs by `OnboardingStatus`; verify
-billing, approve (with DID config), or reject requests. APIs: `onboarding.ts`
-(`listOnboardingRequests`, `verifyBilling`, `approveOnboarding`, `rejectOnboarding`)
-+ `didInventory.ts` (`listAvailableDids`).
-
-**`CustomersAdminPage`** (`/admin/customers`)
-Searchable, paginated customer list (25 per page, load-more pattern). Inline
-create form. Each row is a `CustomerRow` that links to `CustomerAccountPage`.
-API: `GET /customers`, `POST /customers`.
-
-**`CustomerAccountPage`** (`/admin/customers/:customerId`)
-Full customer 360 view. Sections rendered conditionally by `account_type`:
-- `CustomerRcfSection` — RCF entries (always shown for `rcf`/`hybrid`)
-- `CustomerTrunkSection` — trunk management (for `trunk`/`hybrid`)
-- `CustomerApiSection` — API DID management (for `api`/`hybrid`)
-- `CustomerUcaasSection` — UCaaS extensions/voicemail (when `ucaas_enabled`)
-- `CustomerEditForm` — edit customer fields
-- `CustomerStatisticsTab` — 30-day CDR charts and quality stats
-- Credit management (inline add-credit form via `POST /customers/:id/add-credit`)
-
-APIs: `GET /customers/:id`, `GET /rcf`, `GET /trunks`, `GET /api-dids`,
-`GET /cdrs/summary`, `GET /cdrs`.
-
-**`TrunksAdminPage`** (`/admin/trunks`)
-Full trunk CRUD across all customers. Create, edit, delete trunks. Manage IPs
-and DIDs for each trunk inline. API: full `trunks` + `customers` APIs.
-
-**`UserDetailPage`** (`/admin/customers/users`, `/admin/customers/users/:userId`)
-User search and 360 view. Shows user profile, presence status, call history,
-extension assignment, and quick admin actions. The legacy `/admin/user[/:userId]`
-paths redirect here.
-
-**`CdrsAdminPage`** (`/admin/platform/cdrs`) — thin wrapper around `CdrsTab`
-Full CDR search across all customers. Filter bar, stat bar, expandable rows,
-CSV export. APIs: `GET /cdrs`, `GET /cdrs/summary`.
-
-**`RatesAdminPage`** (`/admin/platform/rates`) — thin wrapper around `RatesTab`
-Rate deck management. Add/edit/delete rates, margin analysis grid.
-APIs: `GET /rates`, `POST /rates`, `PATCH /rates/:id`, `DELETE /rates/:id`,
-`GET /rates/margins`.
-
-**`TiersAdminPage`** (`/admin/platform/tiers`) — thin wrapper around `TiersTab`
-Service tier management. APIs: `GET /tiers`, tier CRUD.
-
-**`CarriersAdminPage`** (`/admin/platform/carriers`) — thin wrapper around `CarriersTab`
-Carrier/gateway management. Each carrier card includes a live connectivity test.
-APIs: `GET /carriers`, carrier CRUD, `POST /carriers/:id/test`.
-
-**`SippAdminPage`** (`/admin/platform/sipp`) — thin wrapper around `SippTab`
-SIPp load-test runner. Preset grid, custom form, results with PASS/WARN/FAIL
-verdict. APIs: `GET /sipp/presets`, `POST /sipp/run`.
-
-**`DIDSearchPage`** (`/admin/platform/dids`)
-Cross-product DID lookup / inventory. The legacy `/admin/did-search` path
-redirects here. Uses `didInventory.ts`.
-
-**`HomerAdminPage`** / **`HomerTab`** — **orphaned, not routed.**
-`HomerAdminPage` is a thin wrapper around `HomerTab`, which still renders a Homer
-iframe at `/homer/`. Neither is reachable from `App.tsx` — SIP troubleshooting now
-lives in the native `TroubleshootingPage`. Treat these as dead/legacy code.
+### Admin (`RequireAdmin`)
+- **`AdminPage`** shell (`/admin`): onboarding, customers, customer 360
+  (`CustomerAccountPage` — per-product sections, `CustomerEditForm` with the
+  trunk and API CPS tiers), customer trunks, user lookup.
+- **`PlatformManagementPage`** shell (`/admin/platform`): carriers, CDRs, rates,
+  tiers, SIPp testing (shows "not configured" from `GET /sipp/status`), DID
+  inventory, AI voice agents, toll-free, least-cost outbound.
+- **Payments demo**: `/admin/payments/control`, `/admin/payments/dashboard`.
+- **`TroubleshootingPage`** (`/troubleshooting`) — native SIP-trace search
+  (`POST /homer/search`) with the `<SipLadder>` diagram. Admin only.
+- **`CallFlowBuilderPage`** (`/flows`) — §11. Admin only.
 
 ---
 
@@ -471,105 +435,47 @@ lives in the native `TroubleshootingPage`. Treat these as dead/legacy code.
 
 ### Layout (`src/components/layout/`)
 
-**`AppLayout`**
-Renders `Sidebar` on the left (fixed, 240px) and `<Outlet />` in the main
-content area (max-width 1160px, centered). Background `#0f1117`.
-
-**`Sidebar`**
-Fixed left sidebar. Two collapsible groups: "Products" and "Administration".
-Product items are filtered at render time by the user's `account_type` and `role`.
-Collapse state is persisted to `localStorage`. Bottom section shows user avatar,
-name/email, and sign-out button.
-
-Navigation items are shown/hidden based on `account_type`:
-- `rcf` variant: only RCF shown in Products
-- `trunk` variant: only SIP Trunks shown
-- `hybrid`: RCF + SIP Trunks
-- `ucaas`: UCaaS extension/voicemail surfaces shown
-- Admin/support: all items shown, **plus** the Call Flow Builder (`/flows`)
-
-The **Call Flow Builder** nav item (`flowsItem`, `/flows`) is admin-only — it is in
-`adminPaths` and the route is `RequireAdmin`-gated. It is not a per-`account_type`
-product item; customers never see it.
-
-**`PageHeader`**
-Standardised page title block: title (h1), optional subtitle, optional right-side
-actions slot. Used as the first child of most page components.
-
-### Auth (`src/components/auth/`)
-
-See section 4 above.
+- **`AppLayout`** — the production shell: themed canvas, fixed `Sidebar` with its
+  collapse tab, full-width content with fluid gutters, a per-route error
+  boundary, and the `SoftphoneWidget` overlay.
+- **`Sidebar`** — brand lockup, then (signed out) the sign-in form, access
+  request form and Documentation; (signed in) Products, Voice Operations,
+  Insights (customers: Call Quality), Documentation, Administration (admins
+  only), the customer-view control and the user footer. Every item is shown by
+  its `entitled` predicate (§4). All hooks are at the top of the component.
+- **`CustomerViewPicker`** — the customer Select in the customer-view banner.
+- **`PageHeader`**, **`ThemeToggle`**, **`SidebarCollapse`**, **`kit/`** (the
+  production layout kit), **`AccessRequestForm`**, **`HaArchitectureViz`**.
 
 ### UI primitives (`src/components/ui/`)
 
-| Component | Props summary |
-|---|---|
-| `Button` | `variant: 'primary'\|'ghost'\|'danger'\|'success'`, `size: 'xs'\|'sm'\|'default'`, `loading: boolean`, `icon: ReactNode` |
-| `Badge` | `variant: BadgeVariant` — covers status, account types, directions, traffic grades, SIPp verdicts |
-| `Modal` | `open`, `onClose`, `title`, `children`, `footer`, `maxWidth`. Closes on Escape, traps body scroll |
-| `FormField` | Polymorphic: `as: 'input'\|'select'\|'textarea'`. Renders label, field, hint, error. Passes all native HTML attributes through |
-| `Card` / `CardTitle` | Dark glass-morphism card container |
-| `StatCard` | Displays a single large metric with label and optional background icon |
-| `TabBar` | Horizontal tab bar with underline active indicator, optional count badges |
-| `Table` / `TableWrap` / `Thead` / `Th` / `Td` | Table primitives with dark theme styles |
-| `Pagination` | "Showing X of Y" with "Load More" button (offset-based, not page-based) |
-| `Spinner` | Animated SVG ring, sizes `xs` and `sm` |
-| `Toast` / `ToastContext` | Toast system — `useToast()` returns `{ toastOk, toastErr }` |
+`Button`, `Badge`, `Card`, `Modal`, `Pagination`, `Spinner`, `StatCard`,
+`TabBar`, `Table`, **`Select`** (THE dropdown — themed, searchable; use it
+instead of a native `<select>` in new code), `FormField`, and the toast files
+(`useToast()` → `{ toast, toastOk, toastErr }`).
 
-**Using the toast system:**
-```typescript
-const { toastOk, toastErr } = useToast();
-toastOk('Customer created');
-toastErr(err.message);
-```
-Toasts auto-dismiss after 4 seconds. They stack in the bottom-right corner.
+### Softphone (`src/components/softphone/`)
 
-### SIP Ladder (`src/components/sip-ladder/`)
+`SoftphoneWidget` (draggable FAB + panel; renders nothing without the UCaaS
+entitlement unless a call is in progress), `DialPad`, `ActiveCall`,
+`CallHistory`, `ContactList`, `DeviceSelector`, `PresenceIndicator`. The widget
+renders no `<audio>` (§6).
 
-The recently-shipped SIP ladder diagram used by `TroubleshootingPage` to visualize a
-correlated call's signaling. Public surface (via `index.ts`): the `<SipLadder>`
-component plus the `LadderLayout`, `LadderMessage`, `LadderNode` types.
+### Chat (`src/components/chat/`), Conference (`src/components/conference/`)
 
-| File | What |
-|---|---|
-| `SipLadder.tsx` | Main component. Props: `{ messages: HomerSearchResult[], correlations: Record<string, string[]> }`. Renders endpoint columns (carrier / load balancer / SBC / media server) and time-ordered message arrows. Owns selected-packet state and node role labels/colors. |
-| `SipMessageRow.tsx` | One horizontal message row — arrow between source/dest columns, method/status label, retransmission and time-delta markers. Exports `TIMESTAMP_COL_WIDTH`. |
-| `PacketDetailPanel.tsx` | Inline packet inspector shown when a message is selected. Parses the raw SIP message (`raw_msg`) into start line, headers (highlighting important ones — Via, Record-Route, Contact, From/To, Call-ID, CSeq, Session-Expires…), and SDP (c=, m=, codecs, ports). |
-| `sipLadderLayout.ts` | `computeLayout()` — turns raw `HomerSearchResult[]` + correlations into a `LadderLayout` (ordered nodes, processed messages, A-leg/B-leg Call-ID sets, duration). Handles node ordering and B-leg column splitting. |
-| `sipLadderTypes.ts` | `NodeRole`, `LadderNode`, `LadderMessage`, `LadderLayout` types. |
-| `sipLadderUtils.ts` | `LADDER_COLORS` design tokens, `formatTimeDelta`, and related helpers. |
-| `sipUtils.ts` | SIP parsing helpers (method/status extraction, leg detection, retransmission detection). |
-| `index.ts` | Barrel export. |
+`MessageThread` keeps its own message list and listens for the
+`CHAT_WINDOW_EVENTS`. `ConferenceRoom` = lobby (camera/mic preview; the chosen
+microphone is handed to the softphone) + the in-call grid.
 
-Node names are pre-aliased by heplify-server (e.g. "BW-NY", "SBC-1", "FreeSWITCH"),
-so no IP resolution happens in the frontend.
+### Other
 
-### Icons (`src/components/icons/ProductIcons.tsx`)
-
-Named wrappers around `lucide-react` icons. All accept `size?: number` (default 18).
-Available: `IconRCF`, `IconTrunk`, `IconAPI`, `IconIVR`, `IconDocs`, `IconAdmin`,
-`IconSignal`, `IconTroubleshoot`, `IconVoicemail`.
-
-### Entity cards
-
-Per-entity card components used in list/grid views. They render one record with
-inline edit/action affordances and live in the page directories (not `ui/`):
-
-| Component | Location | Renders |
-|---|---|---|
-| `RcfCard` | `pages/RcfCard.tsx` | One RCF entry, inline `forward_to` editing |
-| `TrunkCard` | `pages/TrunkCard.tsx` | One SIP trunk with IPs/DIDs/stats |
-| `ApiDidCard` | `pages/ApiDidCard.tsx` | One API DID |
-| `CarrierCard` | `pages/admin/CarrierCard.tsx` | One carrier + live connectivity test |
-| `TierCard` | `pages/admin/TierCard.tsx` | One service tier |
-| `CustomerExpandedView` | `pages/admin/CustomerExpandedView.tsx` | Inline expanded customer detail (RCF/API/trunk sections + add-credit) |
-| `SbcDistribution` | `pages/admin/SbcDistribution.tsx` | Live per-SBC call distribution panel (polls `getSbcStats`) |
-
-### `AdminCustomerSelector`
-
-Dropdown that lets admins filter portal pages by customer. Only renders when
-`isAdmin` is true. Loads up to 500 customers and can filter by `accountTypes`.
-Used on `RcfPage` and `CallQualityPage`.
+- `components/glass/` — the old glass kit, now a thin adapter over the theme
+  tokens (§15).
+- `components/sip-ladder/` — the SIP ladder diagram used by Troubleshooting.
+- `components/errors/` — `ErrorBoundary`, `RouteErrorBoundary`, fallbacks.
+- `components/payments/` — `DemoBadge`, the shared payments query family.
+- `AdminCustomerSelector` + `useCustomerOptions` — the admin "which customer?"
+  dropdown on product pages, and the shared customer-list query.
 
 ---
 
@@ -588,19 +494,22 @@ All types live in `src/types/`. They map 1:1 to FastAPI Pydantic schemas.
 | `cdr.ts` | `Cdr` (with full RTP/quality fields), `CdrSearchParams`, `CdrSearchResult`, `ProductType`, `CallDirection` |
 | `rate.ts` | `Rate`, `RateCreate`, `RateUpdate`, `RatesResponse`, `MarginsData`, `CdrSummaryRow`, `CdrSummaryResponse` |
 | `ivr.ts` | `IvrNode`, `IvrFlow`, `IvrFlowListItem`, `IvrFlowSave`, `IvrVerbType` |
-| `tier.ts` | `Tier`, `CustomerTierResponse`, `TierType` |
-| `health.ts` | `HealthCheck`, `DetailedHealth`, `ComponentHealth`, `HealthStatus` |
+| `tier.ts` | `Tier`, `TierType`, `CustomerTiers` (`{ trunk_tier, api_tier }`), `CustomerTierType` |
 | `documents.ts` | `SharedDocument`, `DocumentFolder`, `DocumentStats`, `DocumentListResult`, `UploadProgress` |
-| `sipp.ts` | `SippPreset`, `SippRunConfig`, `SippRunResponse`, `SippResults`, `SippVerdict` |
+| `sipp.ts` | `SippPreset`, `SippRunConfig`, `SippRunResponse`, `SippResults`, `SippVerdict`, `SippStatus` |
+| `softphone.ts` | `ActiveCall`, `CallState`, `SoftphoneConnectionState`, `WebRTCCredentials`, `Extension`, `PresenceStatus` |
+| `chat.ts` | `Conversation`, `Message`, `Attachment`, `ChatEvent`, `CHAT_WINDOW_EVENTS` (the thread's live-update events) |
+| `recording.ts`, `conference.ts`, `voicemail.ts`, `calendar.ts`, `payments.ts`, `lco.ts`, `tollFree.ts`, `aiAgent.ts`, `queue.ts`, `liveCall.ts`, `mediaStream.ts`, `callFlow.ts` | One file per product surface |
 | `didInventory.ts` | `DidStatus`, `DidInventoryItem`, `DidStats`, `DidAssignRequest`, `DidInventoryListParams`, `DidInventoryListResponse`, `DidAvailableParams` |
 | `onboarding.ts` | `OnboardingStatus`, `OnboardingRequest`, `DIDConfigEntry`, `OnboardingSubmitPayload`, `ApprovePayload`, `ApproveResponse` |
 
 **`User.account_type`** controls what the authenticated user sees in the sidebar
 and on their pages. It is a nullable union: `'rcf' | 'api' | 'trunk' | 'hybrid' | 'ucaas' | null`.
 
-**`User.role`** controls admin access: `'admin' | 'user' | 'readonly'`.
-`'readonly'` users see the Administration group in the sidebar but can only view
-call quality and troubleshooting (no edit access).
+**`User.role`**: `'admin' | 'user' | 'readonly'`. `readonly` is a customer
+user who may open every page their customer has but change nothing: the server
+answers 403 to every write (`require_writer`), and the UI hides write controls
+with `canWrite()` (§4). It is NOT a staff role and sees no admin tools.
 
 ---
 
@@ -622,7 +531,14 @@ composed so conflicting utilities are resolved correctly.
 
 ### `src/utils/csv.ts`
 - `exportCdrsCsv(cdrs)` — serialises CDR array to CSV and triggers a browser
-  download via `URL.createObjectURL`.
+  download via `URL.createObjectURL`. Admin CDR page only (it includes cost
+  and carrier columns, which customers never receive).
+
+### `src/utils/safeUrl.ts`
+- `httpsUrl(value)` — the value as an absolute `https:` URL, or null. EVERY
+  URL that comes from outside the app (a calendar provider's event link, a
+  meeting join URL) goes through it before it becomes an `href`: React does
+  not block `javascript:` URLs.
 
 ---
 
@@ -696,43 +612,24 @@ the React Flow runtime graph and the persisted `CallFlowDoc`.
 
 ---
 
-## 12. RCF-V1 Product Scope
+## 12. Product Scope on This Branch
 
-This is the RCF-V1 production architecture. Know what is and is not available:
+This is the **unified (sandbox / staging)** branch: it carries every product
+page. It is not the production (`RCF-V1`) UI, which ships a smaller set.
 
-### Fully implemented and deployed
+- **RCF, SIP Trunks, Programmable Voice** — customer pages with real CRUD.
+- **UCaaS** — softphone (Verto over `/ws/verto/`), chat, meetings, calendar,
+  documents, voice operations.
+- **Voicemail** — its own product (`voicemail_enabled`), also available to UCaaS.
+- **Billing & Payments** — a DEMO: simulated providers, no real money. Always
+  labelled "Demo — simulated payments".
+- **Admin suite** — customers, trunks, CDRs, rates, tiers, carriers, SIPp, DID
+  inventory, AI voice agents, toll-free, least-cost outbound, payments demo,
+  troubleshooting, the Call Flow Builder.
 
-- **RCF** (`account_type: 'rcf'`) — the primary product. Full CRUD, inline editing, bulk operations.
-- **Call Flow Builder** (`/flows`, admin-only) — Universal React Flow editor that
-  designs + publishes call-handling logic for every product (IVR/API/RCF/Conference/
-  Trunk/UCaaS), with simulate + version history. Compiles to each product's existing
-  backend sink. See §11.
-- **SIP Trunks** (`account_type: 'trunk'`) — full management in admin, customer portal is a placeholder.
-- **Admin suite** — customers, trunks, CDRs, rates, tiers, carriers, SIPp, DID search, user lookup.
-- **Call Quality** — platform-wide CDR quality analysis with MOS/jitter/packet-loss metrics.
-- **Troubleshooting** — native React SIP-trace search (`POST /homer/search`) with a
-  custom `<SipLadder>` diagram and inline packet-detail inspection. Grafana
-  (`/grafana/`) provides the optional deep-link dashboard. No Homer iframe.
-- **Documents** — shared document store with folder hierarchy.
-
-### Phase 2 / Not yet customer-facing
-
-- **API Calling** (`account_type: 'api'`) — `ApiDidsPage` is a placeholder. Admin-side
-  `CustomerApiSection` works for admin config. DID management exists in admin only.
-- **Customer self-service IVR/flow editing** — the Call Flow Builder is admin-only
-  today (`/flows` is `RequireAdmin`). Customers don't yet author their own flows;
-  admins build/publish on their behalf. (The legacy customer-facing `/ivr` page and
-  its `@dnd-kit` builder were removed.)
-- **UCaaS** (`ucaas_enabled: true`) — `CustomerUcaasSection` provides extension/voicemail
-  management for admin. The softphone widget (WebRTC/Verto) is referenced in nginx
-  (`/ws/verto/` proxy) but the softphone component itself is not in this codebase.
-
-### RCF customers specifically
-
-RCF customers (`account_type: 'rcf'`) see only: RCF page, API Docs, Call Quality,
-Troubleshooting, and Account in the sidebar. They never see SIP Trunks or API
-Calling (filtered in `Sidebar.tsx` against `user.account_type`), nor the admin-only
-Call Flow Builder (`/flows`, `RequireAdmin`).
+A product a customer is not entitled to is absent from their nav AND refused by
+its route guard AND refused by the server. An `rcf`-only customer sees RCF,
+Billing, Call Quality, the guides and their account — nothing else.
 
 ---
 
@@ -746,34 +643,26 @@ occurred three times in this codebase, always from the same mistake.**
 **Every hook call must appear unconditionally at the top of the component function,
 before any early returns, conditional renders, or derived values that depend on hooks.**
 
-This is the React rules-of-hooks invariant. Violating it causes React to lose
-track of hook call order between renders.
-
-### What triggers the bug
-
 ```typescript
 // WRONG — useState after an early return
 function MyComponent({ id }: { id: number | null }) {
   if (!id) return null;          // <-- early return
   const [value, setValue] = useState(''); // <-- hook after return = #310
-  ...
 }
-```
 
-```typescript
 // CORRECT
 function MyComponent({ id }: { id: number | null }) {
   const [value, setValue] = useState(''); // hook first
   if (!id) return null;                   // early return after hooks
-  ...
 }
 ```
 
 ### Where this has bitten us
 
-The `Sidebar` component has a comment explicitly warning about this. The SoftphoneWidget
-(referenced in memory, not currently in this repo) caused React #310 three separate
-times due to hooks placed after conditional early returns.
+`SoftphoneWidget` (`components/softphone/SoftphoneWidget.tsx`) caused #310 three
+times: it returns `null` for accounts without UCaaS and for users with no
+extension, and hooks were added below those returns. `Sidebar`, `ConferenceRoom`
+and `CustomerViewPicker` have the same shape (many hooks, then an early return).
 
 ### Checklist when adding hooks to an existing component
 
@@ -788,62 +677,46 @@ times due to hooks placed after conditional early returns.
      enabled: id !== null,   // query skips if id is null
    });
    ```
-4. After any changes, run `npm run lint` — `eslint-plugin-react-hooks` catches
-   most violations statically.
+4. Run `npx eslint src` — `eslint-plugin-react-hooks` catches most violations.
 
 ---
 
 ## 14. How to Add a New Page
 
-1. **Create the type** in `src/types/yourThing.ts`.
+1. **Types** in `src/types/yourThing.ts`; **API module** in `src/api/yourThing.ts`
+   using `apiRequest` (check the router for the verb and the path parameter).
 
-2. **Create the API module** in `src/api/yourThing.ts` using `apiRequest`:
+2. **Page** in `src/pages/YourThingPage.tsx` (hooks/styles/components in
+   `src/pages/your-thing/`):
    ```typescript
-   import { apiRequest } from './client';
-   import type { YourThing } from '../types/yourThing';
-
-   export async function listYourThings(): Promise<YourThing[]> {
-     return apiRequest('GET', '/your-things');
-   }
-   ```
-
-3. **Create the page component** in `src/pages/YourThingPage.tsx`:
-   ```typescript
-   import { useQuery } from '@tanstack/react-query';
-   import { listYourThings } from '../api/yourThing';
-   import { PageHeader } from '../components/layout/PageHeader';
-   import { Spinner } from '../components/ui/Spinner';
-
    export function YourThingPage() {
      // ALL hooks unconditionally at the top
+     const { effectiveUser, isAdmin } = useAuth();
+     const customerId = isAdmin ? undefined : effectiveUser?.customer_id ?? undefined;
      const { data, isLoading, isError } = useQuery({
-       queryKey: ['your-things'],
-       queryFn: listYourThings,
+       queryKey: ['your-things', customerId],
+       queryFn: () => listYourThings(customerId),
      });
+     const mayWrite = canWrite(effectiveUser);
 
      // Early returns only after all hooks
      if (isLoading) return <Spinner />;
      if (isError) return <div>Failed to load</div>;
-
-     return (
-       <>
-         <PageHeader title="Your Things" subtitle="..." />
-         {/* content */}
-       </>
-     );
+     return <PageHeader title="Your Things" subtitle="..." />;
    }
    ```
 
-4. **Register the route** in `src/App.tsx` inside the `RequireAuth > AppLayout`
-   subtree (or `RequireAdmin` if admin-only).
+3. **Entitlement**: if the page belongs to a product, add (or reuse) a predicate
+   in `components/auth/entitlements.ts` that mirrors the server's gate.
 
-5. **Add a nav item** to `allProductNavItems` or admin items in `Sidebar.tsx` if
-   the page needs sidebar navigation. Include `accountTypes` filter if relevant.
+4. **Route** in `src/App.tsx` under `RequireAuth`, inside
+   `<RequireProduct entitled={yourPredicate}>` (or `RequireAdmin`).
 
-6. **Run the type check** before pushing:
-   ```bash
-   cd docker/ui/app && npx tsc --noEmit
-   ```
+5. **Nav item** in `Sidebar.tsx` with the SAME predicate as `entitled`.
+
+6. **Colours**: theme tokens only (§15). Write controls: `canWrite(effectiveUser)`.
+
+7. **Check**: `npm run build` and `npx eslint src`. Never `tsc --noEmit`.
 
 ---
 
@@ -884,9 +757,9 @@ layout kit and `Select`. The authoritative rulebook is production's
 - **SVG:** colours in `fill=` / `stroke=` attributes are `var(--t-*)` strings
   (verified to resolve in Chrome); prefer `style` for new code.
 
-**Not yet at production parity** (see the PR description for the list): the
+**Not at production page parity (by decision, 2026-12-02):** the
 public home page and the pages production rebuilt on new APIs (dashboard,
 RCF console, Calls & Quality, Reporting, voicemail, IVR, My Account, docs)
 are this branch's own pages re-coloured, not production's page layouts;
-`HaArchitectureViz` keeps its dark-only palette; product copy still says
-"Shale" in places.
+`HaArchitectureViz` keeps its dark-only palette. The brand is **Granite
+CRAG** in every user-visible string.

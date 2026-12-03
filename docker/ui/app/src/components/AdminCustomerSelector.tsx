@@ -4,9 +4,8 @@
  * Non-admin users never see this component.
  */
 
-import { useQuery } from '@tanstack/react-query';
-import { listCustomers } from '../api/customers';
 import { useAuth } from '../contexts/useAuth';
+import { useCustomerOptions } from './useCustomerOptions';
 
 interface AdminCustomerSelectorProps {
   selectedCustomerId: number | undefined;
@@ -20,16 +19,14 @@ interface AdminCustomerSelectorProps {
 export function AdminCustomerSelector({ selectedCustomerId, onSelect, accent = 'var(--t-accent)', accountTypes }: AdminCustomerSelectorProps) {
   const { isAdmin } = useAuth();
 
-  const { data } = useQuery({
-    queryKey: ['customers-dropdown'],
-    queryFn: () => listCustomers({ limit: 500 }),
-    enabled: isAdmin,
-    staleTime: 60_000,
-  });
+  // Shared with the sidebar's customer-view picker (one query, one list).
+  const { customers: allCustomers } = useCustomerOptions(isAdmin);
 
   if (!isAdmin) return null;
 
-  const allCustomers = data?.items ?? [];
+  // The selected state tints the border with the caller's accent (any CSS
+  // colour, usually a theme token), mixed rather than string-concatenated.
+  const selectedBorder = `color-mix(in srgb, ${accent} 31%, transparent)`;
   const customers = accountTypes
     ? allCustomers.filter((c) => accountTypes.includes(c.account_type))
     : allCustomers;
@@ -62,7 +59,7 @@ export function AdminCustomerSelector({ selectedCustomerId, onSelect, accent = '
           fontSize: '0.85rem',
           padding: '8px 14px',
           borderRadius: 8,
-          border: `1px solid ${selectedCustomerId ? accent + '50' : 'var(--t-tint)'}`,
+          border: `1px solid ${selectedCustomerId ? selectedBorder : 'var(--t-tint)'}`,
           background: 'var(--t-canvas)',
           color: 'var(--t-text)',
           outline: 'none',
@@ -71,7 +68,7 @@ export function AdminCustomerSelector({ selectedCustomerId, onSelect, accent = '
           cursor: 'pointer',
         }}
         onFocus={(e) => { e.currentTarget.style.borderColor = accent; }}
-        onBlur={(e) => { e.currentTarget.style.borderColor = selectedCustomerId ? accent + '50' : 'var(--t-tint)'; }}
+        onBlur={(e) => { e.currentTarget.style.borderColor = selectedCustomerId ? selectedBorder : 'var(--t-tint)'; }}
       >
         <option value="">All Customers</option>
         {customers.map((c) => (

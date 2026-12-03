@@ -4,7 +4,7 @@
  * Presentational components import these instead of inlining big CSSProperties
  * blocks. Everything is themed off `GLASS.accent` (app blue) and can be
  * re-tinted via an `accent` argument to the builders. Mirrors the convention in
- * `pages/rcf-glass/styles.ts`.
+ * `pages/rcf/styles.ts`.
  */
 
 import type { CSSProperties } from 'react';

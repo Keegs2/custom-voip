@@ -2,21 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { listSippPresets } from '../../api/sipp';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
-import type { SippRunConfig } from '../../types/sipp';
+import type { SippRunConfig, SippPresetDefaults } from '../../types/sipp';
 
 interface SippPresetGridProps {
   isRunning: boolean;
   onRun: (config: Partial<SippRunConfig>, presetId: number) => void;
 }
 
-interface PresetDefaults {
-  target?: string;
-  rate?: number;
-  calls?: number;
-  timeout?: number;
-  duration?: number;
-  [key: string]: unknown;
-}
 
 const PRESET_ACCENT = 'var(--t-accent-line)';
 
@@ -59,7 +51,8 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {presets.map((preset) => {
-        const d = (preset.defaults ?? {}) as PresetDefaults;
+        // `GET /sipp/presets` shape: call_rate / call_limit / duration_seconds / scenario.
+        const d: SippPresetDefaults = preset.defaults ?? {};
 
         return (
           <div
@@ -137,10 +130,10 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
                 border: '1px solid var(--t-line-soft)',
               }}
             >
-              <ParamRow label="Target" value={String(d.target ?? '--')} />
-              <ParamRow label="Rate" value={`${d.rate ?? '--'} CPS`} />
-              <ParamRow label="Calls" value={String(d.calls ?? '--')} />
-              <ParamRow label="Timeout" value={`${d.timeout ?? '--'}s`} />
+              <ParamRow label="Rate" value={`${d.call_rate ?? '—'} CPS`} />
+              <ParamRow label="Calls" value={String(d.call_limit ?? '—')} />
+              <ParamRow label="Timeout" value={d.duration_seconds != null ? `${d.duration_seconds}s` : '—'} />
+              <ParamRow label="Target" value="Set on the runner" />
             </div>
 
             <div style={{ marginTop: 'auto' }}>
@@ -151,10 +144,10 @@ export function SippPresetGrid({ isRunning, onRun }: SippPresetGridProps) {
                   onRun(
                     {
                       preset_id: preset.id,
-                      remote_host: String(d.target ?? '9196'),
-                      call_rate: Number(d.rate ?? 100),
-                      call_limit: Number(d.calls ?? 1000),
-                      duration_seconds: Number(d.timeout ?? 60),
+                      call_rate: Number(d.call_rate ?? 1),
+                      call_limit: Number(d.call_limit ?? 1),
+                      duration_seconds: Number(d.duration_seconds ?? 10),
+                      scenario: d.scenario ?? null,
                     },
                     preset.id,
                   )

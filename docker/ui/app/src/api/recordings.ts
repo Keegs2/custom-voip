@@ -39,16 +39,39 @@ export async function getRecording(id: number): Promise<Recording> {
   return apiRequest('GET', `/recordings/${id}`);
 }
 
+/** A short-lived, single-recording stream URL (contract C5). */
+export interface RecordingPlayback {
+  /** Browser-requestable URL (already `/api`-prefixed) for `<audio src>` or a download href. */
+  url: string;
+  /** Epoch ms after which the URL's token is no longer accepted. */
+  expires_at: number;
+}
+
 /**
- * Absolute href for a recording's audio. The endpoint replies 307 → presigned
- * object-store URL; the browser follows the redirect transparently, so this URL
- * can be used directly as an <audio src> or a download link.
+ * `POST /recordings/{id}/playback-token` (Bearer) →
+ * `{ stream_url: "/recordings/{id}/stream?t=<token>", expires_in: 120 }`.
  *
- * The Bearer token cannot ride a plain media element request, so the token is
- * carried as a query param the API also accepts for this read-only audio route.
+ * A media element cannot send an Authorization header, so playback uses a
+ * purpose-built token instead of the session JWT: it is bound to this one
+ * recording and the caller's customer, carries no role, and lives 120 s.
+ * The session token is NEVER put in a URL.
+ *
+ * Mint one at the moment of use (on Play / Download click) — never ahead of
+ * time for a whole list.
  */
-export function recordingAudioUrl(id: number): string {
-  const token = localStorage.getItem('auth_token');
-  const suffix = token ? `?token=${encodeURIComponent(token)}` : '';
-  return `/api/recordings/${id}/audio${suffix}`;
+export async function getRecordingPlayback(id: number): Promise<RecordingPlayback> {
+  const res = await apiRequest<{ stream_url: string; expires_in: number }>(
+    'POST',
+    `/recordings/${id}/playback-token`,
+  );
+  return {
+    url: toProxiedUrl(res.stream_url),
+    expires_at: Date.now() + (res.expires_in ?? 120) * 1000,
+  };
+}
+
+/** `/recordings/…` (API path) → `/api/recordings/…` (what the browser requests). */
+function toProxiedUrl(streamUrl: string): string {
+  if (streamUrl.startsWith('/api/')) return streamUrl;
+  return `/api${streamUrl.startsWith('/') ? '' : '/'}${streamUrl}`;
 }

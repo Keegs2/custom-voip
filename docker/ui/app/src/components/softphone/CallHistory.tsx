@@ -173,6 +173,8 @@ export function CallHistory() {
                     {canCallBack && (
                       <button
                         type="button"
+                        // makeCall never rejects: a failed start is rolled back
+                        // and toasted inside the softphone context.
                         onClick={() => void makeCall(remoteParty)}
                         aria-label={`Call back ${remoteParty}`}
                         className="sp-callback-btn"

@@ -1,5 +1,6 @@
 import { apiRequest } from './client';
 import type {
+  DidReleaseRequestResult,
   DidInventoryItem,
   DidInventoryListParams,
   DidInventoryListResponse,
@@ -128,6 +129,23 @@ export async function unassignDid(did: string): Promise<DidInventoryItem> {
 }
 
 /**
+ * POST /numbers/{did}/release-request → 202
+ * Customer endpoint — asks for one of the customer's ASSIGNED numbers to be
+ * released. Nothing is unassigned: the number keeps working and the request
+ * is recorded for an administrator (who releases it with `unassignDid`).
+ * Idempotent (asking again keeps the first request time).
+ *
+ * 404 → not a number assigned to the caller's customer. 503 → release
+ * requests are not available on this deployment yet.
+ */
+export async function requestDidRelease(did: string): Promise<DidReleaseRequestResult> {
+  return apiRequest<DidReleaseRequestResult>(
+    'POST',
+    `/numbers/${encodeURIComponent(did)}/release-request`,
+  );
+}
+
+/**
  * POST /numbers/{did}/allocation
  * Admin endpoint — changes which environment owns a DID for call routing
  * (prod / sandbox / reserved). Returns the updated inventory row.
@@ -148,17 +166,26 @@ export async function setDidAllocation(
   );
 }
 
+/** Products a customer can request a number for (`NumberRequest.product_type`). */
+export type RequestableProduct = 'rcf' | 'trunk' | 'api';
+
 /**
  * POST /numbers/{did}/request
- * Customer endpoint — customer requests a specific available DID.
+ * Customer endpoint — asks for a specific available number. The row becomes
+ * `reserved` ("Pending approval" in the UI): it is held for the customer but
+ * CANNOT be used by any product until an admin assigns it.
+ *
+ * 409 → no longer available. 429 → the customer already has the maximum of
+ * pending requests (5). The thrown `ApiError` carries the status.
  */
 export async function requestDid(
   did: string,
+  productType: RequestableProduct,
   notes?: string,
 ): Promise<DidInventoryItem> {
   return apiRequest<DidInventoryItem>(
     'POST',
     `/numbers/${encodeURIComponent(did)}/request`,
-    notes !== undefined ? { notes } : undefined,
+    { product_type: productType, ...(notes !== undefined ? { notes } : {}) },
   );
 }

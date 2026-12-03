@@ -19,6 +19,7 @@ import type {
 } from '../../../types/calendar';
 import { conferencingLabel, PROVIDER_META } from '../providerMeta';
 import { detailFieldLabel, joinButton } from '../styles';
+import { httpsUrl } from '../../../utils/safeUrl';
 
 interface EventDetailPanelProps {
   event: CalendarEvent | null;
@@ -114,7 +115,11 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
   if (!event) return null;
 
   const meta = PROVIDER_META[event.provider];
-  const joinUrl = event.conferencing?.join_url ?? null;
+  // Both URLs come from the calendar provider (the join URL is whatever the
+  // event's organiser entered). They become links ONLY when they are absolute
+  // https: URLs — never javascript:, data:, or any other scheme.
+  const joinUrl = httpsUrl(event.conferencing?.join_url);
+  const eventLink = httpsUrl(event.html_link);
   const accent = event.color ?? GLASS.accent;
 
   return (
@@ -361,10 +366,10 @@ export function EventDetailPanel({ event, onClose }: EventDetailPanelProps) {
         </div>
 
         {/* Footer — open in provider */}
-        {event.html_link && (
+        {eventLink && (
           <div style={{ padding: '14px 24px', borderTop: '1px solid var(--t-line)' }}>
             <a
-              href={event.html_link}
+              href={eventLink}
               target="_blank"
               rel="noopener noreferrer"
               style={{

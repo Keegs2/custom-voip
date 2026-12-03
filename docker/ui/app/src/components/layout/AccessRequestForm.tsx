@@ -460,7 +460,7 @@ function Step1({ data, errors, onChange }: Step1Props) {
         <Field label="Current carrier" error={errors.current_carrier}>
           <StyledInput
             type="text"
-            placeholder="e.g. AT&T, Lumen, Verizon"
+            placeholder="Your current phone company"
             value={data.current_carrier}
             onChange={(e) => onChange('current_carrier', e.target.value)}
             hasError={!!errors.current_carrier}
@@ -809,7 +809,7 @@ export function AccessRequestForm() {
               userSelect: 'none',
             }}
           >
-            New to Granite Shale?
+            New to Granite CRAG?
           </span>
 
           <button

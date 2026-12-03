@@ -42,7 +42,7 @@ export function DidSectionHeader({ title, count, countLabel, right }: { title: s
 const STATUS_STYLES: Record<DidInventoryItem['status'], { bg: string; color: string; border: string; label: string }> = {
   available:   { bg: 'color-mix(in srgb, var(--t-accent) 12%, transparent)',  color: 'var(--t-accent-text)', border: 'color-mix(in srgb, var(--t-accent) 30%, transparent)',  label: 'Available' },
   assigned:    { bg: 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)',   color: 'var(--t-ok-fg)', border: 'color-mix(in srgb, var(--t-ok-solid) 30%, transparent)',   label: 'Assigned' },
-  reserved:    { bg: 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)',  color: 'var(--t-warn-fg)', border: 'color-mix(in srgb, var(--t-warn-solid) 30%, transparent)',  label: 'Pending Approval' },
+  reserved:    { bg: 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)',  color: 'var(--t-warn-fg)', border: 'color-mix(in srgb, var(--t-warn-solid) 30%, transparent)',  label: 'Pending approval' },
   porting_in:  { bg: 'color-mix(in srgb, var(--t-violet) 12%, transparent)',  color: 'var(--t-violet)', border: 'color-mix(in srgb, var(--t-violet) 30%, transparent)', label: 'Porting In' },
   porting_out: { bg: 'color-mix(in srgb, var(--t-violet) 12%, transparent)',  color: 'var(--t-violet)', border: 'color-mix(in srgb, var(--t-violet) 30%, transparent)', label: 'Porting Out' },
   suspended:   { bg: 'color-mix(in srgb, var(--t-danger-solid) 12%, transparent)',   color: 'var(--t-danger-fg)', border: 'color-mix(in srgb, var(--t-danger-solid) 30%, transparent)',  label: 'Suspended' },

@@ -11,13 +11,11 @@
  *
  * React #310: every hook is called unconditionally at the top, before any early
  * return or conditional.
- *
- * NOTE: `PortalHeader` is re-exported here (it lives in `rcf/PortalHeader`)
- * because four other pages import it from `./RcfPage` — keep that path stable.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/useAuth';
+import { canWrite } from '../components/auth/entitlements';
 import { AdminCustomerSelector } from '../components/AdminCustomerSelector';
 import type { RcfEntry } from '../types/rcf';
 import { RcfCard } from './RcfCard';
@@ -34,15 +32,16 @@ import { CallActivityTab } from './rcf/components/activity/CallActivityTab';
 import { DIDManagementTab } from './rcf/components/dids/DidManagementTab';
 import { GlassPanel } from '../components/glass/GlassCard';
 
-export { PortalHeader } from './rcf/PortalHeader';
 
 export function RcfPage() {
   // ── All hooks unconditionally at top (React #310) ───────────────────────────
-  const { user, isAdmin } = useAuth();
+  // `effectiveUser` = who the page renders for: the signed-in user, or the
+  // previewed customer while an admin is in customer view.
+  const { effectiveUser, isAdmin } = useAuth();
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('numbers');
   const [adminSelectedCustomer, setAdminSelectedCustomer] = useState<number | undefined>(undefined);
-  const customerId = isAdmin ? adminSelectedCustomer : (user?.customer_id ?? undefined);
+  const customerId = isAdmin ? adminSelectedCustomer : (effectiveUser?.customer_id ?? undefined);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -70,11 +69,10 @@ export function RcfPage() {
   useEffect(() => () => { if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current); }, []);
 
   // ── Derived (non-hook) ──────────────────────────────────────────────────────
-  const role = user?.role ?? 'user';
-  const canEdit = role !== 'readonly';
-  const useCardView = !isAdmin && role !== 'readonly' && serverTotal <= 10;
+  const canEdit = canWrite(effectiveUser);
+  const useCardView = !isAdmin && canEdit && serverTotal <= 10;
   const filterActive = !!(searchQuery || npaFilter.length === 3);
-  const pageTitle = user?.customer_name ? `${user.customer_name}'s Numbers` : 'Remote Call Forwarding';
+  const pageTitle = effectiveUser?.customer_name ? `${effectiveUser.customer_name}'s Numbers` : 'Remote Call Forwarding';
 
   // ── Handlers ────────────────────────────────────────────────────────────────
   function handleSearchInput(value: string) {
@@ -203,7 +201,7 @@ export function RcfPage() {
       {activeTab === 'activity' && <CallActivityTab customerId={customerId} />}
 
       {/* ── DID Management tab ── */}
-      {activeTab === 'dids' && <DIDManagementTab customerId={customerId} onSwitchTab={setActiveTab} />}
+      {activeTab === 'dids' && <DIDManagementTab customerId={customerId} canEdit={canEdit} onSwitchTab={setActiveTab} />}
     </div>
   );
 }

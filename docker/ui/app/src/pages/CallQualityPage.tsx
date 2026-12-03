@@ -1,5 +1,8 @@
 /**
- * CallQualityPage — platform-wide SIP call quality analysis.
+ * CallQualityPage — SIP call quality analysis: platform-wide for admins, the
+ * customer's own calls for everyone else (the API scopes the records to the
+ * caller's customer and withholds the internal fields — carrier, cost, rate,
+ * margin, node — from non-admins; this page does not render them either).
  *
  * THIN page: composition + top-level state only. Everything else lives in the
  * co-located feature folder (see docs/FRONTEND_GLASS_REFACTOR.md):
@@ -17,8 +20,10 @@
  * NOT mount its own. React #310: every hook sits unconditionally at the top.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { GLASS } from '../components/glass/glass';
+import { useAuth } from '../contexts/useAuth';
+import { trunksEntitled } from '../components/auth/entitlements';
 import { IconSignal } from '../components/icons/ProductIcons';
 import type { Cdr } from '../types/cdr';
 import { useCallQuality, useReferenceData } from './call-quality/hooks';
@@ -37,9 +42,22 @@ export function CallQualityPage() {
   const [filters, setFilters] = useState<FilterState>(getDefaultFilters);
   const [appliedFilters, setAppliedFilters] = useState<FilterState>(getDefaultFilters);
   const [selectedCdr, setSelectedCdr] = useState<Cdr | null>(null);
+  const { isAdmin, effectiveUser } = useAuth();
 
-  const { customers, trunks } = useReferenceData(filters.customerId);
-  const { cdrData, allCdrs, overviewStats, mosPts, plPts, jPts, isLoading, isError, refetch } = useCallQuality(appliedFilters);
+  // A customer (or an admin in customer view) sees exactly ONE customer's
+  // calls: theirs. Only an admin outside customer view chooses a customer.
+  const ownCustomerId = isAdmin ? null : (effectiveUser?.customer_id ?? null);
+  const showTrunkFilter = trunksEntitled(effectiveUser, isAdmin);
+
+  const { customers, trunks } = useReferenceData(
+    isAdmin ? filters.customerId : ownCustomerId,
+    { customers: isAdmin, trunks: showTrunkFilter },
+  );
+  const scopedFilters = useMemo<FilterState>(
+    () => (isAdmin ? appliedFilters : { ...appliedFilters, customerId: ownCustomerId }),
+    [isAdmin, appliedFilters, ownCustomerId],
+  );
+  const { cdrData, allCdrs, overviewStats, mosPts, plPts, jPts, isLoading, isError, refetch } = useCallQuality(scopedFilters);
 
   const patchFilters = useCallback((patch: Partial<FilterState>) => {
     setFilters((prev) => {
@@ -81,7 +99,9 @@ export function CallQualityPage() {
         </div>
         <h1 style={heroTitle()}>SIP Quality Analysis</h1>
         <p style={heroSubtitle}>
-          Platform-wide call quality, RTP diagnostics, and per-call SIP detail. Filter by customer, trunk, number, or date — then drill into any CDR.
+          {isAdmin
+            ? 'Platform-wide call quality, RTP diagnostics, and per-call SIP detail. Filter by customer, trunk, number, or date — then drill into any call.'
+            : 'Call quality and RTP diagnostics for your calls. Filter by number or date — then drill into any call.'}
         </p>
       </header>
 
@@ -91,6 +111,8 @@ export function CallQualityPage() {
         onPatch={patchFilters}
         customers={customers}
         trunks={trunks}
+        showCustomerFilter={isAdmin}
+        showTrunkFilter={showTrunkFilter}
         isLoading={isLoading}
         onSearch={handleSearch}
         onReset={handleReset}
@@ -111,13 +133,14 @@ export function CallQualityPage() {
       <CdrSection
         cdrs={allCdrs}
         customers={customers}
+        showCustomer={isAdmin}
         isLoading={isLoading}
         onSelect={handleSelect}
         selectedUuid={selectedCdr?.uuid ?? null}
       />
 
       {/* Detail drawer */}
-      {selectedCdr && <CallDetailPanel cdr={selectedCdr} onClose={handleClose} />}
+      {selectedCdr && <CallDetailPanel cdr={selectedCdr} isAdmin={isAdmin} onClose={handleClose} />}
     </div>
   );
 }

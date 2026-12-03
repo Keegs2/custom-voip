@@ -1,15 +1,17 @@
 /**
- * Hero — the Granite Shale branded marketing header: animated glowing logo with
- * a scan-line overlay, the gradient tagline, and the subtitle. Purely
- * presentational. The float/glow/hover animations live in index.css
- * (`.dash-shale-hero*`, `.dash-scan-line`); this component only owns layout.
+ * Hero — the Granite CRAG branded marketing header: the CRAG mark + wordmark
+ * lockup (the same transparent cube mark the sidebar uses, set large), the
+ * tagline and the subtitle. Purely presentational. The float/glow/hover
+ * animations live in styles/unified-extras.css (`.dash-brand-hero*`); this
+ * component only owns layout.
  */
 
 import {
   heroWrap,
-  heroImageWrap,
-  heroImage,
-  heroScanLine,
+  heroLockup,
+  heroMark,
+  heroWordmark,
+  heroWordmarkDim,
   heroTitle,
   heroTitleAccent,
   heroSubtitle,
@@ -19,20 +21,22 @@ export function Hero() {
   return (
     <header className="animate-fade-in-up" style={heroWrap}>
       {/*
-        Two-layer structure (kept from the original):
-          .dash-shale-hero-wrap → outer; owns the hover 3D rotate
-          img.dash-shale-hero   → inner; owns the glow + float animation
+        Two-layer structure:
+          .dash-brand-hero-wrap → outer; owns the hover 3D rotate
+          .dash-brand-hero      → inner; owns the glow + float animation
         Separate elements prevent the hover transform and the float transform
         from fighting over the same CSS property.
       */}
-      <div className="dash-shale-hero-wrap" style={heroImageWrap}>
-        <img
-          src="/shale_logo.png"
-          alt="Granite Shale — Distributed Voice Infrastructure"
-          className="dash-shale-hero"
-          style={heroImage}
-        />
-        <div className="dash-scan-line" style={heroScanLine} />
+      <div className="dash-brand-hero-wrap">
+        <div className="dash-brand-hero" style={heroLockup} role="img" aria-label="Granite CRAG">
+          <picture>
+            <source srcSet="/crag-mark.webp" type="image/webp" />
+            <img src="/crag-mark.png" alt="" width={96} height={96} decoding="async" style={heroMark} />
+          </picture>
+          <span style={heroWordmark} aria-hidden="true">
+            <span style={heroWordmarkDim}>GRANITE</span> CRAG
+          </span>
+        </div>
       </div>
 
       <h1 className="animate-fade-in-up animation-delay-200" style={heroTitle}>

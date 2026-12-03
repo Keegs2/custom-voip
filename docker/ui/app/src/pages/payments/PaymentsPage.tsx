@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { DemoBadge } from '../../components/payments/DemoBadge';
 import {
+  usePaymentsStatus,
   useBalance,
   useLedger,
   usePaymentMethods,
@@ -61,13 +62,21 @@ export function PaymentsPage() {
   const [addCardOpen, setAddCardOpen] = useState(false);
   const [addFundsOpen, setAddFundsOpen] = useState(false);
 
+  // Who may use the simulated payments (contract C6). Mutation controls are
+  // rendered only when the server says this account can: admins and demo
+  // customers. Everyone else gets the read-only ledger view.
+  const { canMutate, demoMode } = usePaymentsStatus();
+
   const balanceQ = useBalance();
   const ledgerQ = useLedger(LEDGER_LIMIT);
-  const methodsQ = usePaymentMethods();
-  const autoRechargeQ = useAutoRecharge();
-  const invoicesQ = useInvoices();
-  const usageQ = useUsage();
-  const mppQ = useMppSessions();
+  // Everything under /payments (except /status) answers 404 while the
+  // simulated rails are switched off, so those reads only run in demo mode.
+  // Balance and ledger come from the billing API and always load.
+  const methodsQ = usePaymentMethods(demoMode);
+  const autoRechargeQ = useAutoRecharge(demoMode);
+  const invoicesQ = useInvoices(demoMode);
+  const usageQ = useUsage(demoMode);
+  const mppQ = useMppSessions(canMutate);
 
   const addCard = useAddCard(() => setAddCardOpen(false));
   const deleteCard = useDeleteCard();
@@ -84,7 +93,7 @@ export function PaymentsPage() {
   if (balanceQ.isLoading) {
     return (
       <>
-        <PageHeader title="Billing & Payments" subtitle="Your prepaid balance, payment methods, and how our rails settle." />
+        <PageHeader title="Billing & Payments" subtitle="Demo — simulated payments." actions={<DemoBadge />} />
         <PageLoading />
       </>
     );
@@ -93,7 +102,7 @@ export function PaymentsPage() {
   if (balanceQ.isError) {
     return (
       <>
-        <PageHeader title="Billing & Payments" subtitle="Your prepaid balance, payment methods, and how our rails settle." />
+        <PageHeader title="Billing & Payments" subtitle="Demo — simulated payments." actions={<DemoBadge />} />
         <PageError message={(balanceQ.error as Error)?.message ?? 'The billing service is unavailable. Try again shortly.'} />
       </>
     );
@@ -103,7 +112,13 @@ export function PaymentsPage() {
     <>
       <PageHeader
         title="Billing & Payments"
-        subtitle="Your live prepaid balance, payment methods, auto-recharge, and machine-payment rails — all settling against one real-time ledger."
+        subtitle={
+          canMutate
+            ? 'Demo — simulated payments. Your prepaid balance, payment methods, auto-recharge and machine-payment rails, settling against one ledger. No real money moves.'
+            : demoMode
+              ? 'Demo — simulated payments. Your prepaid balance and account activity. Funding controls are not enabled for this account.'
+              : 'Your prepaid balance and account activity. Simulated payments are switched off on this platform.'
+        }
         actions={<DemoBadge />}
       />
 
@@ -113,50 +128,62 @@ export function PaymentsPage() {
           balance={balance}
           currency={currency}
           autoRecharge={autoRechargeQ.data}
-          onAddFunds={() => setAddFundsOpen(true)}
+          onAddFunds={canMutate ? () => setAddFundsOpen(true) : undefined}
           isFetching={balanceQ.isFetching}
         />
 
-        {/* Machine payments — the frontier story */}
-        <SectionLabel text="Machine payments — the frontier rail" />
-        <X402Visualizer state={x402.state} onRun={x402.run} onReset={x402.reset} />
-        <MppAgentTab sessions={mppQ.data ?? []} />
+        {/* Machine payments — simulators; every action in them is a mutation */}
+        {canMutate && (
+          <>
+            <SectionLabel text="Machine payments — the frontier rail" />
+            <X402Visualizer state={x402.state} onRun={x402.run} onReset={x402.reset} />
+            <MppAgentTab sessions={mppQ.data ?? []} />
+          </>
+        )}
 
         {/* Ledger */}
         <SectionLabel text="Activity" />
         <LedgerCard entries={ledgerQ.data ?? []} isLoading={ledgerQ.isLoading} />
 
-        {/* Methods + auto-recharge */}
-        <SectionLabel text="Funding" />
-        <PaymentMethods
-          methods={methods}
-          onAdd={() => setAddCardOpen(true)}
-          onDelete={(id) => deleteCard.mutate(id)}
-          deletingId={deleteCard.isPending ? (deleteCard.variables ?? null) : null}
-        />
-        <AutoRechargeCard
-          settings={autoRechargeQ.data}
-          methods={methods}
-          onSave={(u) => updateAutoRecharge.mutate(u)}
-          saving={updateAutoRecharge.isPending}
-        />
+        {/* Cards, auto-recharge, usage and invoices exist only on the simulated
+            rails: with demo mode off the API has nothing to return for them. */}
+        {demoMode && (
+          <>
+          {/* Methods + auto-recharge */}
+          <SectionLabel text="Funding" />
+          <PaymentMethods
+            methods={methods}
+            onAdd={canMutate ? () => setAddCardOpen(true) : undefined}
+            onDelete={canMutate ? (id) => deleteCard.mutate(id) : undefined}
+            deletingId={deleteCard.isPending ? (deleteCard.variables ?? null) : null}
+          />
+          {canMutate && (
+            <AutoRechargeCard
+              settings={autoRechargeQ.data}
+              methods={methods}
+              onSave={(u) => updateAutoRecharge.mutate(u)}
+              saving={updateAutoRecharge.isPending}
+            />
+          )}
 
-        {/* Usage + invoices */}
-        <SectionLabel text="Usage & invoices" />
-        {usageQ.data && <UsageCard usage={usageQ.data} />}
-        <InvoicesCard invoices={invoicesQ.data ?? []} />
+          {/* Usage + invoices */}
+          <SectionLabel text="Usage & invoices" />
+          {usageQ.data && <UsageCard usage={usageQ.data} />}
+          <InvoicesCard invoices={invoicesQ.data ?? []} />
+          </>
+        )}
       </div>
 
-      {/* Modals */}
+      {/* Modals — only reachable from the controls above, i.e. when canMutate */}
       <AddCardModal
-        open={addCardOpen}
+        open={canMutate && addCardOpen}
         onClose={() => setAddCardOpen(false)}
         onSubmit={(input) => addCard.mutate(input)}
         submitting={addCard.isPending}
         firstCard={methods.length === 0}
       />
       <AddFundsModal
-        open={addFundsOpen}
+        open={canMutate && addFundsOpen}
         onClose={() => setAddFundsOpen(false)}
         methods={methods}
         onSubmit={(body) => topupM.mutate(body)}

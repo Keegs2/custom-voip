@@ -35,6 +35,12 @@ interface ReadingPaneProps {
   onPlay: () => void;
   onCallBack: () => void;
   onToggleSave: () => void;
+  /**
+   * False for a read-only account: the message can be played and called
+   * back, but not saved, deleted, restored or purged (the server refuses
+   * those writes).
+   */
+  canWrite: boolean;
   onDelete: () => void;
   deleting: boolean;
   onRestore: () => void;
@@ -52,6 +58,7 @@ export function ReadingPane({
   onPlay,
   onCallBack,
   onToggleSave,
+  canWrite,
   onDelete,
   deleting,
   onRestore,
@@ -72,7 +79,7 @@ export function ReadingPane({
     if (detail?.transcript?.status === 'done' && detail.transcript.text) {
       lines.push('', 'Transcript:', detail.transcript.text);
     } else {
-      lines.push('', '(Audio is encrypted — open it in the revup portal to listen.)');
+      lines.push('', '(Audio is encrypted — open it in the Granite CRAG portal to listen.)');
     }
     return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\n'))}`;
   }, [displayName, message, detail]);
@@ -116,17 +123,19 @@ export function ReadingPane({
           disabled={!canCallBack}
           title={canCallBack ? 'Call back' : 'Softphone not connected'}
         />
-        <ActionButton
-          icon={<Star size={15} fill={message.is_saved ? ACCENT : 'none'} />}
-          label={message.is_saved ? 'Saved' : 'Save'}
-          onClick={onToggleSave}
-          active={message.is_saved}
-        />
+        {canWrite && (
+          <ActionButton
+            icon={<Star size={15} fill={message.is_saved ? ACCENT : 'none'} />}
+            label={message.is_saved ? 'Saved' : 'Save'}
+            onClick={onToggleSave}
+            active={message.is_saved}
+          />
+        )}
         <a href={forwardHref} style={{ textDecoration: 'none' }}>
           <ActionButton icon={<Forward size={15} />} label="Forward" onClick={() => undefined} asChild />
         </a>
         <div style={{ flex: 1 }} />
-        {isTrash ? (
+        {canWrite && (isTrash ? (
           <>
             <ActionButton
               icon={<RotateCcw size={15} />}
@@ -150,7 +159,7 @@ export function ReadingPane({
             disabled={deleting}
             danger
           />
-        )}
+        ))}
       </div>
     </>
   );

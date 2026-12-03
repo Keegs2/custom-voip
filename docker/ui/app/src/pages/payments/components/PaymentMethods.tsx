@@ -15,8 +15,9 @@ import type { PaymentMethod } from '../../../types/payments';
 
 interface PaymentMethodsProps {
   methods: PaymentMethod[];
-  onAdd: () => void;
-  onDelete: (id: number | string) => void;
+  /** Omit both to make the list read-only (no add / remove controls). */
+  onAdd?: () => void;
+  onDelete?: (id: number | string) => void;
   deletingId?: number | string | null;
 }
 
@@ -34,10 +35,12 @@ export function PaymentMethods({ methods, onAdd, onDelete, deletingId }: Payment
             Card details are collected only inside a Stripe-hosted element. We store nothing but the <code style={{ fontFamily: 'ui-monospace, monospace', color: GLASS.accentText }}>pm_…</code> token — never a card number.
           </p>
         </div>
-        <button type="button" onClick={onAdd} style={ghostBtn(GLASS.accent, true)}>
-          <IconPlus />
-          Add card
-        </button>
+        {onAdd && (
+          <button type="button" onClick={onAdd} style={ghostBtn(GLASS.accent, true)}>
+            <IconPlus />
+            Add card
+          </button>
+        )}
       </div>
 
       {methods.length === 0 ? (
@@ -73,7 +76,7 @@ export function PaymentMethods({ methods, onAdd, onDelete, deletingId }: Payment
                   )}
                 </div>
               </div>
-              <button
+              {onDelete && <button
                 type="button"
                 onClick={() => onDelete(m.id)}
                 disabled={deletingId === m.id}
@@ -96,7 +99,7 @@ export function PaymentMethods({ methods, onAdd, onDelete, deletingId }: Payment
                 }}
               >
                 <IconTrash />
-              </button>
+              </button>}
             </div>
           ))}
         </div>

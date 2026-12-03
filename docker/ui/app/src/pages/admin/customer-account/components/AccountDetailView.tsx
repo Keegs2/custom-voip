@@ -28,7 +28,11 @@ interface AccountDetailViewProps {
 
 export function AccountDetailView({ customer, onEdit, onDelete }: AccountDetailViewProps) {
   const { data: tierData, isLoading: tierLoading } = useCustomerTierLine(customer.id);
-  const tier = tierData?.tier;
+  // One CPS tier per product line (contract C6): show each that is assigned.
+  const tierLines = [
+    { label: 'Trunk CPS Tier', tier: tierData?.trunk_tier ?? null },
+    { label: 'API CPS Tier', tier: tierData?.api_tier ?? null },
+  ].filter((line) => line.tier !== null);
 
   const headerAccent = accountAccent(customer.account_type);
 
@@ -47,14 +51,14 @@ export function AccountDetailView({ customer, onEdit, onDelete }: AccountDetailV
           <Spinner size="xs" /> Loading tier…
         </div>
       )}
-      {!tierLoading && tier && (
-        <div style={tierLineRow}>
-          <span style={tierLineLabel}>CPS Tier:</span>
+      {!tierLoading && tierLines.map(({ label, tier }) => tier && (
+        <div key={label} style={tierLineRow}>
+          <span style={tierLineLabel}>{label}:</span>
           <span style={{ color: GLASS.text, fontWeight: 600 }}>{tier.name}</span>
           <span style={{ color: GLASS.textFaint }}>—</span>
           <span>{tier.cps_limit} CPS</span>
         </div>
-      )}
+      ))}
 
       {/* Service sections — each section's internal accent matches its panel */}
       {showRcf && (

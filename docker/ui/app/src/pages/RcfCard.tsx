@@ -11,6 +11,7 @@ import { useState } from 'react';
 import type { RcfEntry } from '../types/rcf';
 import { Spinner } from '../components/ui/Spinner';
 import { useAuth } from '../contexts/useAuth';
+import { canWrite } from '../components/auth/entitlements';
 import { fmt } from '../utils/format';
 import { GlassCard, GlassChip } from '../components/glass/GlassCard';
 import { GLASS, hexToRgba } from '../components/glass/glass';
@@ -326,9 +327,12 @@ function RcfNameField({ entry, canEdit }: { entry: RcfEntry; canEdit: boolean })
 
 export function RcfCard({ entry, pendingValue, onPendingChange }: RcfCardProps) {
   // ALL hooks unconditionally at the top (React #310)
-  const { user } = useAuth();
+  // `isAdmin` is false while an admin is in customer view, so the card shows
+  // exactly what the customer sees (no customer chip); the raw role is never
+  // consulted here.
+  const { effectiveUser, isAdmin } = useAuth();
   const { enabled, isPending: enablePending, toggle: toggleEnabled } = useEnableToggle(entry);
-  const canEdit = user?.role !== 'readonly';
+  const canEdit = canWrite(effectiveUser);
 
   // Enabled lines glow in the app accent; disabled lines fade to faint.
   const accent = enabled ? BLUE : GLASS.textFaint;
@@ -340,7 +344,7 @@ export function RcfCard({ entry, pendingValue, onPendingChange }: RcfCardProps) 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
           <GlassChip label={enablePending ? '…' : enabled ? 'Active' : 'Disabled'} color={enabled ? BLUE : GLASS.danger} dot />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {entry.customer_name && user?.role === 'admin' && <GlassChip label={entry.customer_name} color={GLASS.accentText} />}
+            {entry.customer_name && isAdmin && <GlassChip label={entry.customer_name} color={GLASS.accentText} />}
             <BlueToggle
               checked={enabled}
               disabled={!canEdit}

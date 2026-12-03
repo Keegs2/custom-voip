@@ -20,7 +20,7 @@ function formatPhoneNumber(did: string): string {
 type ConvType = 'direct' | 'group';
 
 export function NewConversationModal({ onClose, onCreated }: NewConversationModalProps) {
-  const { user } = useAuth();
+  const { user, effectiveUser } = useAuth();
 
   const [convType, setConvType] = useState<ConvType>('direct');
   const [groupName, setGroupName] = useState('');
@@ -36,7 +36,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
   /* ─── Load directory ─────────────────────────────────────── */
 
   useEffect(() => {
-    const custParam = user?.customer_id ? `&customer_id=${user.customer_id}` : '';
+    const custParam = effectiveUser?.customer_id ? `&customer_id=${effectiveUser.customer_id}` : '';
     void apiRequest<Record<string, unknown>[]>('GET', `/extensions/directory?include_presence=true${custParam}`)
       .then((raw) => {
         // Map API shape to DirectoryUser: API returns {id, extension, display_name, user_name, assigned_did, ...}
@@ -56,7 +56,7 @@ export function NewConversationModal({ onClose, onCreated }: NewConversationModa
       });
     // Focus search on open
     setTimeout(() => searchRef.current?.focus(), 80);
-  }, [user?.id, user?.customer_id]);
+  }, [user?.id, effectiveUser?.customer_id]);
 
   /* ─── Filter users ───────────────────────────────────────── */
 

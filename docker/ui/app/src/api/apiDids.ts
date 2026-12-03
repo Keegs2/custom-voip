@@ -37,20 +37,31 @@ export async function listApiDids(params: ApiDidsListParams = {}): Promise<ApiDi
   };
 }
 
-export async function getApiDid(id: number): Promise<ApiDid> {
-  return apiRequest('GET', `/api-dids/${id}`);
+/**
+ * The API addresses one programmable number by the NUMBER ITSELF
+ * (`/api-dids/{did}`, E.164 — e.g. `+16175551234`), not by its row id. Every
+ * single-number call below therefore takes the `did` string; it is
+ * URL-encoded here because of the leading `+`.
+ */
+function didPath(did: string): string {
+  return `/api-dids/${encodeURIComponent(did)}`;
+}
+
+export async function getApiDid(did: string): Promise<ApiDid> {
+  return apiRequest('GET', didPath(did));
 }
 
 export async function createApiDid(data: ApiDidCreate): Promise<ApiDid> {
   return apiRequest('POST', '/api-dids', data);
 }
 
-export async function updateApiDid(id: number, data: ApiDidUpdate): Promise<ApiDid> {
-  return apiRequest('PATCH', `/api-dids/${id}`, data);
+/** PUT /api-dids/{did} — partial update (only the fields sent change). */
+export async function updateApiDid(did: string, data: ApiDidUpdate): Promise<ApiDid> {
+  return apiRequest('PUT', didPath(did), data);
 }
 
-export async function deleteApiDid(id: number): Promise<void> {
-  return apiRequest('DELETE', `/api-dids/${id}`);
+export async function deleteApiDid(did: string): Promise<void> {
+  return apiRequest('DELETE', didPath(did));
 }
 
 /** GET /customers/{id}/webhook-secret — current signing secret (admin-scoped). */

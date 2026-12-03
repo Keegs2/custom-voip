@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Phone } from 'lucide-react';
 import { useSoftphone } from '../../contexts/useSoftphone';
 import { useAuth } from '../../contexts/useAuth';
+import { ucaasEntitled } from '../auth/entitlements';
+import { T } from '../../styles/theme';
 import { ErrorBoundary } from '../errors/ErrorBoundary';
 import { SoftphoneErrorFallback } from '../errors/fallbacks';
 import { PresenceIndicator } from './PresenceIndicator';
@@ -699,13 +701,12 @@ function SoftphoneWidgetInner() {
     presence,
     isExpanded,
     credentials,
-    remoteVideoStream,
     setExpanded,
     setPresence,
     answerCall,
     rejectCall,
   } = useSoftphone();
-  const { user } = useAuth();
+  const { effectiveUser, isAdmin } = useAuth();
 
   const [activeTab, setActiveTab] = useState<WidgetTab>('dialpad');
   const [showPresenceMenu, setShowPresenceMenu] = useState(false);
@@ -873,21 +874,9 @@ function SoftphoneWidgetInner() {
     [isExpanded, position, fabWidth, setExpanded],
   );
 
-  // ── Remote audio playback for regular (non-conference) calls ──
-  // ConferenceRoom has its own <audio> element; SoftphoneWidget needs one too.
-  // The ref is declared here (above early returns) so hook ordering is stable.
-  const remoteAudioRef = useRef<HTMLAudioElement>(null);
-
-  useEffect(() => {
-    const el = remoteAudioRef.current;
-    if (!el) return;
-    if (remoteVideoStream) {
-      el.srcObject = remoteVideoStream;
-      el.play().catch(() => {});
-    } else {
-      el.srcObject = null;
-    }
-  }, [remoteVideoStream]);
+  // NOTE: this widget renders NO <audio>. The far end of every call (regular
+  // or conference) is played by the softphone's single remote-audio sink in
+  // lib/verto.ts, which is also where the selected speaker is applied.
 
   // ── Auto-expand when an incoming call arrives ──
   // Must be above early return nulls to satisfy hook ordering rules.
@@ -912,15 +901,14 @@ function SoftphoneWidgetInner() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isExpanded]);
 
-  // ── Guard: UCaaS feature check ──
-  const hasUcaas =
-    user?.role === 'admin' ||
-    user?.account_type === 'ucaas' ||
-    (user?.account_type !== 'rcf' && user?.ucaas_enabled === true);
-  if (!hasUcaas) return null;
+  const hasActiveCall = activeCall !== null && activeCall.state !== 'ended';
+
+  // ── Guard: UCaaS entitlement (the shared predicate — auth/entitlements.ts) ──
+  // A call in progress always keeps its controls on screen, even if an admin
+  // switches to the customer view of an account without UCaaS mid-call.
+  if (!ucaasEntitled(effectiveUser, isAdmin) && !hasActiveCall) return null;
   if (!credentials && connectionState === 'disconnected') return null;
 
-  const hasActiveCall = activeCall !== null && activeCall.state !== 'ended';
   const isIncoming = incomingCall !== null;
   const isDialingOrRinging =
     hasActiveCall &&
@@ -973,7 +961,7 @@ function SoftphoneWidgetInner() {
     ? 'linear-gradient(135deg, var(--t-ok-solid) 0%, var(--t-ok-solid) 100%)'
     : hasActiveCall
     ? 'linear-gradient(135deg, var(--t-ok-solid) 0%, var(--t-ok-solid) 100%)'
-    : 'linear-gradient(135deg, #1d2235 0%, #252d42 100%)';
+    : `linear-gradient(135deg, ${T.surfaceRaised} 0%, ${T.surface} 100%)`;
 
   const fabBoxShadow = isIncoming
     ? undefined // driven by animation
@@ -1003,10 +991,6 @@ function SoftphoneWidgetInner() {
 
       {/* Inject keyframe animations */}
       <style>{SOFTPHONE_STYLES}</style>
-
-      {/* Hidden audio element — plays the remote party's audio stream for regular calls.
-          autoPlay is allowed here because the user initiated the call (user gesture). */}
-      <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
 
       {/* Fixed-positioned root — position driven by drag state */}
       <div

@@ -146,3 +146,39 @@ export function validateUpload(file: File, constraints: UploadConstraints): Uplo
   }
   return { ok: true };
 }
+
+/* ─── Voicemail greetings ──────────────────────────────────────────────────
+ * Mirrors the server (routers/voicemail.py): WAV or MP3, at most 10 MB. Unlike
+ * documents, the server REQUIRES a declared audio type here, so a file whose
+ * type the browser cannot tell is refused up front with the same message. */
+
+export const MAX_GREETING_SIZE_BYTES = 10 * 1024 * 1024;
+
+export const GREETING_ALLOWED_CONTENT_TYPES = [
+  'audio/wav',
+  'audio/x-wav',
+  'audio/wave',
+  'audio/vnd.wave',
+  'audio/mpeg',
+  'audio/mp3',
+] as const;
+
+/** Validate a greeting recording before upload. */
+export function validateGreetingUpload(file: Blob): UploadValidationResult {
+  if (file.size === 0) {
+    return { ok: false, error: 'The greeting file is empty.' };
+  }
+  const type = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (!(GREETING_ALLOWED_CONTENT_TYPES as readonly string[]).includes(type)) {
+    return { ok: false, error: 'A greeting must be a WAV or MP3 audio file.' };
+  }
+  if (file.size > MAX_GREETING_SIZE_BYTES) {
+    return {
+      ok: false,
+      error: `The greeting is ${formatBytes(file.size)}, which exceeds the ${formatBytes(
+        MAX_GREETING_SIZE_BYTES,
+      )} limit.`,
+    };
+  }
+  return { ok: true };
+}

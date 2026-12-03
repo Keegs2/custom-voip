@@ -1,6 +1,6 @@
 /**
  * ShellHero — the glass header block at the top of an admin tab shell.
- * Pure presentation: receives its copy via props, renders the Shale logo badge +
+ * Pure presentation: receives its copy via props, renders the CRAG mark badge +
  * title block inside a frosted GlassPanel (blue accent). GlassPanel supplies the
  * specular top-edge sheen, so no hand-rolled accent line is needed here.
  */
@@ -26,7 +26,7 @@ export function ShellHero({ eyebrow, title, subtitle }: ShellHeroProps) {
     <GlassPanel padding="30px 34px" radius={20}>
       <div style={heroRow}>
         <div style={heroLogoBadge}>
-          <img src="/shale_logo.png" alt="Shale" style={heroLogoImg} />
+          <img src="/crag-mark.png" alt="Granite CRAG" style={heroLogoImg} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={heroEyebrow}>{eyebrow}</div>

@@ -4,7 +4,7 @@
  * THIN page: composition + top-level state only. All data fetching, mutations,
  * and per-form editor state live in `./onboarding/hooks.ts`; styles in
  * `./onboarding/styles.ts`; presentational pieces in `./onboarding/components/`.
- * Mirrors the reference architecture in `pages/rcf-glass/` and the convention in
+ * Mirrors the reference architecture in `pages/rcf/` and the convention in
  * docs/FRONTEND_GLASS_REFACTOR.md.
  *
  * The ambient GlassBackground is mounted app-wide by AppLayout — this page does

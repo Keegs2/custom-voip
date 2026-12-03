@@ -29,6 +29,10 @@ interface FilterBarProps {
   onPatch: (patch: Partial<FilterState>) => void;
   customers: Customer[];
   trunks: Trunk[];
+  /** Admins only: everyone else is fixed to their own customer. */
+  showCustomerFilter: boolean;
+  /** Only for accounts that have SIP trunks. */
+  showTrunkFilter: boolean;
   isLoading: boolean;
   onSearch: () => void;
   onReset: () => void;
@@ -36,7 +40,7 @@ interface FilterBarProps {
   total?: number;
 }
 
-export function FilterBar({ filters, onPatch, customers, trunks, isLoading, onSearch, onReset, loadedCount, total }: FilterBarProps) {
+export function FilterBar({ filters, onPatch, customers, trunks, showCustomerFilter, showTrunkFilter, isLoading, onSearch, onReset, loadedCount, total }: FilterBarProps) {
   const [focused, setFocused] = useState<string | null>(null);
   const [resetHover, setResetHover] = useState(false);
 
@@ -48,7 +52,7 @@ export function FilterBar({ filters, onPatch, customers, trunks, isLoading, onSe
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16, marginBottom: 18 }}>
         {/* Customer */}
-        <div>
+        {showCustomerFilter && <div>
           <label style={fieldLabel}>Customer</label>
           <select
             value={filters.customerId ?? ''}
@@ -62,10 +66,10 @@ export function FilterBar({ filters, onPatch, customers, trunks, isLoading, onSe
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
-        </div>
+        </div>}
 
         {/* Trunk */}
-        <div>
+        {showTrunkFilter && <div>
           <label style={fieldLabel}>Trunk</label>
           <select
             value={filters.trunkId ?? ''}
@@ -79,7 +83,7 @@ export function FilterBar({ filters, onPatch, customers, trunks, isLoading, onSe
               <option key={t.id} value={t.id}>{t.trunk_name}</option>
             ))}
           </select>
-        </div>
+        </div>}
 
         {/* Number / DID search */}
         <div>

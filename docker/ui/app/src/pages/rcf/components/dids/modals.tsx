@@ -43,7 +43,7 @@ export function RequestModal({ did, onConfirm, onCancel, isPending }: RequestMod
 
         <div style={{ padding: '12px 16px', borderRadius: 10, background: 'color-mix(in srgb, var(--t-warn-solid) 7%, transparent)', border: '1px solid color-mix(in srgb, var(--t-warn-solid) 18%, transparent)', marginBottom: 24, fontSize: '0.78rem', lineHeight: 1.5 }}>
           <span style={{ color: 'var(--t-warn-fg)', fontWeight: 600 }}>Note: </span>
-          <span style={{ color: '#78716c' }}>This number will be marked as pending until an administrator approves the request. You will be notified once it is assigned.</span>
+          <span style={{ color: 'var(--t-text-dim)' }}>The number shows as “Pending approval” and cannot be used until an administrator approves the request.</span>
         </div>
 
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
@@ -66,13 +66,18 @@ export function RequestModal({ did, onConfirm, onCancel, isPending }: RequestMod
 // ── ReleaseModal (hold-to-release) ───────────────────────────────────────────
 
 interface ReleaseModalProps {
+  /**
+   * True for an admin: the number is unassigned at once. False for a
+   * customer: this files a release REQUEST and the number keeps working.
+   */
+  immediate: boolean;
   did: DidInventoryItem | null;
   onConfirm: (did: DidInventoryItem) => void;
   onCancel: () => void;
   isPending: boolean;
 }
 
-export function ReleaseModal({ did, onConfirm, onCancel, isPending }: ReleaseModalProps) {
+export function ReleaseModal({ immediate, did, onConfirm, onCancel, isPending }: ReleaseModalProps) {
   // ALL hooks unconditionally at top — early return is below (React #310)
   const [holdProgress, setHoldProgress] = useState(0);
   const [holdPhase, setHoldPhase] = useState<'idle' | 'holding' | 'done'>('idle');
@@ -137,7 +142,11 @@ export function ReleaseModal({ did, onConfirm, onCancel, isPending }: ReleaseMod
 
         <div style={{ padding: '13px 16px', borderRadius: 10, background: 'color-mix(in srgb, var(--t-warn-solid) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--t-warn-solid) 18%, transparent)', marginBottom: 18, fontSize: '0.81rem', lineHeight: 1.6 }}>
           <span style={{ color: 'var(--t-warn-fg)', fontWeight: 600 }}>Warning: </span>
-          <span style={{ color: '#a3a090' }}>Releasing this number will immediately stop call forwarding. The number will return to the available pool and may be claimed by another customer.</span>
+          <span style={{ color: 'var(--t-text-dim)' }}>
+            {immediate
+              ? 'Releasing this number will immediately stop call forwarding. The number will return to the available pool and may be claimed by another customer.'
+              : 'This sends a release request to an administrator. The number keeps forwarding calls until they release it; after that it returns to the available pool and may be claimed by another customer.'}
+          </span>
         </div>
 
         <div style={{ fontSize: '0.83rem', color: 'var(--t-text-dim)', marginBottom: 24, lineHeight: 1.55 }}>

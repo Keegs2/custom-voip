@@ -10,6 +10,7 @@ import { useRef, useState } from 'react';
 import { GlassPanel } from '../../../../components/glass/GlassCard';
 import { GLASS, hexToRgba } from '../../../../components/glass/glass';
 import { fmt } from '../../../../utils/format';
+import { useAuth } from '../../../../contexts/useAuth';
 import type { RcfEntry } from '../../../../types/rcf';
 import { useCallActivity, useOutsideClose } from '../../hooks';
 import { timeAgo, mosLabel, carrierDisplayName, callStatusInfo } from '../../utils';
@@ -23,6 +24,9 @@ interface CallActivityTabProps {
 
 export function CallActivityTab({ customerId }: CallActivityTabProps) {
   // ALL hooks unconditionally at top (React #310)
+  // The carrier a call left on is platform-internal: the API withholds it
+  // from customers, and the column is not shown to them.
+  const { isAdmin } = useAuth();
   const [activitySearch, setActivitySearch] = useState('');
   const [selectedDid, setSelectedDid] = useState<string | null>(null);
   const [didDropdownOpen, setDidDropdownOpen] = useState(false);
@@ -246,7 +250,7 @@ export function CallActivityTab({ customerId }: CallActivityTabProps) {
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 580 }}>
             <thead>
               <tr style={{ background: 'color-mix(in srgb, var(--t-accent) 4%, transparent)', borderBottom: '1px solid color-mix(in srgb, var(--t-accent) 10%, transparent)' }}>
-                {['Time', 'From', 'To (DID)', 'Carrier Trunk', 'Status', 'Quality'].map((h) => (
+                {['Time', 'From', 'To (DID)', ...(isAdmin ? ['Carrier Trunk'] : []), 'Status', 'Quality'].map((h) => (
                   <th key={h} style={activityTh}>{h}</th>
                 ))}
               </tr>
@@ -266,9 +270,11 @@ export function CallActivityTab({ customerId }: CallActivityTabProps) {
                     <td style={{ padding: '12px 14px' }}>
                       <span style={{ fontSize: '0.82rem', color: BLUE_LIGHT, fontFamily: 'monospace', fontWeight: 600 }}>{fmt(cdr.destination)}</span>
                     </td>
-                    <td style={{ padding: '12px 14px' }}>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)' }}>{carrierDisplayName(cdr.carrier_used)}</span>
-                    </td>
+                    {isAdmin && (
+                      <td style={{ padding: '12px 14px' }}>
+                        <span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)' }}>{carrierDisplayName(cdr.carrier_used)}</span>
+                      </td>
+                    )}
                     <td style={{ padding: '12px 14px' }}>
                       <span style={{ fontSize: '0.68rem', fontWeight: 700, color: status.color, background: status.bg, border: status.border, borderRadius: 20, padding: '3px 9px', whiteSpace: 'nowrap', letterSpacing: '0.02em' }}>{status.label}</span>
                     </td>

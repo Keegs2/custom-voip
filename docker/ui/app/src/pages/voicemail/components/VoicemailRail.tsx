@@ -27,7 +27,8 @@ interface VoicemailRailProps {
   folder: Folder;
   onFolder: (f: Folder) => void;
   counts: Record<Folder, number | undefined>;
-  onNewMailbox: () => void;
+  /** Omit to hide "New mailbox" (read-only account). */
+  onNewMailbox?: () => void;
   isAdmin: boolean;
   customerId: number | undefined;
   onSelectCustomer: (id: number | undefined) => void;
@@ -50,9 +51,11 @@ export function VoicemailRail({
       <div style={railHeader}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <span style={railTitle}>Voicemail</span>
-          <button type="button" onClick={onNewMailbox} title="New mailbox" style={newMailboxBtn}>
-            <Plus size={12} strokeWidth={2.5} /> New
-          </button>
+          {onNewMailbox && (
+            <button type="button" onClick={onNewMailbox} title="New mailbox" style={newMailboxBtn}>
+              <Plus size={12} strokeWidth={2.5} /> New
+            </button>
+          )}
         </div>
         <MailboxSwitcher mailboxes={mailboxes} selectedId={mailboxId} onSelect={onSelectMailbox} />
       </div>

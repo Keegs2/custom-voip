@@ -124,8 +124,9 @@ export function SippResults({ response, isRunning, runningTimeout = 60 }: SippRe
         }}
       >
         <Badge variant={verdictBadgeVariant(verdict)}>{verdict}</Badge>
+        {response.simulated && <Badge variant="warn">Simulated — no SIP traffic sent</Badge>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: '0.82rem', color: GLASS.textMuted }}>
-          <span>Target: <strong style={{ color: GLASS.text }}>{response.config?.remote_host ?? '--'}</strong></span>
+          <span>Target: <strong style={{ color: GLASS.text }}>{response.runner_config?.target ?? 'set on the runner'}</strong></span>
           <span>Rate: <strong style={{ color: GLASS.text }}>{response.config?.call_rate ?? '--'} CPS</strong></span>
           <span>Calls: <strong style={{ color: GLASS.text }}>{response.config?.call_limit ?? '--'}</strong></span>
         </div>

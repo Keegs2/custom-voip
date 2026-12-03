@@ -57,7 +57,20 @@ export function ReadingEmpty({ mailbox }: { mailbox: VoicemailMailbox | null }) 
   );
 }
 
-export function NoMailboxes({ onCreate }: { onCreate: () => void }) {
+/** The mailbox is listed but not this user's to open (the API answers 404). */
+export function MailboxUnavailable() {
+  return (
+    <div style={stateWrap}>
+      <div style={stateIcon()}><Inbox size={26} /></div>
+      <span style={stateBody}>
+        This mailbox was not found, or it belongs to someone else. Pick another mailbox.
+      </span>
+    </div>
+  );
+}
+
+/** `onCreate` omitted = a read-only account: no "create" call to action. */
+export function NoMailboxes({ onCreate }: { onCreate?: () => void }) {
   return (
     <div style={{ ...stateWrap, gap: 16 }}>
       <div style={stateIcon(true)}><Inbox size={30} /></div>
@@ -67,9 +80,11 @@ export function NoMailboxes({ onCreate }: { onCreate: () => void }) {
           Create an encrypted voicemail box — buy a dedicated number or add it to a
           line you already have.
         </div>
-        <button type="button" onClick={onCreate} style={newMailboxCta}>
-          <Plus size={15} strokeWidth={2.5} /> New mailbox
-        </button>
+        {onCreate && (
+          <button type="button" onClick={onCreate} style={newMailboxCta}>
+            <Plus size={15} strokeWidth={2.5} /> New mailbox
+          </button>
+        )}
       </div>
     </div>
   );

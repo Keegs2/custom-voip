@@ -13,8 +13,13 @@
  *
  * Flow:
  *   ConferenceRoom mounts → Lobby shown (camera preview, mic level meter)
- *   User clicks "Join Meeting" → onJoin() fires (makeCall) → activeCall becomes
- *   non-null → lobbyState transitions to 'joined' → conference grid renders.
+ *   User clicks "Join Meeting" → onJoin() fires (makeCall) → the parent
+ *   passes the new call's id as `joinedCallId` → the conference grid renders
+ *   for THAT call (and only that call).
+ *
+ * Audio: the far end is played by the softphone's single remote-audio sink
+ * (lib/verto.ts). This component renders NO <audio>; its <video> tiles are
+ * muted.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -37,6 +42,11 @@ import type { ConferenceLiveStatus, LiveMember } from '../../types/conference';
 interface ConferenceRoomProps {
   /** Conference ID for live status polling */
   conferenceId: number;
+  /**
+   * Id of the call the Join created (from makeCall), or null before joining.
+   * The room is "joined" exactly while the active call IS this call.
+   */
+  joinedCallId: string | null;
   /** Conference name for display */
   conferenceName: string;
   /** Room number (e.g. "01") for the dial code label */
@@ -45,8 +55,8 @@ interface ConferenceRoomProps {
   isModerator: boolean;
   /**
    * Called when the user confirms they want to join from the lobby.
-   * Should trigger makeCall(*88XX). The conference grid renders once
-   * activeCall becomes non-null following this call.
+   * Should trigger makeCall(*88XX) and pass the resulting call id back as
+   * `joinedCallId`.
    */
   onJoin: () => void;
   /**
@@ -485,6 +495,7 @@ interface LobbyProps {
 }
 
 function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
+  const { selectMic } = useSoftphone();
   const [cameraOn, setCameraOn] = useState(true);
   const [micOn, setMicOn] = useState(true);
   const [micLevel, setMicLevel] = useState(0);
@@ -697,6 +708,8 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
   function handleJoin() {
     setJoining(true);
     stopPreview();
+    // The microphone picked in this lobby is the one the call must use.
+    if (selectedAudioId) selectMic(selectedAudioId);
     onJoin();
   }
 
@@ -1076,6 +1089,7 @@ const GLOBAL_STYLES = `
 
 export function ConferenceRoom({
   conferenceId,
+  joinedCallId,
   conferenceName,
   isModerator,
   onJoin,
@@ -1096,24 +1110,25 @@ export function ConferenceRoom({
   } = useSoftphone();
 
   /*
-   * ── Lobby state ─────────────────────────────────────────
+   * ── Lobby vs joined ─────────────────────────────────────
    *
-   * Starts as 'lobby'. Transitions to 'joined' when the user clicks
-   * "Join Meeting" in the Lobby. The conference grid becomes visible once
-   * activeCall is also non-null (makeCall has completed).
+   * DERIVED, not stored: the room is joined exactly while the active call is
+   * the call our Join created (`joinedCallId`). Any other active call — an
+   * ordinary call that was already up, an inbound call — leaves the lobby on
+   * screen and is never mistaken for the conference.
    *
-   * IMPORTANT: this useState must remain above ALL early returns to satisfy
-   * React rule #310 (hooks must not be called conditionally).
+   * `requestedJoin` only covers the moment between the click and the call id
+   * arriving (shows "Connecting…").
    */
-  const [lobbyState, setLobbyState] = useState<'lobby' | 'joined'>('lobby');
+  const [requestedJoin, setRequestedJoin] = useState(false);
+  const conferenceCall =
+    joinedCallId !== null && activeCall?.id === joinedCallId ? activeCall : null;
 
   const [liveStatus, setLiveStatus] = useState<ConferenceLiveStatus | null>(null);
   const [showParticipants, setShowParticipants] = useState(false);
   const [cameraOn, setCameraOn] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  /** Ref for the hidden <audio> element that plays remote audio/video. */
-  const remoteAudioRef = useRef<HTMLAudioElement>(null);
 
   /*
    * ── Self-view stream resolution ─────────────────────────
@@ -1124,34 +1139,9 @@ export function ConferenceRoom({
    * (race: component mounted before the state update propagated), we read
    * the stream synchronously from the VertoClient session via getLocalStream.
    */
-  const selfViewStream = activeCall
-    ? (localVideoStream ?? getLocalStream(activeCall.id))
+  const selfViewStream = conferenceCall
+    ? (localVideoStream ?? getLocalStream(conferenceCall.id))
     : null;
-
-  /*
-   * ── Remote audio binding ─────────────────────────────────
-   *
-   * A detached new Audio() element cannot reliably autoplay without a prior
-   * user gesture (NotAllowedError). Instead we render a hidden <audio> inside
-   * this component — which is already inside the user-gesture context from
-   * the "Join Conference" click — and bind remoteVideoStream to it here.
-   *
-   * WHY !!activeCall is in the dependency array:
-   * The <audio> element lives below the `if (!activeCall) return null` guard,
-   * so remoteAudioRef.current is null until activeCall is truthy and the
-   * element mounts. remoteVideoStream can arrive via ontrack before the first
-   * render that includes the <audio> element. Including !!activeCall ensures
-   * the effect re-runs once the element actually exists in the DOM, so the
-   * srcObject assignment is never silently skipped on a null ref.
-   */
-  useEffect(() => {
-    const el = remoteAudioRef.current;
-    if (!el) return;
-    el.srcObject = remoteVideoStream;
-    if (remoteVideoStream) {
-      void el.play().catch(() => undefined);
-    }
-  }, [remoteVideoStream, activeCall]);
 
   /* ── Poll live status every 3 seconds ─────────────────── */
 
@@ -1176,19 +1166,6 @@ export function ConferenceRoom({
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [fetchLiveStatus]);
-
-  /*
-   * ── Transition to 'joined' once activeCall arrives ──────
-   *
-   * When makeCall completes and the SoftphoneContext sets activeCall, we
-   * flip lobbyState so the conference grid replaces the "Joining..." state.
-   * Guarded render-phase adjustment (the React-endorsed "adjust state when
-   * props change" pattern, same as useInlineTrunkName/useNameEditor) instead
-   * of an effect — avoids the extra commit + react-hooks/set-state-in-effect.
-   */
-  if (activeCall && lobbyState === 'lobby') {
-    setLobbyState('joined');
-  }
 
   /* ── Recording ─────────────────────────────────────────── */
 
@@ -1232,18 +1209,28 @@ export function ConferenceRoom({
     setCameraEnabled(next);
   }, [cameraOn, setCameraEnabled]);
 
+  // Plain booleans so the callbacks below depend on the VALUE, not on the
+  // call object (which is a new object on every duration tick).
+  const sharingScreen = conferenceCall?.isScreenSharing === true;
+  const micMuted = conferenceCall?.muted === true;
+
   const toggleScreenShare = useCallback(async () => {
-    if (activeCall?.isScreenSharing) {
-      await stopScreenShare();
-    } else {
-      await startScreenShare();
+    try {
+      if (sharingScreen) {
+        await stopScreenShare();
+      } else {
+        await startScreenShare();
+      }
+    } catch {
+      // The user dismissed the browser's screen picker, or sharing is not
+      // permitted — nothing to change.
     }
-  }, [activeCall?.isScreenSharing, startScreenShare, stopScreenShare]);
+  }, [sharingScreen, startScreenShare, stopScreenShare]);
 
   const toggleMute = useCallback(() => {
-    if (activeCall?.muted) unmuteCall();
+    if (micMuted) unmuteCall();
     else muteCall();
-  }, [activeCall?.muted, muteCall, unmuteCall]);
+  }, [micMuted, muteCall, unmuteCall]);
 
   /* ── Lobby handler ─────────────────────────────────────── */
 
@@ -1253,12 +1240,13 @@ export function ConferenceRoom({
      * fires, so the conference call's getUserMedia can claim the same
      * hardware tracks without conflict.
      */
+    setRequestedJoin(true);
     onJoin();
   }, [onJoin]);
 
   /* ── Lobby render path ─────────────────────────────────── */
 
-  if (lobbyState === 'lobby') {
+  if (!conferenceCall && !requestedJoin) {
     return (
       <>
         <style>{GLOBAL_STYLES}</style>
@@ -1271,13 +1259,14 @@ export function ConferenceRoom({
     );
   }
 
-  /* ── Conference grid — only after activeCall is set ─────── */
+  /* ── Conference grid — only for the call our Join created ── */
 
-  if (!activeCall) {
+  if (!conferenceCall) {
     /*
-     * Edge case: lobbyState is 'joined' but makeCall has not resolved yet
-     * (the context hasn't propagated activeCall). Show a brief connecting
-     * screen rather than nothing, so the user knows their click registered.
+     * Join was clicked but makeCall has not produced the call yet (the
+     * microphone prompt, ICE gathering). Show a connecting screen so the
+     * user knows the click registered. If the call fails to start, the
+     * parent closes this overlay.
      */
     return (
       <div
@@ -1319,7 +1308,7 @@ export function ConferenceRoom({
 
   const members = liveStatus?.members ?? [];
   const memberCount = members.length;
-  const isScreenSharing = activeCall.isScreenSharing;
+  const isScreenSharing = conferenceCall.isScreenSharing;
 
   /* ── Grid column count based on member count ─────────── */
 
@@ -1337,15 +1326,6 @@ export function ConferenceRoom({
       }}
     >
       <style>{GLOBAL_STYLES}</style>
-
-      {/*
-       * Hidden audio element for remote audio playback.
-       * Binding happens in the remoteVideoStream useEffect above.
-       * Living inside this component — which mounts on user "Join" click —
-       * means the browser considers it within a user-gesture context and
-       * will not throw NotAllowedError on play().
-       */}
-      <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
 
       {/* Top bar */}
       <div
@@ -1384,7 +1364,7 @@ export function ConferenceRoom({
             {conferenceName}
           </span>
           <span style={{ fontSize: '0.7rem', color: 'var(--t-text-faint)' }}>
-            {activeCall.state === 'active'
+            {conferenceCall.state === 'active'
               ? liveStatus?.is_active
                 ? `${memberCount} participant${memberCount !== 1 ? 's' : ''} in room`
                 : 'Connected'
@@ -1547,14 +1527,14 @@ export function ConferenceRoom({
         {/* Mute */}
         <CtrlBtn
           onClick={toggleMute}
-          label={activeCall.muted ? 'Unmute' : 'Mute'}
-          active={activeCall.muted}
+          label={conferenceCall.muted ? 'Unmute' : 'Mute'}
+          active={conferenceCall.muted}
         >
-          {activeCall.muted ? <MicOff size={20} /> : <Mic size={20} />}
+          {conferenceCall.muted ? <MicOff size={20} /> : <Mic size={20} />}
         </CtrlBtn>
 
         {/* Camera */}
-        {activeCall.isVideo && (
+        {conferenceCall.isVideo && (
           <CtrlBtn
             onClick={toggleCamera}
             label={cameraOn ? 'Camera Off' : 'Camera On'}

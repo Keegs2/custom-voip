@@ -9,7 +9,7 @@
 
 import { useState, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { runSipp, listSippPresets } from '../../../../api/sipp';
+import { getSippStatus, runSipp, listSippPresets, SIPP_RUNNER_TARGET } from '../../../../api/sipp';
 import { useToast } from '../../../../components/ui/Toast';
 import type { SippRunConfig, SippRunResponse } from '../../../../types/sipp';
 import type { HistoryEntry } from '../../SippHistory';
@@ -28,17 +28,28 @@ export function useSippRunner() {
     staleTime: 5 * 60 * 1000,
   });
 
+  // Is there a runner at all? Unknown (loading / request failed) counts as
+  // "not configured": never offer a Run that can only fail.
+  const statusQ = useQuery({
+    queryKey: ['sipp', 'status'],
+    queryFn: getSippStatus,
+    staleTime: 60_000,
+  });
+  const configured = statusQ.data?.configured === true;
+
   const run = useCallback(
     async (config: Partial<SippRunConfig>, presetId?: number) => {
-      if (isRunning) return;
+      if (isRunning || !configured) return;
 
+      // Only the fields the API forwards. The target is the runner's own
+      // (see SIPP_RUNNER_TARGET); nothing else is sent.
       const fullConfig: SippRunConfig = {
-        remote_host: config.remote_host ?? '9196',
+        remote_host: SIPP_RUNNER_TARGET,
         call_rate: config.call_rate ?? 100,
         call_limit: config.call_limit ?? 1000,
         duration_seconds: config.duration_seconds ?? 60,
         preset_id: presetId ?? null,
-        ...config,
+        ...(config.scenario ? { scenario: config.scenario } : {}),
       };
 
       setRunningTimeout(fullConfig.duration_seconds ?? 60);
@@ -56,7 +67,8 @@ export function useSippRunner() {
         setHistory((prev) => [entry, ...prev].slice(0, 5));
 
         const verdict = response.verdict ?? 'DONE';
-        if (verdict === 'PASS') toastOk(`Test complete — ${verdict}`);
+        if (response.simulated) toastErr('This result is simulated — no SIP traffic was sent.');
+        else if (verdict === 'PASS') toastOk(`Test complete — ${verdict}`);
         else toastErr(`Test complete — ${verdict}`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unknown error';
@@ -66,7 +78,7 @@ export function useSippRunner() {
         setIsRunning(false);
       }
     },
-    [isRunning, presets, toastOk, toastErr],
+    [isRunning, configured, presets, toastOk, toastErr],
   );
 
   const runPreset = useCallback(
@@ -79,5 +91,9 @@ export function useSippRunner() {
     [run],
   );
 
-  return { isRunning, latestResult, history, runningTimeout, runPreset, runCustom };
+  return {
+    isRunning, latestResult, history, runningTimeout, runPreset, runCustom,
+    configured,
+    statusLoading: statusQ.isLoading,
+  };
 }

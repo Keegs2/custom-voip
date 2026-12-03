@@ -14,7 +14,7 @@ export function PendingRequestsSection({ items }: { items: DidInventoryItem[] })
 
   return (
     <DidCard delay={80}>
-      <DidSectionHeader title="Pending Requests" count={items.length} countLabel="pending" />
+      <DidSectionHeader title="Pending approval" count={items.length} countLabel="pending" />
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 440 }}>
           <thead>

@@ -17,7 +17,10 @@ import { deleteConference } from '../../../api/conference';
 import type { Conference } from '../../../types/conference';
 import type { DetailTab } from '../types';
 import { useDetailPanel } from '../hooks';
-import { formatDateTime, formatTime, formatDate, dialCodeFor } from '../helpers';
+import {
+  formatDateTime, formatTime, formatDate, dialCodeFor,
+  conferenceHasPin, conferenceHasModeratorPin, pinDisplay,
+} from '../helpers';
 import {
   panelShell,
   primaryBtn,
@@ -71,8 +74,12 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
     editingSettings, setEditingSettings, settingsName, setSettingsName, settingsMaxMembers,
     setSettingsMaxMembers, settingsPin, setSettingsPin, settingsModPin, setSettingsModPin,
     settingsVideo, setSettingsVideo, settingsRecording, setSettingsRecording, saving,
-    handleSaveSettings, handleKick, handleMute,
+    handleSaveSettings, handleKick, handleMute, detail, settingsError,
   } = panel;
+
+  // PINs: most viewers are told only THAT a PIN is set (types/conference.ts).
+  const hasPin = conferenceHasPin(detail);
+  const hasModeratorPin = conferenceHasModeratorPin(detail);
 
   const dialCode = dialCodeFor(conf.room_number);
 
@@ -104,12 +111,12 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                   <Hash size={13} />
                   Dial <span style={monoAccent}>{dialCode}</span>
                 </span>
-                {conf.pin && (
+                {hasPin && (
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: GLASS.textMuted, fontSize: '0.8rem' }}>
                     <Lock size={12} /> PIN required
                   </span>
                 )}
-                {conf.moderator_pin && (
+                {hasModeratorPin && (
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: GLASS.textMuted, fontSize: '0.8rem' }}>
                     <Shield size={12} /> Moderator PIN
                   </span>
@@ -347,16 +354,21 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                   </FormField>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                     <FormField label="Room PIN (optional)">
-                      <input value={settingsPin} onChange={(e) => setSettingsPin(e.target.value.replace(/\D/g, ''))} placeholder="Leave empty for no PIN" style={inputStyle} />
+                      <input value={settingsPin} onChange={(e) => setSettingsPin(e.target.value.replace(/\D/g, ''))} placeholder={hasPin && !detail.pin ? 'PIN set — type a new one to change it' : 'Leave empty for no PIN'} style={inputStyle} />
                     </FormField>
                     <FormField label="Moderator PIN (optional)">
-                      <input value={settingsModPin} onChange={(e) => setSettingsModPin(e.target.value.replace(/\D/g, ''))} placeholder="Leave empty for no PIN" style={inputStyle} />
+                      <input value={settingsModPin} onChange={(e) => setSettingsModPin(e.target.value.replace(/\D/g, ''))} placeholder={hasModeratorPin && !detail.moderator_pin ? 'PIN set — type a new one to change it' : 'Leave empty for no PIN'} style={inputStyle} />
                     </FormField>
                   </div>
                   <div style={{ display: 'flex', gap: 12 }}>
                     <ToggleField label="Video Enabled" value={settingsVideo} onChange={setSettingsVideo} />
                     <ToggleField label="Recording Enabled" value={settingsRecording} onChange={setSettingsRecording} />
                   </div>
+                  {settingsError && (
+                    <div role="alert" style={{ fontSize: '0.78rem', color: 'var(--t-danger-fg)' }}>
+                      {settingsError}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -364,8 +376,8 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                     { label: 'Room Name', value: conf.name },
                     { label: 'Dial Code', value: dialCode },
                     { label: 'Max Participants', value: String(conf.max_members) },
-                    { label: 'Room PIN', value: conf.pin ?? 'None' },
-                    { label: 'Moderator PIN', value: conf.moderator_pin ?? 'None' },
+                    { label: 'Room PIN', value: pinDisplay(detail.pin, hasPin) },
+                    { label: 'Moderator PIN', value: pinDisplay(detail.moderator_pin, hasModeratorPin) },
                     { label: 'Video', value: conf.video_enabled ? 'Enabled' : 'Disabled' },
                     { label: 'Recording', value: conf.recording_enabled ? 'Enabled' : 'Disabled' },
                     { label: 'Status', value: conf.status },

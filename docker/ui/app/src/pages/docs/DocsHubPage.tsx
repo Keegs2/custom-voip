@@ -1,7 +1,7 @@
 /**
  * DocsHubPage — the public documentation landing at `/docs`.
  *
- * A marketing-facing hub: a short "What is Shale" intro followed by a grid of
+ * A marketing-facing hub: a short "What is CRAG" intro followed by a grid of
  * product-guide cards (one per product in the registry). Every card links to a
  * public per-product guide, so a prospect can read everything before creating
  * an account. Lives inside AppLayout but OUTSIDE RequireAuth (like the public
@@ -25,15 +25,15 @@ export function DocsHubPage() {
     <div style={hubColumn}>
       <DocsPageHeader
         eyebrow="Documentation"
-        title="Shale product guides"
-        subtitle="Everything Shale does, explained plainly — with a technical section on every product for developers."
+        title="Granite CRAG product guides"
+        subtitle="Everything Granite CRAG does, explained plainly — with a technical section on every product for developers."
       />
 
       <div style={sectionList}>
-        {/* What is Shale — the intro from PRODUCTS.md. */}
+        {/* What is CRAG — the intro from PRODUCTS.md. */}
         <div style={hubIntro}>
           <p style={hubIntroLead}>
-            <B>Shale</B> is Granite's carrier-grade voice platform: distributed voice infrastructure built for the
+            <B>Granite CRAG</B> is Granite's carrier-grade voice platform: distributed voice infrastructure built for the
             enterprise. It runs your phone numbers, your calls, and your communications on the same hardened
             network that carries nationwide utility traffic — with automatic failover across multiple availability
             zones so calls simply don't drop.
@@ -55,7 +55,7 @@ export function DocsHubPage() {
 
         {/* Closing CTA for prospects. */}
         <GuideCta
-          title="Ready to build on Shale?"
+          title="Ready to build on CRAG?"
           body="Request access and a Granite specialist will help you pick the right products and get your account provisioned — one account, one balance, one platform."
           primaryLabel="Request access"
         />

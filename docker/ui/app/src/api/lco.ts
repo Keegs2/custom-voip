@@ -6,7 +6,7 @@
  * (ISO 8601), not `from`/`to`.
  */
 
-import { apiRequest } from './client';
+import { apiRequest, ApiError, getAuthToken, handleUnauthorized } from './client';
 import type {
   RateDeck,
   RateDeckListResponse,
@@ -104,8 +104,6 @@ export async function getSavings(params: SavingsParams): Promise<SavingsReport> 
 
 // ── Billing export (streamed CSV/JSONL download) ─────────────────────────────
 
-const AUTH_TOKEN_KEY = 'auth_token';
-
 export interface BillingExportParams {
   start: string;
   end: string;
@@ -127,11 +125,14 @@ export async function downloadBillingExport(params: BillingExportParams): Promis
   const fmt = params.fmt ?? 'csv';
   qs.set('fmt', fmt);
 
-  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  const token = getAuthToken();
   const res = await fetch(`/api/lco/billing-export?${qs.toString()}`, {
     method: 'GET',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
+  if (res.status === 401 && handleUnauthorized('/lco/billing-export', token !== null)) {
+    throw new ApiError(401, 'Session expired. Please sign in again.');
+  }
   if (!res.ok) {
     let detail = `Export failed (${res.status})`;
     try {

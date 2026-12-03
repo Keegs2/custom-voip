@@ -20,7 +20,7 @@ export const billingGuide: ProductGuideData = {
 
   plainEnglish: (
     <>
-      Shale is pay-as-you-go on a prepaid balance. You add funds, calls draw down the balance, and — if you turn
+      CRAG is pay-as-you-go on a prepaid balance. You add funds, calls draw down the balance, and — if you turn
       it on — your card is charged automatically to top up when the balance runs low, so service never stops. You
       can pay by card, and (for automated/machine use) even settle per request. Everything is transparent: every
       charge is a line item you can see.
@@ -62,7 +62,7 @@ export const billingGuide: ProductGuideData = {
 
   howItWorks: (
     <>
-      Your card is stored safely with our payment processor — Shale never sees or stores your card number. Your
+      Your card is stored safely with our payment processor — CRAG never sees or stores your card number. Your
       real-time balance is the source of truth for whether calls are allowed; the payment rails simply top it up.
       Auto-recharge watches your balance and charges your card off-session when it crosses your threshold.
     </>
@@ -94,8 +94,8 @@ export const billingGuide: ProductGuideData = {
         <NoteCards
           accent={ACCENT}
           items={[
-            { title: 'PCI SAQ-A', body: 'Card data lives only in the processor\'s iframe — Shale never touches a card number, keeping payments in the SAQ-A boundary.' },
-            { title: 'Closed-loop prepaid', body: 'The balance is only spendable on Shale services, so it is a closed-loop prepaid instrument, not stored value.' },
+            { title: 'PCI SAQ-A', body: 'Card data lives only in the processor\'s iframe — CRAG never touches a card number, keeping payments in the SAQ-A boundary.' },
+            { title: 'Closed-loop prepaid', body: 'The balance is only spendable on CRAG services, so it is a closed-loop prepaid instrument, not stored value.' },
             { title: 'Non-custodial crypto', body: 'We never hold customer crypto — stablecoin settlement is non-custodial over x402.' },
           ]}
         />

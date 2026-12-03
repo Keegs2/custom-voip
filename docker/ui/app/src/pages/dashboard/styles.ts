@@ -39,24 +39,36 @@ export const heroWrap: CSSProperties = {
   paddingBottom: 8,
 };
 
-export const heroImageWrap: CSSProperties = {
-  position: 'relative',
-  marginBottom: 28,
-  overflow: 'hidden',
-  borderRadius: 16,
+/** The CRAG mark + wordmark lockup (transparent mark; no backing plate). */
+export const heroLockup: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 20,
+  marginBottom: 32,
 };
 
-export const heroImage: CSSProperties = {
-  width: 320,
-  height: 'auto',
+export const heroMark: CSSProperties = {
+  width: 96,
+  height: 96,
   display: 'block',
+  objectFit: 'contain',
 };
 
-export const heroScanLine: CSSProperties = {
-  position: 'absolute',
-  inset: 0,
-  background: 'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--t-accent-line) 6%, transparent) 50%, transparent 100%)',
-  pointerEvents: 'none',
+/** The sidebar wordmark's face (Archivo, wide), set at hero size. */
+export const heroWordmark: CSSProperties = {
+  fontFamily: '"Archivo", "IBM Plex Sans", sans-serif',
+  fontWeight: 800,
+  fontStretch: '125%',
+  fontSize: 'clamp(1.5rem, 4.2vw, 2.4rem)',
+  letterSpacing: '0.18em',
+  lineHeight: 1,
+  color: GLASS.text,
+  whiteSpace: 'nowrap',
+};
+
+export const heroWordmarkDim: CSSProperties = {
+  fontWeight: 600,
+  color: GLASS.textMuted,
 };
 
 export const heroTitle: CSSProperties = {

@@ -1,5 +1,5 @@
 /**
- * The canonical product-guide registry — one entry per Shale product, derived
+ * The canonical product-guide registry — one entry per CRAG product, derived
  * from PRODUCTS.md's "products at a glance" table. This is the single source of
  * truth shared by:
  *   - the /docs hub landing grid (order + pitch + best-for + accent),
@@ -102,7 +102,7 @@ export const GUIDES: GuideMeta[] = [
     icon: ShieldCheck,
     title: 'Quality, Tooling & Trust',
     pitch: 'Call analytics, self-service tracing, and the security & compliance foundation under every product.',
-    bestFor: 'Everyone — the platform every Shale account rides on.',
+    bestFor: 'Everyone — the platform every CRAG account rides on.',
     accent: GUIDE_ACCENTS.platform,
   },
 ];

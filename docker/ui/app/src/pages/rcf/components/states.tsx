@@ -52,8 +52,8 @@ export function EmptyState() {
           }}
         >
           <img
-            src="/shale_logo.png"
-            alt="Shale"
+            src="/crag-mark.png"
+            alt=""
             style={{ width: 44, height: 44, objectFit: 'contain', filter: `drop-shadow(0 0 8px ${hexToRgba(BLUE, 0.5)}) brightness(1.1)`, opacity: 0.7 }}
           />
         </div>

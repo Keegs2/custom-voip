@@ -1,6 +1,6 @@
 /**
  * GlassTableWrap — a frosted, horizontally-scrollable shell for a raw <table>.
- * Mirrors the rcf-glass GlassTable surface so every billing table reads as one
+ * Mirrors the rcf page GlassTable surface so every billing table reads as one
  * pane of glass. The caller supplies the <thead>/<tbody> via children.
  */
 

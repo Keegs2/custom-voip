@@ -31,6 +31,19 @@ export interface DidInventoryItem {
   allocated_env?: DidAllocatedEnv;
   assigned_at?: string;
   notes?: string;
+  /**
+   * When the customer asked for this number to be released (`GET /numbers/my`
+   * always sends the key; null = no request). The number keeps working until
+   * an administrator releases it.
+   */
+  release_requested_at?: string | null;
+}
+
+/** `POST /numbers/{did}/release-request` → 202. */
+export interface DidReleaseRequestResult {
+  status: 'release_requested';
+  did: string;
+  release_requested_at: string;
 }
 
 export interface DidStats {

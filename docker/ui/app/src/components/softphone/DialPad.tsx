@@ -56,14 +56,11 @@ export function DialPad() {
 
     setIsDialing(true);
     setError(null);
-    try {
-      await makeCall(trimmed);
-      setNumber('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Call failed');
-    } finally {
-      setIsDialing(false);
-    }
+    // makeCall never rejects: on failure it has rolled the call state back and
+    // shown the reason; the number stays in the field so it can be retried.
+    const callId = await makeCall(trimmed);
+    if (callId) setNumber('');
+    setIsDialing(false);
   }, [number, isDialing, connectionState, makeCall]);
 
   const handleInputKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement>) => {

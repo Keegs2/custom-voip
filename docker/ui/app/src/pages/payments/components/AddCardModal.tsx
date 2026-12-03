@@ -14,15 +14,21 @@ import { useState } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { GLASS, hexToRgba } from '../../../components/glass/glass';
 import { DemoBadge } from '../../../components/payments/DemoBadge';
+import { T } from '../../../styles/theme';
 import { fieldLabel, primaryBtn, ghostBtn } from '../styles';
 import { IconCard } from './icons';
 
-/** Realistic test-card presets (Stripe's public test numbers — last4 only). */
+/**
+ * SIMULATED cards for the payments demo — nothing here is a real card. Only a
+ * last-4 is ever shown; no card number exists or is sent anywhere. The
+ * swatches are theme tokens (they tell the four options apart; they are not
+ * the card networks' brand colours).
+ */
 const TEST_CARDS = [
-  { brand: 'Visa', last4: '4242', color: '#1a4bdb' },
-  { brand: 'Mastercard', last4: '4444', color: '#eb6c1c' },
-  { brand: 'Amex', last4: '0005', color: '#1d8ecb' },
-  { brand: 'Discover', last4: '1117', color: '#e6772e' },
+  { brand: 'Visa', last4: '4242', color: T.accent },
+  { brand: 'Mastercard', last4: '4444', color: T.warnSolid },
+  { brand: 'Amex', last4: '0005', color: T.teal },
+  { brand: 'Discover', last4: '1117', color: T.violet },
 ] as const;
 
 interface AddCardModalProps {

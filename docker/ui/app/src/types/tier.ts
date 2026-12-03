@@ -13,9 +13,15 @@ export interface Tier {
   sort_order: number;
 }
 
-export interface CustomerTierResponse {
-  customer_id: number;
-  tier_id: number | null;
-  tier: Tier | null;
-  assigned_at: string | null;
+/** The two product lines a customer carries a CPS tier for. */
+export type CustomerTierType = 'trunk' | 'api';
+
+/**
+ * `GET|PUT /customers/{id}/tier` (admin only). A customer has at most one
+ * tier per product line (`customers.trunk_tier_id` / `api_tier_id`); each is
+ * the full `Tier` object, or null when none is assigned.
+ */
+export interface CustomerTiers {
+  trunk_tier: Tier | null;
+  api_tier: Tier | null;
 }

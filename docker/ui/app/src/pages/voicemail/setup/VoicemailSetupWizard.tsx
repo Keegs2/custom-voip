@@ -5,7 +5,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
 import { fmt } from '../../../utils/format';
-import { listAvailableDids, requestDid } from '../../../api/didInventory';
+import { listAvailableDids } from '../../../api/didInventory';
 import {
   createMailbox,
   createBinding,
@@ -100,6 +100,9 @@ function reducer(state: WizardState, action: Action): WizardState {
   }
 }
 
+/** `detail` of the 409 that means "reserved for you, awaiting an administrator". */
+const NUMBER_PENDING_APPROVAL = 'number_pending_approval';
+
 /* ─────────────────────────────────────────────────────────────────────────
  * Wizard
  * ──────────────────────────────────────────────────────────────────────── */
@@ -183,38 +186,49 @@ export function VoicemailSetupWizard({ open, onClose, onCreated, customerId }: V
       });
 
       let bindingPending = false;
+      // The picked number was reserved for this customer, awaiting an admin.
+      let numberPendingApproval = false;
 
       if (state.delivery === 'dedicated_did') {
         if (state.buyMode === 'search') {
-          // Available inventory DID — the binding create now auto-claims it
-          // (assign + bind in one transaction) for an entitled customer. 403 means
-          // it belongs to someone else; 409 means it's no longer available — both
-          // are "pick another", surfaced as a toast (no admin round-trip).
+          // Available inventory DID. For an admin the binding create claims
+          // it (assign + bind in one transaction). For a customer the server
+          // RESERVES the number and answers 409 `number_pending_approval`:
+          // no binding yet — an administrator must assign the number first.
+          // That 409 is an outcome, not an error: the mailbox exists and the
+          // number is on its way.
           const did = state.selectedDid!;
           try {
             await createBinding(mailbox.id, { binding_type: 'dedicated_did', did });
           } catch (err) {
             const status = err instanceof ApiError ? err.status : undefined;
-            toastErr(
-              status === 403 || status === 409
-                ? "That number isn't available — pick another."
-                : err instanceof Error
-                  ? err.message
-                  : 'Could not reserve that number.',
-            );
-            void queryClient.invalidateQueries({ queryKey: ['voicemail', 'available-dids'] });
-            return; // mailbox exists but unbound; let the user retry with another DID
+            const detail = err instanceof ApiError ? err.message : '';
+            if (status === 409 && detail === NUMBER_PENDING_APPROVAL) {
+              numberPendingApproval = true;
+            } else {
+              toastErr(
+                status === 429
+                  ? 'You already have the maximum number of requests pending approval. Wait for one to be approved, or pick a number you already own.'
+                  : status === 403 || status === 409
+                    ? (detail || "That number isn't available — pick another.")
+                    : err instanceof Error
+                      ? err.message
+                      : 'Could not reserve that number.',
+              );
+              void queryClient.invalidateQueries({ queryKey: ['voicemail', 'available-dids'] });
+              // The mailbox exists but has no number: keep the wizard open so
+              // the user can pick another one.
+              void queryClient.invalidateQueries({ queryKey: ['voicemail', 'mailboxes'] });
+              return;
+            }
           }
         } else {
-          // Port-in: the number isn't on the platform yet, so there's nothing to
-          // bind. Reserve it for provisioning and leave the mailbox pending.
-          const did = state.portNumber.trim();
+          // Port-in: the number isn't on the platform yet, so there is
+          // nothing to bind and nothing to reserve (the number self-request
+          // endpoint only takes numbers already in inventory, for
+          // rcf/trunk/api). The mailbox is created without a number; the
+          // port and the assignment are done by the operations team.
           bindingPending = true;
-          try {
-            await requestDid(did, `Voicemail mailbox #${mailbox.id} access number`);
-          } catch {
-            /* number not in our inventory yet — provisioning handles the port */
-          }
         }
       } else {
         await createBinding(mailbox.id, {
@@ -233,8 +247,11 @@ export function VoicemailSetupWizard({ open, onClose, onCreated, customerId }: V
       }
 
       void queryClient.invalidateQueries({ queryKey: ['voicemail', 'mailboxes'] });
-      if (bindingPending) {
-        toastOk(`Mailbox created. We've requested the number — it'll activate once our team assigns it.`);
+      void queryClient.invalidateQueries({ queryKey: ['voicemail', 'available-dids'] });
+      if (numberPendingApproval) {
+        toastOk('Mailbox created. Pending approval — an administrator must assign this number before it can be attached.');
+      } else if (bindingPending) {
+        toastOk('Mailbox created without a number. It starts taking messages once your ported number is assigned to it.');
       } else {
         toastOk(`Voicemail mailbox "${mailbox.label ?? mailbox.id}" is ready.`);
       }
@@ -330,7 +347,7 @@ function StepDelivery({ state, dispatch }: { state: WizardState; dispatch: React
           active={state.delivery === 'attached'}
           icon={<Link2 size={20} />}
           title="Add to a line you already have"
-          body="Attach voicemail to an existing revup number (RCF / trunk / UCaaS) as its no-answer fallback."
+          body="Attach voicemail to one of your existing CRAG numbers (RCF / trunk / UCaaS) as its no-answer fallback."
           onClick={() => dispatch({ type: 'setDelivery', delivery: 'attached' })}
         />
       </div>
@@ -490,7 +507,7 @@ function StepNumber({
   return (
     <div>
       <p style={{ color: 'var(--t-text-dim)', fontSize: '0.83rem', lineHeight: 1.6, marginBottom: 14 }}>
-        Pick one of your existing revup numbers. Voicemail becomes its no-answer /
+        Pick one of your existing CRAG numbers. Voicemail becomes its no-answer /
         busy fallback — the rest of its routing is unchanged.
       </p>
       <div style={{ maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 }}>

@@ -7,7 +7,7 @@
  *
  * Everything is themed off the app blue (`GLASS.accent`) and may be re-tinted by
  * passing a different `accent` into the builder functions. Mirrors the reference
- * implementation in `pages/rcf-glass/styles.ts`.
+ * implementation in `pages/rcf/styles.ts`.
  */
 
 import type { CSSProperties } from 'react';

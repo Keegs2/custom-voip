@@ -19,6 +19,7 @@ import {
   getComplianceStatus,
   getDemoState,
   getLedger,
+  getPaymentsStatus,
   getPaymentsSummary,
   getUsage,
   listInvoices,
@@ -39,6 +40,7 @@ export const paymentsKeys = {
   summary: ['payments', 'summary'] as const,
   compliance: ['payments', 'compliance'] as const,
   demoState: ['payments', 'demo-state'] as const,
+  status: ['payments', 'status'] as const,
 };
 
 /**
@@ -53,6 +55,25 @@ export function invalidatePayments(qc: QueryClient): Promise<void> {
 const FAST_POLL = 3000; // balance / ledger / MPP tabs during active scenarios
 const MED_POLL = 6000; // summary / usage / demo-state
 const SLOW_POLL = 15000; // compliance / invoices (rarely change)
+
+/**
+ * Who may use the simulated payments (GET /payments/status). Until it has
+ * answered — and if it fails — `canMutate` is false: controls stay hidden
+ * rather than offering an action the server will refuse.
+ */
+export function usePaymentsStatus(enabled = true) {
+  const query = useQuery({
+    queryKey: paymentsKeys.status,
+    queryFn: getPaymentsStatus,
+    enabled,
+    staleTime: 60_000,
+  });
+  return {
+    demoMode: query.data?.demo_mode === true,
+    canMutate: query.data?.can_mutate === true,
+    isLoading: query.isLoading,
+  };
+}
 
 export function useBalance(enabled = true) {
   return useQuery({

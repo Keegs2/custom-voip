@@ -2,9 +2,9 @@
  * Call recordings (Phase 6 — media plane).
  *
  * Maps to the API's `recordings` table rows served tenant-scoped by
- * `GET /recordings`. Audio is fetched separately via the presigned-redirect
- * endpoint `GET /recordings/{id}/audio` (a 307 to a short-lived object-store URL
- * that can be used directly as an <audio src> / download href).
+ * `GET /recordings`. Audio is played through a short-lived, per-recording
+ * stream URL minted by `POST /recordings/{id}/playback-token`
+ * (`api/recordings.ts` → `getRecordingPlayback`).
  */
 export type RecordingKind = 'programmable' | 'call' | 'conference';
 

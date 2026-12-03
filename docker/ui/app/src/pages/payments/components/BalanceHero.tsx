@@ -20,7 +20,8 @@ interface BalanceHeroProps {
   balance: number;
   currency: string;
   autoRecharge?: AutoRechargeSettings;
-  onAddFunds: () => void;
+  /** Omit to hide "Add funds" (the account may not use simulated payments). */
+  onAddFunds?: () => void;
   isFetching?: boolean;
 }
 
@@ -90,10 +91,12 @@ export function BalanceHero({ balance, currency, autoRecharge, onAddFunds, isFet
           </div>
         </div>
 
-        <button type="button" onClick={onAddFunds} style={primaryBtn()}>
-          <IconPlus />
-          Add funds
-        </button>
+        {onAddFunds && (
+          <button type="button" onClick={onAddFunds} style={primaryBtn()}>
+            <IconPlus />
+            Add funds
+          </button>
+        )}
       </div>
     </GlassPanel>
   );

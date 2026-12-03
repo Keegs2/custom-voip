@@ -18,7 +18,8 @@ interface MyNumbersSectionProps {
   items: DidInventoryItem[];
   isLoading: boolean;
   isError: boolean;
-  onRelease: (item: DidInventoryItem) => void;
+  /** Omit to hide the Release control (read-only account). */
+  onRelease?: (item: DidInventoryItem) => void;
   onSwitchToNumbers: () => void;
 }
 
@@ -126,6 +127,14 @@ export function MyNumbersSection({ items, isLoading, isError, onRelease, onSwitc
                             <span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)', fontVariantNumeric: 'tabular-nums' }}>{fmtAssignedDate(item.assigned_at)}</span>
                           </td>
                           <td style={{ padding: '10px 16px' }} onClick={(e) => e.stopPropagation()}>
+                            {onRelease && (item.release_requested_at ? (
+                              <span
+                                title={`Release requested ${fmtAssignedDate(item.release_requested_at)} — the number keeps working until an administrator releases it`}
+                                style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: 999, border: '1px solid var(--t-warn-border)', background: 'var(--t-warn-bg)', color: 'var(--t-warn-fg)', fontSize: '0.68rem', fontWeight: 700, whiteSpace: 'nowrap' }}
+                              >
+                                Release requested
+                              </span>
+                            ) : (
                             <button
                               type="button"
                               onClick={() => onRelease(item)}
@@ -137,6 +146,7 @@ export function MyNumbersSection({ items, isLoading, isError, onRelease, onSwitc
                               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} style={{ width: 10, height: 10 }}><path d="M13 4L4 13M4 4l9 9" strokeLinecap="round" /></svg>
                               Release
                             </button>
+                            ))}
                           </td>
                         </tr>
 

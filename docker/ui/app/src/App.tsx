@@ -4,14 +4,20 @@ import { SoftphoneProvider } from './contexts/SoftphoneContext';
 import { ChatProvider } from './contexts/ChatContext';
 import { RequireAuth } from './components/auth/RequireAuth';
 import { RequireAdmin } from './components/auth/RequireAdmin';
-import { RequireUcaas } from './components/auth/RequireUcaas';
-import { RequireVoicemail } from './components/auth/RequireVoicemail';
-import { RequireProgrammableVoice } from './components/auth/RequireProgrammableVoice';
+import { RequireProduct } from './components/auth/RequireProduct';
+import {
+  billingEntitled,
+  callQualityEntitled,
+  programmableVoiceEntitled,
+  rcfEntitled,
+  trunksEntitled,
+  ucaasEntitled,
+  voicemailEntitled,
+} from './components/auth/entitlements';
 import { RouteErrorBoundary } from './components/errors/RouteErrorBoundary';
 import { AppLayout } from './components/layout/AppLayout';
 import { DashboardPage } from './pages/DashboardPage';
 import { RcfPage } from './pages/RcfPage';
-import { RcfGlassPage } from './pages/rcf-glass/RcfGlassPage';
 import { TrunksPage } from './pages/TrunksPage';
 import { CallFlowBuilderPage } from './pages/CallFlowBuilderPage';
 // Public documentation — the /docs hub + one guide per product. These are
@@ -56,7 +62,8 @@ import { AccountPage } from './pages/AccountPage';
 import { PaymentsPage } from './pages/payments/PaymentsPage';
 import { PaymentsDemoControlPage } from './pages/admin/payments-demo/PaymentsDemoControlPage';
 import { PaymentsDashboardPage } from './pages/admin/payments-demo/PaymentsDashboardPage';
-// UCaaS communications pages — gated to ucaas/hybrid accounts via Sidebar nav (C-10).
+// UCaaS communications pages — gated by RequireProduct(ucaasEntitled), the same
+// predicate the Sidebar nav uses.
 import { CommunicationsPage } from './pages/CommunicationsPage';
 import { ChatPage } from './pages/ChatPage';
 import { ConferencePage } from './pages/ConferencePage';
@@ -64,8 +71,8 @@ import { CalendarPage } from './pages/CalendarPage';
 import { DocumentsPage } from './pages/DocumentsPage';
 import { VoicemailPage } from './pages/VoicemailPage';
 // Phase 8 — net-new media/control surfaces. UCaaS ops (live calls, recordings,
-// queues, media streams, live conferences) are gated by RequireUcaas; the
-// programmable-voice config page is gated by RequireProgrammableVoice (api/hybrid).
+// queues, media streams, live conferences) are gated by ucaasEntitled; the
+// programmable-voice config page by programmableVoiceEntitled (api/hybrid).
 import { RecordingsPage } from './pages/RecordingsPage';
 import { LiveCallsPage } from './pages/LiveCallsPage';
 import { MediaStreamsPage } from './pages/MediaStreamsPage';
@@ -85,10 +92,11 @@ export function App() {
       {/* AuthProvider is inside BrowserRouter so it can call useNavigate */}
       <AuthProvider>
         {/* SoftphoneProvider is inside AuthProvider so it can read auth state.
-            For non-UCaaS (e.g. rcf) users the backend returns no WebRTC
-            credentials, so the softphone stays dormant and renders nothing. */}
+            It does NOTHING (no fetch, no socket, no microphone prompt) unless
+            the signed-in account is UCaaS-entitled — see entitlements.ts. */}
         <SoftphoneProvider>
-        {/* ChatProvider is inside SoftphoneProvider — both depend on auth. */}
+        {/* ChatProvider is inside SoftphoneProvider — both depend on auth, and
+            it is equally inert for an account without UCaaS. */}
         <ChatProvider>
         <Routes>
           {/* Redirect old /login bookmarks to the homepage */}
@@ -121,77 +129,61 @@ export function App() {
             <Route path="docs/api"          element={<Navigate to="/docs/programmable-voice" replace />} />
             <Route path="docs/integration"  element={<Navigate to="/docs/programmable-voice" replace />} />
 
-            {/* Protected — all other routes require authentication */}
+            {/* Protected — all other routes require authentication.
+
+                PRODUCT GUARDS: every product page sits under a
+                <RequireProduct entitled={…}> layout route whose predicate is
+                the one the Sidebar uses for that product's nav item
+                (components/auth/entitlements.ts) and mirrors the server's own
+                gate (403 product_not_enabled). A URL typed by hand opens only
+                what the nav offers; anything else lands on the dashboard. */}
             <Route element={<RequireAuth />}>
-              <Route path="rcf"        element={<RcfPage />} />
-              {/* Liquid-glass design-direction PROTOTYPE of the RCF page.
-                  Same live data + same forward_to mutation as /rcf; the
-                  original is untouched. Navigate directly to compare. */}
-              <Route path="rcf-glass"  element={<RcfGlassPage />} />
+              <Route element={<RequireProduct entitled={rcfEntitled}><Outlet /></RequireProduct>}>
+                <Route path="rcf" element={<RcfPage />} />
+              </Route>
+
+              <Route element={<RequireProduct entitled={trunksEntitled}><Outlet /></RequireProduct>}>
+                <Route path="trunks" element={<TrunksPage />} />
+              </Route>
+
               {/* API DIDs merged into Programmable Voice — the API numbers ARE the
-                  programmable numbers. Old /api-dids links/bookmarks redirect. */}
-              <Route path="api-dids"   element={<Navigate to="/programmable-voice" replace />} />
-              <Route path="trunks"     element={<TrunksPage />} />
-              {/* NOTE: the Universal Call Flow Builder (/flows) is routed
-                  FULL-SCREEN, outside AppLayout (see below) — the node graph
-                  needs the entire viewport, so it renders its own Sidebar
-                  instead of living inside AppLayout's centered max-width box.
-                  The /docs/* documentation routes moved OUT of RequireAuth (see
-                  the public block above) so prospects can read them. */}
-              <Route path="call-quality" element={<CallQualityPage />} />
-              {/* Customer Billing & Payments — available to any authenticated
-                  customer and to admins (payments is a universal surface, not an
-                  account-type product). Reads the real ledger; the demo backend
-                  drives it through simulation providers. */}
-              <Route path="billing"          element={<PaymentsPage />} />
-              <Route path="account"          element={<AccountPage />} />
+                  programmable numbers. Old /api-dids links/bookmarks redirect
+                  (the target is guarded below). */}
+              <Route path="api-dids" element={<Navigate to="/programmable-voice" replace />} />
+              <Route element={<RequireProduct entitled={programmableVoiceEntitled}><Outlet /></RequireProduct>}>
+                <Route path="programmable-voice" element={<ProgrammableVoicePage />} />
+              </Route>
 
-              {/* UCaaS communications that live INSIDE AppLayout's content
-                  column — these pages do NOT render their own Sidebar; they
-                  rely on AppLayout's. Only surfaced in the sidebar for
-                  ucaas/hybrid accounts (Sidebar gating, C-10). RCF customers
-                  get no nav entry and no softphone chrome. The RequireUcaas
-                  guard additionally blocks direct-URL access: an rcf (or any
-                  non-UCaaS) user typing /communications, etc. is redirected to
-                  the dashboard and renders ZERO UCaaS content.
+              {/* Call Quality — the customer's own call records (the API scopes
+                  and redacts them), plus the platform-wide view for admins. */}
+              <Route element={<RequireProduct entitled={callQualityEntitled}><Outlet /></RequireProduct>}>
+                <Route path="call-quality" element={<CallQualityPage />} />
+              </Route>
 
-                  NOTE: the full-screen UCaaS pages that render their OWN Sidebar
-                  + SoftphoneWidget (chat, conference, documents, voicemail) are
-                  routed OUTSIDE AppLayout below — putting them here double-wraps
-                  them (second sidebar + AppLayout's centered max-width box),
-                  which margins their content into the page center with a gap and
-                  a right-edge overflow. */}
-              <Route
-                element={
-                  <RequireUcaas>
-                    <Outlet />
-                  </RequireUcaas>
-                }
-              >
-                <Route path="communications"  element={<CommunicationsPage />} />
-                <Route path="calendar"        element={<CalendarPage />} />
+              {/* Billing & Payments — every customer account and admins. The
+                  page reads GET /payments/status and shows its mutation
+                  controls only when the server says this account may use the
+                  simulated payments (demo). */}
+              <Route element={<RequireProduct entitled={billingEntitled}><Outlet /></RequireProduct>}>
+                <Route path="billing" element={<PaymentsPage />} />
+              </Route>
 
-                {/* Phase 8 — UCaaS media/control operations. Same RequireUcaas
-                    gate as the rest of this subtree: an rcf (or any non-UCaaS)
-                    user is redirected to the dashboard and renders ZERO of it. */}
+              {/* The user's own profile — any signed-in account. */}
+              <Route path="account" element={<AccountPage />} />
+
+              {/* UCaaS pages that live INSIDE AppLayout's content column (they
+                  do not render their own Sidebar). NOTE: the full-screen UCaaS
+                  pages that render their OWN Sidebar + SoftphoneWidget (chat,
+                  conference, documents, voicemail) are routed OUTSIDE AppLayout
+                  below — putting them here double-wraps them. */}
+              <Route element={<RequireProduct entitled={ucaasEntitled}><Outlet /></RequireProduct>}>
+                <Route path="communications"    element={<CommunicationsPage />} />
+                <Route path="calendar"          element={<CalendarPage />} />
                 <Route path="live-calls"        element={<LiveCallsPage />} />
                 <Route path="recordings"        element={<RecordingsPage />} />
                 <Route path="queues"            element={<QueuesPage />} />
                 <Route path="media-streams"     element={<MediaStreamsPage />} />
                 <Route path="conferences/live"  element={<LiveConferencesPage />} />
-              </Route>
-
-              {/* Programmable-voice config — api/hybrid product feature, gated by
-                  RequireProgrammableVoice (NOT RequireUcaas). RCF is excluded;
-                  a direct-URL attempt redirects to the dashboard. */}
-              <Route
-                element={
-                  <RequireProgrammableVoice>
-                    <Outlet />
-                  </RequireProgrammableVoice>
-                }
-              >
-                <Route path="programmable-voice" element={<ProgrammableVoicePage />} />
               </Route>
 
               {/* Redirects from old standalone paths to their new tab locations */}
@@ -270,13 +262,17 @@ export function App() {
               Each full-screen page is wrapped in RouteErrorBoundary AFTER its
               guards: a render crash shows the recoverable fallback instead of
               white-screening the SPA (guards themselves are tiny and inert). */}
+          {/* Troubleshooting (SIP traces) is ADMIN ONLY: the trace search API
+              is admin-only, so nobody else could load anything here. */}
           <Route
             path="troubleshooting"
             element={
               <RequireAuth>
-                <RouteErrorBoundary>
-                  <TroubleshootingPage />
-                </RouteErrorBoundary>
+                <RequireAdmin>
+                  <RouteErrorBoundary>
+                    <TroubleshootingPage />
+                  </RouteErrorBoundary>
+                </RequireAdmin>
               </RequireAuth>
             }
           />
@@ -300,19 +296,16 @@ export function App() {
 
           {/* Full-screen UCaaS pages — each renders its OWN Sidebar +
               SoftphoneWidget, so they live OUTSIDE AppLayout to avoid a second
-              sidebar and AppLayout's centered max-width content box (the cause
-              of the center-gap + right-overflow bug). Gating is fully preserved:
-              RequireAuth (layout route) → RequireUcaas (children) — an rcf or
-              any non-UCaaS user is still redirected to the dashboard and renders
-              ZERO UCaaS content, exactly as when they were inside AppLayout.
+              sidebar and AppLayout's content box. Gating is the same as inside
+              AppLayout: RequireAuth (layout route) → RequireProduct. The
               RouteErrorBoundary (which renders the Outlet) sits INSIDE the
               guard so a page crash degrades to the in-place fallback. */}
           <Route element={<RequireAuth />}>
             <Route
               element={
-                <RequireUcaas>
+                <RequireProduct entitled={ucaasEntitled}>
                   <RouteErrorBoundary />
-                </RequireUcaas>
+                </RequireProduct>
               }
             >
               <Route path="chat"        element={<ChatPage />} />
@@ -320,18 +313,14 @@ export function App() {
               <Route path="documents"   element={<DocumentsPage />} />
             </Route>
 
-            {/* Voicemail — the standalone Visual Voicemail product. Gated by
-                RequireVoicemail (voicemail_enabled === true OR UCaaS/admin),
-                NOT RequireUcaas: the flagship voicemail-only customer carries
-                only the `voicemail_enabled` entitlement, which the sidebar nav
-                already honours — route guard and nav now share ONE predicate
-                (components/auth/entitlements.ts). An rcf user with neither
-                flag is still bounced to the dashboard. */}
+            {/* Voicemail — the standalone Visual Voicemail product, on its own
+                entitlement (voicemail_enabled, or UCaaS), NOT ucaasEntitled:
+                a voicemail-only customer carries only that flag. */}
             <Route
               element={
-                <RequireVoicemail>
+                <RequireProduct entitled={voicemailEntitled}>
                   <RouteErrorBoundary />
-                </RequireVoicemail>
+                </RequireProduct>
               }
             >
               <Route path="voicemail" element={<VoicemailPage />} />

@@ -11,7 +11,7 @@ import { GLASS } from '../../../components/glass/glass';
 import type { Folder } from '../types';
 import { listColumn, listSearchWrap, searchField, searchInput, listScroll } from '../styles';
 import { MessageRow } from './MessageRow';
-import { CenterSpinner, EmptyFolder, NoMailboxes } from './states';
+import { CenterSpinner, EmptyFolder, MailboxUnavailable, NoMailboxes } from './states';
 
 interface MessageListProps {
   search: string;
@@ -22,7 +22,10 @@ interface MessageListProps {
   onSelect: (id: number) => void;
   loading: boolean;
   noMailbox: boolean;
-  onCreateMailbox: () => void;
+  /** The selected mailbox answered 404/403: show "not found", not an empty folder. */
+  unavailable: boolean;
+  /** Omit for a read-only account (no create call to action). */
+  onCreateMailbox?: () => void;
 }
 
 export function MessageList({
@@ -34,6 +37,7 @@ export function MessageList({
   onSelect,
   loading,
   noMailbox,
+  unavailable,
   onCreateMailbox,
 }: MessageListProps) {
   // Local focus state — visual only (React #310: hook before any return).
@@ -58,6 +62,8 @@ export function MessageList({
       <div style={listScroll}>
         {noMailbox ? (
           <NoMailboxes onCreate={onCreateMailbox} />
+        ) : unavailable ? (
+          <MailboxUnavailable />
         ) : loading ? (
           <CenterSpinner />
         ) : messages.length === 0 ? (

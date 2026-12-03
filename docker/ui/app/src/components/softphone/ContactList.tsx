@@ -21,7 +21,9 @@ function formatPhoneNumber(did: string): string {
 
 export function ContactList() {
   const { makeCall, connectionState } = useSoftphone();
-  const { user } = useAuth();
+  // The directory of the customer the app is rendering for (the previewed
+  // customer while an admin is in customer view).
+  const { effectiveUser } = useAuth();
   const [extensions, setExtensions] = useState<Extension[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -29,14 +31,14 @@ export function ContactList() {
   const loadDirectory = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await getDirectory(user?.customer_id ?? undefined);
+      const data = await getDirectory(effectiveUser?.customer_id ?? undefined);
       setExtensions(data);
     } catch {
       setExtensions([]);
     } finally {
       setIsLoading(false);
     }
-  }, [user?.customer_id]);
+  }, [effectiveUser?.customer_id]);
 
   useEffect(() => {
     void loadDirectory();
@@ -162,6 +164,8 @@ export function ContactList() {
                 {canDial && (
                   <button
                     type="button"
+                    // makeCall never rejects: a failed start is rolled back and
+                    // toasted inside the softphone context.
                     onClick={() => void makeCall(ext.extension)}
                     aria-label={`Call ${ext.display_name}`}
                     className="sp-contact-call-btn"

@@ -10,14 +10,14 @@ import type { CSSProperties } from 'react';
 import { GLASS, hexToRgba } from '../glass/glass';
 
 interface DemoBadgeProps {
-  /** Override the copy — defaults to "DEMO · No real money moves". */
+  /** Override the copy — defaults to "Demo — simulated payments". */
   label?: string;
   /** `sm` for inline-with-title, `xs` for compact chips. */
   size?: 'xs' | 'sm';
   style?: CSSProperties;
 }
 
-export function DemoBadge({ label = 'Demo · No real money moves', size = 'sm', style }: DemoBadgeProps) {
+export function DemoBadge({ label = 'Demo — simulated payments', size = 'sm', style }: DemoBadgeProps) {
   const amber = GLASS.warning;
   const small = size === 'xs';
   return (

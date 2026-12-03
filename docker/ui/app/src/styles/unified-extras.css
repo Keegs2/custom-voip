@@ -57,27 +57,19 @@
 }
 
 /* ─── Product hub (signed-out home) ─── */
-@keyframes scan-line {
-  0%   { transform: translateY(-100%); opacity: 0; }
-  10%  { opacity: 0.15; }
-  90%  { opacity: 0.15; }
-  100% { transform: translateY(100%); opacity: 0; }
-}
-.dash-scan-line { animation: scan-line 4s ease-in-out infinite; }
-
-@keyframes dashShaleFloat2 {
+@keyframes dashBrandFloat {
   0%, 100% { transform: translateY(0px); }
   50%      { transform: translateY(-6px); }
 }
-.dash-shale-hero {
+.dash-brand-hero {
   filter: drop-shadow(0 0 22px color-mix(in srgb, var(--t-accent-line) 40%, transparent));
-  animation: dashShaleFloat2 6s ease-in-out infinite;
+  animation: dashBrandFloat 6s ease-in-out infinite;
 }
-.dash-shale-hero-wrap {
+.dash-brand-hero-wrap {
   display: inline-block;
   transition: transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
-.dash-shale-hero-wrap:hover {
+.dash-brand-hero-wrap:hover {
   transform: perspective(800px) rotateY(-8deg) rotateX(3deg) scale(1.01);
 }
 .dash-products-grid {
@@ -92,7 +84,7 @@
   .dash-products-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dash-scan-line, .dash-shale-hero { animation: none; }
+  .dash-brand-hero { animation: none; }
 }
 
 /* ─── Sidebar extras (`sbx-*`) — nav content only this branch has ─── */

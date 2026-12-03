@@ -1,6 +1,6 @@
 /**
  * ProgrammableVoiceHero — the page's title block. Left-aligned glass hero in the
- * app blue, mirroring the RcfGlass reference (no top margin; the layout owns the
+ * app blue, mirroring the RCF page reference (no top margin; the layout owns the
  * top offset).
  */
 

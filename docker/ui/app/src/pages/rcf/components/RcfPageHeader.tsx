@@ -39,7 +39,7 @@ export function RcfPageHeader({ title, subtitle, totalNumbers, activeCount, disa
       />
 
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 24 }}>
-        {/* Shale logo */}
+        {/* CRAG mark */}
         <div style={{ flexShrink: 0 }}>
           <div
             style={{
@@ -55,8 +55,8 @@ export function RcfPageHeader({ title, subtitle, totalNumbers, activeCount, disa
             }}
           >
             <img
-              src="/shale_logo.png"
-              alt="Shale"
+              src="/crag-mark.png"
+              alt="Granite CRAG"
               style={{ width: 36, height: 36, objectFit: 'contain', filter: `drop-shadow(0 0 8px ${hexToRgba(BLUE, 0.55)}) brightness(1.1)` }}
             />
           </div>

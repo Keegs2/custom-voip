@@ -53,7 +53,13 @@ function BigMetric({ label, value, sub, color }: { label: string; value: string;
   );
 }
 
-export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => void }) {
+/**
+ * `isAdmin` decides whether the platform-internal fields are shown: carrier,
+ * traffic grade, rate and cost. The API does not send them to a customer
+ * (tenant redaction), and this panel does not render their rows for one —
+ * a customer never sees a "Carrier Used —" or a "Billing" block.
+ */
+export function CallDetailPanel({ cdr, isAdmin, onClose }: { cdr: Cdr; isAdmin: boolean; onClose: () => void }) {
   const { detail: d, isLoading } = useCdrDetail(cdr);
 
   const sipCodeStr = d.sip_code != null ? String(d.sip_code) : null;
@@ -106,8 +112,8 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
             <DetailRow label="Billable Duration" value={billableFmt} />
             <DetailRow label="Hangup Cause" value={d.hangup_cause} mono />
             <DetailRow label="SIP Code" value={sipCodeStr} />
-            <DetailRow label="Carrier Used" value={d.carrier_used} />
-            <DetailRow label="Traffic Grade" value={d.traffic_grade} />
+            {isAdmin && <DetailRow label="Carrier Used" value={d.carrier_used} />}
+            {isAdmin && <DetailRow label="Traffic Grade" value={d.traffic_grade} />}
           </PanelSection>
 
           {(d.mos != null || d.r_factor != null || d.flaw_total != null || d.packet_loss_pct != null) && (
@@ -162,10 +168,12 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
             </PanelSection>
           )}
 
-          <PanelSection title="Billing">
-            <DetailRow label="Rate / Min" value={rateFmt} />
-            <DetailRow label="Total Cost" value={costFmt} />
-          </PanelSection>
+          {isAdmin && (
+            <PanelSection title="Billing">
+              <DetailRow label="Rate / Min" value={rateFmt} />
+              <DetailRow label="Total Cost" value={costFmt} />
+            </PanelSection>
+          )}
         </div>
       </div>
     </div>

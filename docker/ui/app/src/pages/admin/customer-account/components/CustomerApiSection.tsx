@@ -51,7 +51,7 @@ function ApiDidUrlInput({
   const [focused, setFocused] = useState(false);
 
   const mutation = useMutation({
-    mutationFn: (url: string) => updateApiDid(did.id, { voice_url: url }),
+    mutationFn: (url: string) => updateApiDid(did.did, { voice_url: url }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['customerApiDids', customerId] });
       setSaved(true);
@@ -119,8 +119,8 @@ export function CustomerApiSection({ customerId, accent = 'var(--t-violet)' }: C
   });
 
   const toggleMutation = useMutation({
-    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) =>
-      updateApiDid(id, { enabled }),
+    mutationFn: ({ did, enabled }: { did: string; enabled: boolean }) =>
+      updateApiDid(did, { enabled }),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ['customerApiDids', customerId] });
       toastOk(vars.enabled ? 'DID enabled' : 'DID disabled');
@@ -129,7 +129,7 @@ export function CustomerApiSection({ customerId, accent = 'var(--t-violet)' }: C
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => deleteApiDid(id),
+    mutationFn: (did: string) => deleteApiDid(did),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['customerApiDids', customerId] });
       toastOk('API DID deleted');
@@ -163,11 +163,11 @@ export function CustomerApiSection({ customerId, accent = 'var(--t-violet)' }: C
 
   function handleDelete(did: ApiDid) {
     if (!confirm(`Delete API DID ${did.did}?\n\nThis cannot be undone.`)) return;
-    deleteMutation.mutate(did.id);
+    deleteMutation.mutate(did.did);
   }
 
   const entries = data?.items ?? [];
-  const tier = tierData?.tier;
+  const tier = tierData?.api_tier ?? null;
 
   return (
     <div>
@@ -253,7 +253,7 @@ export function CustomerApiSection({ customerId, accent = 'var(--t-violet)' }: C
                         size="xs"
                         onClick={(e) => {
                           e.stopPropagation();
-                          toggleMutation.mutate({ id: did.id, enabled: !did.enabled });
+                          toggleMutation.mutate({ did: did.did, enabled: !did.enabled });
                         }}
                       >
                         {did.enabled ? 'Disable' : 'Enable'}

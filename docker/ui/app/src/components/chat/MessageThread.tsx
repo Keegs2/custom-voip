@@ -8,7 +8,13 @@ import {
   MessageSquareDashed,
 } from 'lucide-react';
 import { listMessages } from '../../api/chat';
-import type { Conversation, Message } from '../../types/chat';
+import {
+  CHAT_WINDOW_EVENTS,
+  type ChatMessageDeletedDetail,
+  type ChatMessageEditedDetail,
+  type Conversation,
+  type Message,
+} from '../../types/chat';
 import { useChat } from '../../contexts/useChat';
 import { useAuth } from '../../contexts/useAuth';
 import { MessageBubble } from './MessageBubble';
@@ -184,10 +190,12 @@ export function MessageThread({ conversation }: MessageThreadProps) {
     }
   }, [isLoadingOlder]);
 
-  /* ─── WebSocket new message handler ────────────────────── */
+  /* ─── Live updates (re-dispatched by ChatContext) ───────────
+   * new / edited / deleted messages for THIS conversation, and a resync after
+   * the socket reconnected (events may have been missed while it was down). */
 
   useEffect(() => {
-    const handler = (e: Event) => {
+    const onNew = (e: Event) => {
       const ev = (e as CustomEvent<{ conversation_id: number; message: Message }>).detail;
       if (ev.conversation_id !== conversation.id) return;
       setMessages((prev) => {
@@ -196,8 +204,53 @@ export function MessageThread({ conversation }: MessageThreadProps) {
       });
       void markRead(conversation.id);
     };
-    window.addEventListener('chat:new_message', handler);
-    return () => window.removeEventListener('chat:new_message', handler);
+
+    const onEdited = (e: Event) => {
+      const ev = (e as CustomEvent<ChatMessageEditedDetail>).detail;
+      if (ev.conversation_id !== conversation.id) return;
+      // The event carries the changed columns only (no sender name/email):
+      // merge it over the message we already show.
+      setMessages((prev) => prev.map((m) => (m.id === ev.message.id ? { ...m, ...ev.message } : m)));
+    };
+
+    const onDeleted = (e: Event) => {
+      const ev = (e as CustomEvent<ChatMessageDeletedDetail>).detail;
+      if (ev.conversation_id !== conversation.id) return;
+      // Soft delete: keep the row (the bubble renders its "deleted" state) but
+      // drop the content and attachments from memory.
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === ev.message_id
+            ? { ...m, content: null, attachments: [], deleted_at: m.deleted_at ?? new Date().toISOString() }
+            : m,
+        ),
+      );
+    };
+
+    const onResync = () => {
+      void listMessages(conversation.id).then((latest) => {
+        // Newest page, oldest-first. Replace what overlaps (edits/deletes we
+        // missed) and append what is new; older pages already loaded stay.
+        const page = latest.slice().reverse();
+        setMessages((prev) => {
+          const fresh = new Map(page.map((m) => [m.id, m]));
+          const merged = prev.map((m) => fresh.get(m.id) ?? m);
+          const known = new Set(prev.map((m) => m.id));
+          return [...merged, ...page.filter((m) => !known.has(m.id))];
+        });
+      }).catch(() => undefined);
+    };
+
+    window.addEventListener(CHAT_WINDOW_EVENTS.newMessage, onNew);
+    window.addEventListener(CHAT_WINDOW_EVENTS.messageEdited, onEdited);
+    window.addEventListener(CHAT_WINDOW_EVENTS.messageDeleted, onDeleted);
+    window.addEventListener(CHAT_WINDOW_EVENTS.resync, onResync);
+    return () => {
+      window.removeEventListener(CHAT_WINDOW_EVENTS.newMessage, onNew);
+      window.removeEventListener(CHAT_WINDOW_EVENTS.messageEdited, onEdited);
+      window.removeEventListener(CHAT_WINDOW_EVENTS.messageDeleted, onDeleted);
+      window.removeEventListener(CHAT_WINDOW_EVENTS.resync, onResync);
+    };
   }, [conversation.id, markRead]);
 
   /* ─── Scroll tracking ───────────────────────────────────── */

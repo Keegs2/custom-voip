@@ -2,13 +2,23 @@
  * CustomerUcaasSection — UCaaS extension/voicemail management inside the customer
  * 360. Glass header with a count chip + auto-provision action, a glass extensions
  * table (presence, voicemail, DND, status), and a glass empty/auto-provision
- * prompt. Queries + mutations run on live data, unchanged.
+ * prompt.
+ *
+ * Credentials: the API never returns a voicemail PIN or a softphone (SIP)
+ * password from any GET. A new extension's voicemail PIN comes back ONCE, in
+ * the auto-provision response (`initial_voicemail_pin`), and is shown once
+ * here. The softphone password is never shown to anyone: "Rotate softphone
+ * password" replaces it server-side and the user's softphone picks the new
+ * one up from its next credentials fetch.
  */
 
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest } from '../../../../api/client';
 import { Button } from '../../../../components/ui/Button';
+import { Modal } from '../../../../components/ui/Modal';
+import { T } from '../../../../styles/theme';
 import { Spinner } from '../../../../components/ui/Spinner';
 import { useToast } from '../../../../components/ui/Toast';
 import { GlassChip } from '../../../../components/glass/GlassCard';
@@ -41,10 +51,22 @@ interface Extension {
   presence_message: string | null;
 }
 
+/** A just-created extension: the only response that carries a PIN. */
+interface ProvisionedExtension extends Extension {
+  initial_voicemail_pin?: string;
+}
+
 interface AutoProvisionResponse {
   count: number;
-  provisioned: Extension[];
+  provisioned: ProvisionedExtension[];
   message?: string;
+}
+
+/** One PIN to hand to its user — held in memory only, shown once. */
+interface IssuedPin {
+  extension: string;
+  name: string;
+  pin: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +178,7 @@ function UserXIcon() {
 // Table column headers
 // ---------------------------------------------------------------------------
 
-const COLUMNS = ['Ext', 'User', 'DID', 'Voicemail', 'DND', 'Presence', 'Status'];
+const COLUMNS = ['Ext', 'User', 'DID', 'Voicemail', 'DND', 'Presence', 'Status', 'Softphone'];
 
 // ---------------------------------------------------------------------------
 // Extension row
@@ -166,9 +188,10 @@ interface ExtensionRowProps {
   ext: Extension;
   index: number;
   accent: string;
+  onRotate: (ext: Extension) => void;
 }
 
-function ExtensionRow({ ext, index, accent }: ExtensionRowProps) {
+function ExtensionRow({ ext, index, accent, onRotate }: ExtensionRowProps) {
   const navigate = useNavigate();
 
   const isAssigned = ext.user_id !== null;
@@ -272,6 +295,13 @@ function ExtensionRow({ ext, index, accent }: ExtensionRowProps) {
           dot={ext.status === 'active'}
         />
       </td>
+
+      {/* Softphone credential — the row itself navigates, so stop the click */}
+      <td style={{ padding: '8px 14px' }} onClick={(e) => e.stopPropagation()}>
+        <Button variant="ghost" size="xs" onClick={() => onRotate(ext)}>
+          Rotate softphone password
+        </Button>
+      </td>
     </tr>
   );
 }
@@ -288,6 +318,11 @@ interface CustomerUcaasSectionProps {
 export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line)' }: CustomerUcaasSectionProps) {
   const qc = useQueryClient();
   const { toastOk, toastErr } = useToast();
+  // PINs returned by the last auto-provision. Memory only: they are shown
+  // once and cannot be fetched again (dismissing or leaving the page drops them).
+  const [issuedPins, setIssuedPins] = useState<IssuedPin[]>([]);
+  // Extension awaiting the rotate confirmation.
+  const [rotateTarget, setRotateTarget] = useState<Extension | null>(null);
 
   const { data, isLoading, isError } = useQuery<Extension[]>({
     queryKey: ['customerExtensions', customerId],
@@ -302,6 +337,16 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
       }),
     onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ['customerExtensions', customerId] });
+      setIssuedPins(
+        result.provisioned
+          .filter((p): p is ProvisionedExtension & { initial_voicemail_pin: string } =>
+            typeof p.initial_voicemail_pin === 'string' && p.initial_voicemail_pin !== '')
+          .map((p) => ({
+            extension: p.extension,
+            name: p.display_name ?? p.user_name ?? `Extension ${p.extension}`,
+            pin: p.initial_voicemail_pin,
+          })),
+      );
       if (result.count === 0) {
         toastOk(result.message ?? 'All users already have extensions');
       } else {
@@ -312,6 +357,30 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
     },
     onError: (err: Error) => toastErr(err.message),
   });
+
+  const rotateMutation = useMutation({
+    mutationFn: (ext: Extension) =>
+      apiRequest<{ rotated: boolean }>('POST', `/extensions/${ext.id}/rotate-sip-password`),
+    onSuccess: (_result, ext) => {
+      setRotateTarget(null);
+      toastOk(`Softphone password rotated for extension ${ext.extension}`);
+    },
+    onError: (err: Error) => {
+      setRotateTarget(null);
+      toastErr(err.message);
+    },
+  });
+
+  const copyPin = (issued: IssuedPin) => {
+    if (!navigator.clipboard) {
+      toastErr('Copying is not available in this browser — select the PIN and copy it.');
+      return;
+    }
+    navigator.clipboard.writeText(issued.pin).then(
+      () => toastOk(`PIN for extension ${issued.extension} copied`),
+      () => toastErr('Could not copy — select the PIN and copy it.'),
+    );
+  };
 
   const extensions = data ?? [];
   const count = extensions.length;
@@ -354,6 +423,54 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
           </Button>
         )}
       </div>
+
+      {/* One-time voicemail PINs from the provisioning that just ran */}
+      {issuedPins.length > 0 && (
+        <div
+          role="status"
+          style={{
+            marginBottom: 16,
+            padding: '14px 16px',
+            borderRadius: 12,
+            border: `1px solid ${T.warnBorder}`,
+            background: T.warnBg,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: T.warnFg }}>
+                New voicemail PINs — shown once
+              </div>
+              <p style={{ fontSize: '0.76rem', color: T.textSoft, margin: '4px 0 10px', lineHeight: 1.5 }}>
+                Give each user their PIN now. They will not be shown again: once you
+                dismiss this notice or leave the page, a PIN can only be replaced, not read.
+              </p>
+            </div>
+            <Button variant="ghost" size="xs" onClick={() => setIssuedPins([])}>
+              Dismiss
+            </Button>
+          </div>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {issuedPins.map((issued) => (
+              <li
+                key={issued.extension}
+                style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: '0.8rem', color: T.text }}
+              >
+                <span style={{ minWidth: 64, fontWeight: 700 }}>Ext {issued.extension}</span>
+                <span style={{ flex: 1, minWidth: 0, color: T.textDim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {issued.name}
+                </span>
+                <code style={{ fontFamily: 'ui-monospace, monospace', fontSize: '0.9rem', letterSpacing: '0.12em', userSelect: 'all' }}>
+                  {issued.pin}
+                </code>
+                <Button variant="ghost" size="xs" onClick={() => copyPin(issued)}>
+                  Copy
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {isLoading && (
         <div style={inlineLoading}>
@@ -414,7 +531,7 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
             </thead>
             <tbody>
               {extensions.map((ext, i) => (
-                <ExtensionRow key={ext.id} ext={ext} index={i} accent={accent} />
+                <ExtensionRow key={ext.id} ext={ext} index={i} accent={accent} onRotate={setRotateTarget} />
               ))}
             </tbody>
           </table>
@@ -428,6 +545,37 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
           all remaining users.
         </p>
       )}
+
+      {/* Rotate softphone password — confirmation */}
+      <Modal
+        open={rotateTarget !== null}
+        onClose={() => { if (!rotateMutation.isPending) setRotateTarget(null); }}
+        title="Rotate softphone password?"
+        footer={
+          <>
+            <Button variant="ghost" size="sm" disabled={rotateMutation.isPending} onClick={() => setRotateTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              loading={rotateMutation.isPending}
+              onClick={() => { if (rotateTarget) rotateMutation.mutate(rotateTarget); }}
+            >
+              Rotate password
+            </Button>
+          </>
+        }
+      >
+        <p style={{ fontSize: '0.86rem', color: T.textSoft, lineHeight: 1.6, margin: 0 }}>
+          This replaces the softphone (SIP) password of extension{' '}
+          <strong style={{ color: T.text }}>{rotateTarget?.extension}</strong>
+          {rotateTarget?.user_name ? ` (${rotateTarget.user_name})` : ''}. The new password is not
+          shown to anyone. The user&rsquo;s softphone picks it up automatically the next time it
+          fetches its credentials — it reconnects by itself; a softphone that is connected right
+          now stays connected until its next reconnect. The voicemail PIN is not changed.
+        </p>
+      </Modal>
     </div>
   );
 }

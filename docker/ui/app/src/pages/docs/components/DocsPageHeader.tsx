@@ -1,5 +1,5 @@
 /**
- * Documentation page hero — a frosted glass panel with a badge (the Shale logo
+ * Documentation page hero — a frosted glass panel with a badge (the CRAG mark
  * by default, or a per-product icon when `icon` is supplied), eyebrow, title,
  * and subtitle. Built on <GlassPanel> so it sits on the app-wide ambient
  * backdrop with the rest of the glass kit.
@@ -29,8 +29,8 @@ interface DocsPageHeaderProps {
   accent?: string;
   /**
    * Optional badge icon element. When provided (e.g. a product's own lucide
-   * icon), it replaces the default Shale logo — giving each product guide a
-   * distinctive, accent-tinted header while the docs hub keeps the Shale mark.
+   * icon), it replaces the default CRAG mark — giving each product guide a
+   * distinctive, accent-tinted header while the docs hub keeps the CRAG mark.
    */
   icon?: ReactNode;
 }
@@ -74,8 +74,8 @@ export function DocsPageHeader({ eyebrow, title, subtitle, accent = DOCS.accent,
               </span>
             ) : (
               <img
-                src="/shale_logo.png"
-                alt="Shale"
+                src="/crag-mark.png"
+                alt="Granite CRAG"
                 style={{
                   width: 36,
                   height: 36,
