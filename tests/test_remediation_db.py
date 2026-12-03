@@ -313,7 +313,13 @@ def test_directory_serves_the_contract_document(pg):
         users = dom.findall("user")
         assert len(users) == 1 and users[0].get("id") == "2101"
         params = {p.get("name"): p.get("value") for p in users[0].find("params")}
-        assert params == {"password": pw, "vm-password": "482915"}
+        assert params == {
+            "password": pw, "vm-password": "482915",
+            # mod_verto refuses every verto.invite without this (it grants
+            # "login" alone); no jsapi / fsapi permission may ever appear.
+            "jsonrpc-allowed-methods": "verto",
+            "jsonrpc-allowed-event-channels": "conference,presence",
+        }
         variables = {v.get("name"): v.get("value") for v in users[0].find("variables")}
         assert variables == {
             "user_context": "default", "customer_id": str(cid), "customer_domain": domain,

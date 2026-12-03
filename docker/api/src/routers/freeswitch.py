@@ -129,6 +129,14 @@ def render_user_xml(*, domain: str, extension: str, sip_password: str,
         '      <params>\n'
         f'        <param name="password" value={_attr(sip_password)}/>\n'
         f'        <param name="vm-password" value={_attr(voicemail_pin or "")}/>\n'
+        # mod_verto grants a signed-in softphone ONLY the JSON-RPC methods named
+        # here ("login" alone otherwise — every verto.invite is then refused with
+        # -32601 "Invalid Method, Missing Method or Permission Denied").
+        # "verto" covers the verto.* call methods (invite/answer/bye/modify/info);
+        # no jsapi/fsapi permission is granted. Event channels: the customer's
+        # own conference and presence channels only.
+        '        <param name="jsonrpc-allowed-methods" value="verto"/>\n'
+        '        <param name="jsonrpc-allowed-event-channels" value="conference,presence"/>\n'
         '      </params>\n'
         '      <variables>\n'
         '        <variable name="user_context" value="default"/>\n'
