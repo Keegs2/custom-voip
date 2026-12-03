@@ -15,6 +15,7 @@ import {
   trunksEntitled,
   ucaasEntitled,
   voicemailEntitled,
+  botsEntitled,
 } from '../auth/entitlements';
 import type { EntitlementPredicate } from '../auth/RequireProduct';
 import { CustomerViewPicker } from './CustomerViewPicker';
@@ -85,6 +86,12 @@ const allProductNavItems: NavItemDef[] = [
   // Programmable Voice — api/hybrid product. The single API-Calling surface: the
   // customer's programmable numbers + their webhook programming + signing secret.
   { label: 'Programmable Voice', icon: <Webhook size={16} strokeWidth={1.9} />, to: '/programmable-voice', accent: 'azure', entitled: programmableVoiceEntitled },
+  // Build-a-Bot — per-customer `bots_enabled` (or admin). Its pages nest under
+  // /bots (builder, bot page), so the row stays lit on every one of them.
+  {
+    label: 'Build-a-Bot', icon: <Bot size={16} strokeWidth={1.8} />, to: '/bots', accent: 'azure', entitled: botsEntitled,
+    isActiveFn: (p) => p === '/bots' || p.startsWith('/bots/'),
+  },
   // The legacy /ivr drag-and-drop builder was retired; IVR editing now lives in
   // the admin-only Call Flow Builder (/flows, `flowsItem` below).
 ];
@@ -610,21 +617,16 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
     label: 'Customer Management', to: '/admin/customers', accent: 'azure', icon: <IconAdmin />,
     isActiveFn: (p) => p.startsWith('/admin') && !p.startsWith('/admin/platform'),
   };
-  // The three leapfrog surfaces live as tabs INSIDE the Platform shell but get
+  // The two leapfrog surfaces live as tabs INSIDE the Platform shell but get
   // their own prominent nav items. Platform Management stays highlighted for the
-  // routine platform tabs (carriers/cdrs/…) but NOT for the three leapfrog paths,
+  // routine platform tabs (carriers/cdrs/…) but NOT for the leapfrog paths,
   // so exactly one item lights up at a time.
   const platformItem: NavItemDef    = {
     label: 'Platform Management', to: '/admin/platform', accent: 'azure', icon: <Server size={15} strokeWidth={1.7} />,
     isActiveFn: (p) =>
       p.startsWith('/admin/platform') &&
-      !p.startsWith('/admin/platform/ai-agents') &&
       !p.startsWith('/admin/platform/toll-free') &&
       !p.startsWith('/admin/platform/lco'),
-  };
-  const aiAgentsItem: NavItemDef    = {
-    label: 'AI Voice Agents', to: '/admin/platform/ai-agents', accent: 'azure', icon: <Bot size={15} strokeWidth={1.7} />,
-    isActiveFn: (p) => p.startsWith('/admin/platform/ai-agents'),
   };
   const tollFreeItem: NavItemDef    = {
     label: 'Toll-Free / RespOrg', to: '/admin/platform/toll-free', accent: 'azure', icon: <Hash size={15} strokeWidth={1.7} />,
@@ -857,7 +859,6 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
 
                   <SubGroupLabel label="Platform" />
                   <SidebarNavItem item={platformItem}    onNavigate={closeMobile} small />
-                  <SidebarNavItem item={aiAgentsItem}    onNavigate={closeMobile} small />
                   <SidebarNavItem item={tollFreeItem}    onNavigate={closeMobile} small />
                   <SidebarNavItem item={lcoItem}         onNavigate={closeMobile} small />
                   <SidebarNavItem item={callQualityItem} onNavigate={closeMobile} small />

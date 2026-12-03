@@ -155,7 +155,7 @@ async def login(body: LoginRequest, request: Request):
     row = await db.fetch_one(
         """SELECT u.id, u.email, u.password_hash, u.role, u.customer_id, u.name, u.status,
                   c.name AS customer_name, c.account_type, c.ucaas_enabled,
-                  c.voicemail_enabled
+                  c.voicemail_enabled, c.bots_enabled
            FROM users u
            LEFT JOIN customers c ON u.customer_id = c.id
            WHERE lower(u.email) = $1::text""",
@@ -210,6 +210,7 @@ async def login(body: LoginRequest, request: Request):
             "account_type": account_type,
             "ucaas_enabled": bool(user.get("ucaas_enabled")),
             "voicemail_enabled": bool(user.get("voicemail_enabled")),
+            "bots_enabled": bool(user.get("bots_enabled")),
             "has_ucaas": has_ucaas,
         },
     }
@@ -225,7 +226,7 @@ async def get_me(user: dict = Depends(get_current_user)):
     row = await db.fetch_one(
         """SELECT u.id, u.email, u.name, u.role, u.customer_id, u.status,
                   u.created_at, u.last_login, c.name AS customer_name,
-                  c.account_type, c.ucaas_enabled, c.voicemail_enabled
+                  c.account_type, c.ucaas_enabled, c.voicemail_enabled, c.bots_enabled
            FROM users u
            LEFT JOIN customers c ON u.customer_id = c.id
            WHERE u.id = $1""",
@@ -243,6 +244,8 @@ async def get_me(user: dict = Depends(get_current_user)):
     # Voicemail is a standalone entitlement (any account type). Default false
     # when the user has no customer. Mirrors how ucaas_enabled is surfaced.
     result["voicemail_enabled"] = bool(result.get("voicemail_enabled"))
+    # Build-a-Bot entitlement (B1); false when the user has no customer.
+    result["bots_enabled"] = bool(result.get("bots_enabled"))
     return result
 
 
@@ -298,7 +301,8 @@ async def update_me(body: UpdateMeRequest, user: dict = Depends(get_current_user
     result = dict(updated)
     if result.get("customer_id"):
         cust = await db.fetch_one(
-            "SELECT name, account_type, ucaas_enabled, voicemail_enabled FROM customers WHERE id = $1",
+            "SELECT name, account_type, ucaas_enabled, voicemail_enabled, bots_enabled "
+            "FROM customers WHERE id = $1",
             result["customer_id"],
         )
         if cust:
@@ -307,6 +311,7 @@ async def update_me(body: UpdateMeRequest, user: dict = Depends(get_current_user
             result["account_type"] = account_type
             result["ucaas_enabled"] = cust["ucaas_enabled"]
             result["voicemail_enabled"] = bool(cust.get("voicemail_enabled"))
+            result["bots_enabled"] = bool(cust.get("bots_enabled"))
             result["has_ucaas"] = (
                 account_type == "ucaas"
                 or (account_type in ("api", "trunk", "hybrid") and bool(cust.get("ucaas_enabled")))

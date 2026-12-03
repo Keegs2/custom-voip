@@ -446,13 +446,33 @@ local function lookup_voicemail()
     return nil
 end
 
+-- Build-a-Bot (contract B5): a number bound to a bot (bab_fs_number) is product
+-- `bot`, looked up FIRST. A bound number is used by no other product (the API
+-- enforces it with a unique index), so this never shadows one. The lookup runs
+-- whatever BAB_ENABLED says: a bot number with the engine off must be REJECTED
+-- (603), not fall through to the cascade. When the view does not exist or the
+-- database cannot be asked, the cascade continues exactly as before.
+local function lookup_bot()
+    if not (db and db.lookup_bab_number) then return nil end
+    local ok, row = pcall(db.lookup_bab_number, normalized_did)
+    if ok and type(row) == "table" then
+        freeswitch.consoleLog("DEBUG", "[" .. uuid .. "] Build-a-Bot number hit\n")
+        return {
+            product_type = "bot",
+            customer_id = tonumber(row.customer_id),
+            bab_number = row,
+        }
+    end
+    return nil
+end
+
 freeswitch.consoleLog("DEBUG", "[" .. uuid .. "] STEP 1: DID lookup for " .. tostring(normalized_did) .. "\n")
--- Execute lookups in order: [Teams] -> RCF -> API -> Trunk -> UCaaS Extension
+-- Execute lookups in order: Bot -> [Teams] -> RCF -> API -> Trunk -> UCaaS Extension
 -- Teams (when enabled) resolves first so a Teams-enabled DID routes to Teams;
 -- revenue-generating products (RCF, API, Trunk) then take priority over UCaaS
 -- extensions; the extension lookup only runs when no earlier lookup matched.
-local routing = nil
-if teams_enabled then
+local routing = lookup_bot()
+if not routing and teams_enabled then
     routing = lookup_teams()
 end
 if not routing then
@@ -589,7 +609,23 @@ local ctx = {
 
 freeswitch.consoleLog("DEBUG", "[" .. uuid .. "] STEP 2: Dispatching product_type=" .. tostring(product_type) .. "\n")
 
-if product_type == "teams" then
+if product_type == "bot" then
+    -- Build-a-Bot -> handlers/bot.lua (contract B5)
+    local handler = load_handler("bot")
+    if handler then
+        local ok, err = pcall(handler, ctx)
+        if not ok then
+            freeswitch.consoleLog("ERR", "[" .. uuid .. "] bot handler error: " .. tostring(err) .. "\n")
+            set_var("lua_routed", "true")
+            hangup("NORMAL_TEMPORARY_FAILURE")
+        end
+    else
+        freeswitch.consoleLog("ERR", "[" .. uuid .. "] bot handler unavailable — rejecting\n")
+        set_var("lua_routed", "true")
+        hangup("NORMAL_TEMPORARY_FAILURE")
+    end
+
+elseif product_type == "teams" then
     -- Microsoft Teams Direct Routing (PSTN -> Teams) -> handlers/teams.lua
     local handler = load_handler("teams")
     if handler then

@@ -115,7 +115,7 @@ export const platformGuide: ProductGuideData = {
           The CRAG API is RESTful and JSON-based. Every request to a protected endpoint includes an{' '}
           <IC>Authorization</IC> header with a valid JWT bearer token, obtained by POSTing credentials to the
           login endpoint. Tokens are valid for <B>8 hours</B>. These conventions apply to every product API
-          (RCF, Programmable Voice, Trunks, AI Agents, Toll-Free, Billing).
+          (RCF, Programmable Voice, Trunks, Build-a-Bot, Toll-Free, Billing).
         </P>
 
         <H3>Authenticate</H3>

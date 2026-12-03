@@ -16,6 +16,8 @@ export interface Customer {
   created_at: string;
   ucaas_enabled: boolean | null;
   voicemail_enabled?: boolean | null;
+  /** Build-a-Bot entitlement — admin-set via `PUT /customers/{id}`. */
+  bots_enabled?: boolean | null;
 }
 
 export interface CustomerCreate {
@@ -40,4 +42,5 @@ export interface CustomerUpdate {
   cpm_limit?: number | null;
   ucaas_enabled?: boolean | null;
   voicemail_enabled?: boolean | null;
+  bots_enabled?: boolean | null;
 }

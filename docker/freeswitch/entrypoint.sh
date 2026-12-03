@@ -7,6 +7,8 @@
 #                                       INGEST_SHARED_SECRET (no defaults).
 #   3. Shared media spool wiring      — voicemail + recordings land on the
 #                                       /media/spool volume the API uploads from.
+#   (4 TTS defaults, 5 E911 floor, 6 optional media hairpin,
+#    7 the Build-a-Bot gate — default off; see each step below.)
 # Then exec the FreeSWITCH binary with the CMD args.
 #
 # This script IS the image ENTRYPOINT (see Dockerfile). It must `exec` FS as PID 1
@@ -239,6 +241,51 @@ if [ "${MEDIA_HAIRPIN_DNAT:-false}" = "true" ]; then
   else
     echo "entrypoint: MEDIA_HAIRPIN_DNAT=true but EXTERNAL_SIP_IP is not a public address; nothing to do."
   fi
+fi
+
+# -----------------------------------------------------------------------------
+# 7. Build-a-Bot gate (docs/BUILD_A_BOT_ENGINE.md, contracts B1 / B9).
+#
+# conf/freeswitch.xml and conf/autoload_configs/modules.conf.xml include two
+# files this step writes on EVERY start, outside the bind-mounted conf
+# directory:
+#   /etc/freeswitch/bab/vars.xml     the bab_dir global (the audio module's only
+#                                    allowed socket directory)
+#   /etc/freeswitch/bab/modules.xml  the <load module="mod_bab_audio"/> line
+# Both stay EMPTY unless BAB_ENABLED is exactly "true" AND the helper's gate
+# passes: BAB_PROJECT / BAB_LOCATION / BAB_MODEL / BAB_DIR valid, BAB_DIR on a
+# tmpfs, the module in the image. Then the module loads and sets the
+# `bab_enabled` global (the API reads it). Any failure keeps Build-a-Bot OFF
+# and says why (setting names only, never values); FreeSWITCH always starts.
+# With BAB_ENABLED unset nothing runs here but writing the two empty files.
+# The gate also empties BAB_DIR of anything an earlier run left.
+# -----------------------------------------------------------------------------
+BAB_CONF=/etc/freeswitch/bab
+BAB_MODULE=/usr/local/freeswitch/lib/freeswitch/mod/mod_bab_audio.so
+# Never stops FreeSWITCH from starting (set -e): a write that fails only leaves
+# Build-a-Bot off.
+mkdir -p "${BAB_CONF}" 2>/dev/null || true
+printf '<include>\n</include>\n' > "${BAB_CONF}/vars.xml" 2>/dev/null || true
+printf '<include>\n</include>\n' > "${BAB_CONF}/modules.xml" 2>/dev/null || true
+if [ "${BAB_ENABLED:-false}" = "true" ]; then
+  export BAB_DIR="${BAB_DIR:-/dev/shm/bab}"
+  bab_gate=$(python3 -B -P /usr/local/freeswitch/scripts/bab/run.py gate --module "${BAB_MODULE}" --clean 2>/dev/null || true)
+  case "${BAB_DIR}" in
+    /*[!A-Za-z0-9._/-]*|*..*) bab_gate="off: BAB_DIR must be a plain absolute path" ;;
+  esac
+  if [ "${bab_gate}" = "on" ]; then
+    if printf '<include>\n  <X-PRE-PROCESS cmd="set" data="bab_dir=%s"/>\n</include>\n' "${BAB_DIR}" > "${BAB_CONF}/vars.xml" 2>/dev/null \
+      && printf '<include>\n  <load module="mod_bab_audio"/>\n</include>\n' > "${BAB_CONF}/modules.xml" 2>/dev/null; then
+      echo "entrypoint: Build-a-Bot ON (audio module will load; conversation files in BAB_DIR)"
+    else
+      printf '<include>\n</include>\n' > "${BAB_CONF}/vars.xml" 2>/dev/null || true
+      echo "entrypoint: WARN — Build-a-Bot stays OFF: ${BAB_CONF} is not writable" >&2
+    fi
+  else
+    echo "entrypoint: WARN — BAB_ENABLED=true but Build-a-Bot stays OFF: ${bab_gate:-off: the helper gate did not run (python3 missing?)}" >&2
+  fi
+else
+  echo "entrypoint: Build-a-Bot off (BAB_ENABLED is not true)"
 fi
 
 exec /usr/local/freeswitch/bin/freeswitch "$@"

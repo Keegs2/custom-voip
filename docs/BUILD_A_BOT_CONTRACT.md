@@ -399,3 +399,54 @@ sensible defaults, nothing that looks like code in guided mode.
 
 Report build and eslint results (0 errors, no new warnings), each item done /
 not done, and anything in the contract you could not meet.
+
+## Part 5 — Outcome (2026-12-03)
+
+Built by the three teams against Parts 1–4 and reviewed by the orchestrator.
+
+**Verified**
+
+- API: `pytest tests` 738 passed (77 skipped: tools not on the review machine;
+  CI runs them). Lua specs 385 passed. Helper tests 64 passed, on macOS and
+  inside the built Linux image.
+- FreeSWITCH image builds with `mod_bab_audio`; with `BAB_ENABLED=true` the
+  module loads and `bab_enabled` reads `true`.
+- Against a fresh database with script 48 and `BOTS_ENABLED=true`: a bot of
+  each of the five molds was created, validated and published through REST;
+  the plans read back through `bab_fs_bot` as the `freeswitch` role were
+  accepted by both the Lua check and the helper's loader; a number bound once
+  (second bind 409); a result was ingested once (repeat = `duplicate`);
+  collections, usage and an Operations Worker job behaved as B4–B7 say; the
+  `freeswitch` role cannot read the tables.
+- One call inside FreeSWITCH to a draft bot (`*268<id>`), with the test suite's
+  stand-in for the live voice service: audio module → helper → `save_details`
+  → `end_conversation` → result stored by the API as a test conversation.
+- UI: `npm run build` and `eslint` clean; the list, builder, bot page and
+  conversation detail were opened in a browser against the real API.
+
+**Not verified (needs the sandbox VM)**
+
+- A conversation with the real Google live voice service (needs the VM's
+  service account to be allowed to use it).
+- A bot's transfer to an extension or an outside number, and an Operations
+  Worker call actually placed.
+- Email delivery (no SMTP settings existed during review).
+
+**Decisions taken during the build**
+
+- An extension a bot rings is 2 to 6 digits (what the call engine dials).
+- `urgent` is reserved as a detail id in the guided molds: After hours and On
+  call record it themselves.
+- The result ingest is not behind `BOTS_ENABLED`, so a result is never lost
+  when the product is switched off mid-call.
+- Publishing a paused bot makes it live again (the UI says "Publish and resume").
+- Opening hours cannot cross midnight in one row; use two rows.
+- Apply script 48 before (or with) the FreeSWITCH update: the inbound router
+  looks a number up in `bab_fs_number` first and logs an error per call until
+  the view exists (the call still routes).
+
+**Known gaps**
+
+- A customer without GUCaaS types extensions by hand (the extension picker is
+  GUCaaS-only).
+- The do-not-call list shows the first 100 entries.

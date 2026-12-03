@@ -58,7 +58,11 @@ CMD: `uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4 --loop uvloop --ht
 | `INGEST_SHARED_SECRET` | _(required, ≥ 32 chars)_ | Shared secret FreeSWITCH presents (`X-Ingest-Secret`; HTTP Basic password of user `freeswitch` on `/freeswitch/directory`). Unset/short ⇒ every FS-facing route answers 503 (the directory answers 200 "not found"). Never returned in a REST body. |
 | `FS_API_BASE_URL` | `http://127.0.0.1:8088` | Base FreeSWITCH uses to reach this API; written into `api_dids.voice_url` for hosted flows (`<base>/ivr/webhook/<id>`). |
 | `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | _(unset)_ | First admin, created at startup only when no admin exists (password ≥ 12 chars). |
-| `AI_AGENTS_ENABLED` | `false` | AI voice agents run only when exactly `true`. |
+| `BOTS_ENABLED` | `false` | Build-a-Bot. Only exactly `true` enables it; off ⇒ every `/bots` route except `GET /bots/status` (and the FreeSWITCH result ingest) answers 404. |
+| `BOTS_TRANSCRIPT_RETENTION_DAYS` | `90` | Build-a-Bot transcripts older than this are deleted (hourly check). |
+| `BOTS_OUTBOUND_CONCURRENCY` | `2` | Operations Worker calls at once per customer. |
+| `BOTS_COLLECTIONS_EMAIL_TO` | _(empty)_ | Comma list for collection emails; empty = every active platform admin (`role='admin'`, no customer). |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` / `SMTP_STARTTLS` | _(empty)_ / `587` / … / `true` | Email transport for Build-a-Bot collections. `SMTP_HOST` unset ⇒ nothing is sent and collections show `not_configured`. Port 465 = implicit TLS. `SMTP_FROM` falls back to `SMTP_USERNAME`. |
 | `PAYMENTS_DEMO_MODE` | `false` | Simulated payment rails; mutations are admin / `customers.is_demo` only. |
 | `SIPP_SERVICE_URL` | _(empty)_ | SIPp runner base URL; empty ⇒ `GET /sipp/status` → `{configured:false}`, `POST /sipp/run` → 501. |
 | `PLATFORM_IP_RANGES` | _(empty)_ | Comma list of the platform's own addresses/CIDRs; refused as trunk auth IPs (in addition to the SBC/media/TURN addresses already in the environment). |
@@ -118,10 +122,53 @@ JWT claims contain: `sub` (user ID), `email`, `role`, `customer_id`, `typ` (`ses
 ### Roles and gates (`auth/dependencies.py`, wired in `main.py`)
 
 - Roles: `admin`, `user`, `readonly`. Every router is mounted behind `mutations_require_writer`: a `readonly` login gets 403 on any POST/PUT/PATCH/DELETE except the short read-like allowlist (`READONLY_ALLOWED`). `tests/test_remediation_unit.py` sweeps every mutating route.
-- Product gates (403 `{"detail":"product_not_enabled"}`, admins exempt): `require_ucaas` (extensions, webrtc, conferences, chat, presence, documents, calendar, recordings, queues, media, `/calls/live`), `require_api_product` (api-dids, calls, ivr, ai-agents), `require_trunk_product`, `require_rcf_product`, `require_voicemail` (voicemail_enabled or UCaaS).
+- Product gates (403 `{"detail":"product_not_enabled"}`, admins exempt): `require_ucaas` (extensions, webrtc, conferences, chat, presence, documents, calendar, recordings, queues, media, `/calls/live`), `require_api_product` (api-dids, calls, ivr), `require_trunk_product`, `require_rcf_product`, `require_voicemail` (voicemail_enabled or UCaaS), `require_bots` (`customers.bots_enabled`; Build-a-Bot, behind `require_bots_switch` = `BOTS_ENABLED`).
 - Tenant responses never carry `carrier_cost`, `margin`, `rate_per_min`, `total_cost`, `carrier_used`, `network_addr`, `freeswitch_node`, `fraud_score` (`services/tenant_redaction.py`).
 - A number may be used by a product only when `did_inventory.status = 'assigned'` for that customer (`services/number_ownership.py`); a customer's own request makes it `reserved`.
 - Customer URLs and anything interpolated into an ESL command are validated at write time and again at use (`services/validators.py`, `services/hosted_flows.py`).
+
+## Build-a-Bot (`routers/bots.py`, `services/bots/`)
+
+Contract: `docs/BUILD_A_BOT_CONTRACT.md` (B1–B9). Replaced the retired AI Voice
+Agents (the `ai_agents` / `ai_agent_sessions` tables are left in place, unused).
+
+- **Gates:** `BOTS_ENABLED` (404 when off), the writer gate, then `require_bots`
+  (403 `product_not_enabled` unless `customers.bots_enabled`; platform admins
+  exempt). `GET /bots/status` is outside the switch and never 404s/500s.
+  `bots_enabled` is set by an admin with `PUT /customers/{id}` and is on the
+  user payload (`/auth/login`, `/auth/me`).
+- **Molds** (`services/bots/molds.py`) are the only definition of the five
+  guided bots; the UI renders `GET /bots/molds` generically.
+- **Plans** are written ONLY by `services/bots/compiler.py` (pure). The draft is
+  recompiled on every save (`bots.draft_plan` / `draft_ok`, version 0, what the
+  `*268<id>` test code runs). `publish` validates, compiles and stores an
+  immutable `bot_versions` row (a DB trigger refuses updates). The system text is
+  `services/bots/instructions.py` (`TEMPLATE_VERSION`; change the version with
+  any wording and regenerate `tests/fixtures/bab_golden/` with
+  `BAB_UPDATE_GOLDEN=1`).
+- **Validation** (`services/bots/validation.py`, pure): `PUT` refuses (422
+  `{"detail":"validation_failed","issues":[…]}`) only wrong types, unknown keys,
+  over-long text, too many items and forbidden characters; everything else is
+  kept as a draft and blocks `publish` only. `$ { } \` | [ ]`, CR/LF (in
+  single-line text) and control characters are refused, as in `validators.py`.
+- **Numbers:** a number is bound to at most one bot (unique index) and only when
+  it is `assigned` to the customer and no other product uses it (409
+  `number_in_use`). Every other product's gate (`number_ownership.require_assigned`,
+  voicemail's dedicated binding) refuses a bot's number. Unassigning the number
+  removes the binding.
+- **FreeSWITCH** reads only the views `bab_fs_number`, `bab_fs_bot`,
+  `bab_fs_outbound_call` (`freeswitch` role: SELECT on the views, nothing else).
+- **Ingest** `POST /bots/fs/conversations` (JWT-exempt, `X-Ingest-Secret`):
+  idempotent on `call_uuid`; every side effect (transcript, collections, email
+  outbox, do-not-call, outbound call + job, usage, completion webhook) in one
+  transaction. A database failure parks the raw result in Redis
+  (`bab:ingest:spill`, replayed by the worker); 503 only when Redis is down too.
+- **Worker** (`services/bots/worker.py`, started in the lifespan, every 5 s):
+  replay, email outbox (stdlib `smtplib` in a thread), completion webhooks
+  (signed `X-Revup-Signature` = base64 HMAC-SHA256 of URL + raw body), the
+  outbound dialler (`bgapi luarun bab_originate.lua <id>`; claims are atomic, a
+  stale `calling` row is closed `failed` and never re-dialled), hourly
+  transcript purge.
 
 ## CORS Configuration
 
@@ -370,6 +417,24 @@ New-RCF-customer intake pipeline (`pending → billing_verified → approve → 
 | `POST` | `/v1/onboarding/{request_id}/verify-billing` | Admin | Mark billing verified |
 | `POST` | `/v1/onboarding/{request_id}/approve` | Admin | Approve + provision (creates customer/user/RCF) |
 | `POST` | `/v1/onboarding/{request_id}/reject` | Admin | Reject request |
+
+### Build-a-Bot
+All under `/v1/bots` and `/bots`; see `docs/BUILD_A_BOT_CONTRACT.md` B4 for shapes.
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/v1/bots/status` | Product / entitlement / write / engine / email flags (never 404) |
+| `GET` | `/v1/bots/molds`, `/v1/bots/voices` | Registry |
+| `GET` / `POST` | `/v1/bots` | List (B3 without answers/developer, plus `last_7_days`) / create |
+| `GET` / `PUT` / `DELETE` | `/v1/bots/{id}` | Full record / save draft / soft delete (number released) |
+| `POST` | `/v1/bots/{id}/validate`, `/publish`, `/pause`, `/resume` | Lifecycle |
+| `GET` | `/v1/bots/{id}/versions`, `/test`, `/conversations`, `/jobs` | Per-bot reads |
+| `PUT` | `/v1/bots/{id}/number` | Bind / unbind a number (409 `number_in_use`) |
+| `POST` | `/v1/bots/{id}/jobs` | Operations Worker job |
+| `GET` | `/v1/bots/numbers/available`, `/collections`, `/usage`, `/do-not-call` | Customer-wide reads |
+| `GET` | `/v1/bots/conversations/{id}`, `/v1/bots/jobs/{id}` | Detail |
+| `POST` | `/v1/bots/jobs/{id}/cancel` | Cancel queued calls of a job |
+| `DELETE` | `/v1/bots/do-not-call/{id}` | Remove a do-not-call entry |
+| `POST` | `/v1/bots/fs/conversations` | FreeSWITCH result ingest (ingest secret) |
 
 ### Docs (when ENABLE_DOCS=true)
 | Method | Path | Description |

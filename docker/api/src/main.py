@@ -30,8 +30,10 @@ from routers import (
     queues, media,
     # Calendar integration (read-only, per-user OAuth: Google + Microsoft)
     calendar,
-    # Leapfrog wave: in-boundary AI voice agents, toll-free/RespOrg, least-cost outbound
-    ai_agents, tollfree, lco,
+    # Leapfrog wave: toll-free/RespOrg, least-cost outbound
+    tollfree, lco,
+    # Build-a-Bot (docs/BUILD_A_BOT_CONTRACT.md) — replaced the retired AI Voice Agents
+    bots,
     # Payments/monetary system (Wave 1: read-only ledger + balance)
     billing,
     # Payments DEMO (§9): exec-facing simulation of all rails (PAYMENTS_DEMO_MODE-gated)
@@ -45,8 +47,10 @@ from middleware.body_limit import BodySizeLimitMiddleware, MULTIPART_OVERHEAD
 from auth.dependencies import (
     mutations_require_writer, require_ucaas, require_api_product,
     require_trunk_product, require_rcf_product, require_voicemail,
-    customer_has_ucaas,
+    require_bots, require_bots_switch, customer_has_ucaas,
 )
+from auth.ingest import ws_ingest_secret_ok
+from services.bots.store import BotIssuesError
 
 # Configure logging
 logging.basicConfig(
@@ -139,10 +143,17 @@ async def lifespan(app: FastAPI):
             exc_info=True,
         )
 
+    # Build-a-Bot background work (result replay, email + webhook outbox,
+    # outbound dialler, transcript retention). Never blocks startup.
+    from services.bots import worker as bots_worker
+    bots_worker.start()
+    logger.info("Build-a-Bot worker started")
+
     yield
 
     # Cleanup
     logger.info("Shutting down...")
+    await bots_worker.stop()
     presence_task.cancel()
     chat_task.cancel()
     presence_cleanup_task.cancel()
@@ -204,6 +215,8 @@ app.add_middleware(
         # FreeSWITCH deposits (a voicemail message / greeting recording).
         ("POST", re.compile(r"^/voicemail/ingest$"), FS_UPLOAD_MAX_BYTES),
         ("POST", re.compile(r"^/voicemail/greetings/ingest$"), FS_UPLOAD_MAX_BYTES),
+        # Build-a-Bot conversation results (transcripts are text; 8 MB is ample).
+        ("POST", re.compile(r"^/bots/fs/conversations$"), 8 * 1024 * 1024),
     ],
 )
 
@@ -242,6 +255,8 @@ API_PRODUCT = Depends(require_api_product)
 TRUNK_PRODUCT = Depends(require_trunk_product)
 RCF_PRODUCT = Depends(require_rcf_product)
 VOICEMAIL = Depends(require_voicemail)
+BOTS_SWITCH = Depends(require_bots_switch)
+BOTS = Depends(require_bots)
 
 
 def _mount(router, prefix: str, tag: str, *gates) -> None:
@@ -299,11 +314,15 @@ _mount(calendar.router, "/calendar", "Calendar", WRITER, UCAAS)
 # Voicemail keeps its own entitlement: voicemail_enabled OR UCaaS.
 _mount(voicemail.router, "/voicemail", "Voicemail", WRITER, VOICEMAIL)
 
-# AI voice agents (config CRUD; gated OFF by default via AI_AGENTS_ENABLED).
-_mount(ai_agents.router, "/ai-agents", "AI Voice Agents", WRITER, API_PRODUCT)
-# The mod_audio_stream media WebSocket: /ws/ai-agent (authenticated by the
-# ingest secret, not a session).
-app.include_router(ai_agents.ws_router, prefix="/ws", tags=["AI Voice Agents"])
+# Build-a-Bot. Order matters: /bots/status and the FreeSWITCH ingest are
+# mounted before the gated router so neither is ever read as /bots/{bot_id}.
+#   status  — writer gate only (never 404 for a signed-in user)
+#   fs      — FreeSWITCH result ingest, ingest-secret auth, JWT-exempt
+#   router  — BOTS_ENABLED switch (404 when off), writer gate, bots_enabled (403)
+_mount(bots.status_router, "/bots", "Build-a-Bot", WRITER)
+_mount(bots.fs_router, "/bots", "Build-a-Bot")
+_mount(bots.router, "/bots", "Build-a-Bot", BOTS_SWITCH, WRITER, BOTS)
+app.add_exception_handler(BotIssuesError, bots.issues_handler)
 _mount(tollfree.router, "/toll-free", "Toll-Free / RespOrg", WRITER)
 _mount(lco.router, "/lco", "Least-Cost Outbound", WRITER)
 # Payments — read-only ledger/balance.
@@ -685,7 +704,7 @@ async def media_websocket(websocket: WebSocket, call_uuid: str):
     hook (no-op default; a real vendor is wired via ``STT_BACKEND`` later).
 
     Auth (MEDIUM-5): media forks arrive from FreeSWITCH WITHOUT a JWT, so — like
-    the CDR/recording ingest and the /ws/ai-agent socket — this endpoint is
+    the CDR/recording ingest — this endpoint is
     authenticated by the shared ``INGEST_SHARED_SECRET`` (constant-time), supplied
     via the ``X-Ingest-Secret`` header (preferred) or the ``?k=`` query param.
     Fail closed: an unset or short secret refuses every connection.
@@ -699,7 +718,7 @@ async def media_websocket(websocket: WebSocket, call_uuid: str):
     from services.media import consume_media_stream
 
     # Reject BEFORE accept → clean handshake rejection, no consumer spun up.
-    if not ai_agents._ws_secret_ok(websocket):
+    if not ws_ingest_secret_ok(websocket):
         await websocket.close(code=4401, reason="unauthorized")
         return
 

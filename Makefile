@@ -55,6 +55,8 @@ test-homer:
 API_STACK_FREE_TESTS := \
 	tests/test_remediation_unit.py \
 	tests/test_remediation_db.py \
+	tests/test_bots_unit.py \
+	tests/test_bots_db.py \
 	tests/test_conference_live.py \
 	tests/test_esl_consumer.py \
 	tests/test_ledger.py \

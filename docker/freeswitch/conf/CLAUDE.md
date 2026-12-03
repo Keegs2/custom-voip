@@ -182,6 +182,12 @@ Loaded modules organized by purpose:
 | Call queues (loaded) | mod_fifo (Phase 7 — `<Enqueue>`/`<Dial><Queue>`; needs `fifo.conf.xml`) | -- |
 | UCaaS (built, not loaded) | -- | mod_callcenter (superseded by mod_fifo for TwiML queues), mod_spy |
 
+**mod_bab_audio (Build-a-Bot)** is never listed directly: `modules.conf.xml` includes
+`/etc/freeswitch/bab/modules.xml` and `freeswitch.xml` includes `/etc/freeswitch/bab/vars.xml`.
+The entrypoint (step 7) rewrites both on every start, empty unless `BAB_ENABLED=true` and the
+gate passed. The `bab_enabled` global is set by the module itself (never in XML, so
+`reloadxml` cannot reset it).
+
 **Why mod_local_stream is disabled:** It requires `local_stream.conf.xml`. When xml_curl can't reach the API (startup or media VM), the missing config causes CRIT abort. RCF uses `silence_stream://` instead.
 
 **Why mod_httapi and mod_http_cache are disabled:** Same missing-config issue. Their configs would need to be served by xml_curl, which is unreachable during module load on the media VM.
@@ -266,6 +272,7 @@ Calls from signed-in softphones (mod_verto). Every extension that reaches anothe
 - **conference_room** -- `*88<room>` or `*88<room>*<pin>` -> `conference_join.lua` (room looked up per customer, PIN checked against the API-stored value, joins `room_<cid>_<room>@video+flags{...}`)
 - **valet_park / valet_unpark** -- `*58XX` / `*59XX`, one lot per customer (`valet_<customer_id>`)
 - **echo_test_default** -- `9196`
+- **bab_test** -- `*268<bot_id>` (needs the directory's `customer_id`) -> `bab_test.lua` (Build-a-Bot draft test; `docs/BUILD_A_BOT_ENGINE.md`)
 - **api_test_loopback** -- the loopback B-leg of an API TEST_MODE originate: answered with a tone, never bridged
 - **default_outbound** -- NANP numbers only -> `default_outbound.lua` (the toll-fraud gate + carrier bridge)
 - **default_catchall** -- reorder tone, NO_ROUTE_DESTINATION

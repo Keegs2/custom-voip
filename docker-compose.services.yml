@@ -131,24 +131,20 @@ services:
       - CHAT_ENCRYPTION=${CHAT_ENCRYPTION:-false}
       - ENVELOPE_LOCAL_KEK=${ENVELOPE_LOCAL_KEK:-}
       - RECORDING_PLAYBACK_TTL=${RECORDING_PLAYBACK_TTL:-3600}
-      # === Leapfrog: in-boundary AI voice agents ==============================
-      # OFF by default. When enabled, providers default to SELF-HOSTED base URLs
-      # (no PHI/CPNI leaves the VPC); point *_BASE_URL at in-VPC vLLM/Whisper/Piper
-      # or set a cloud provider + *_API_KEY to explicitly opt out of in-boundary.
-      # AI_WS_PUBLIC_BASE = ws://<services-vm-vpc-ip>:8000 (what FS mod_audio_stream dials).
-      - AI_AGENTS_ENABLED=${AI_AGENTS_ENABLED:-false}
-      - AI_WS_PUBLIC_BASE=${AI_WS_PUBLIC_BASE:-ws://127.0.0.1:8000}
-      - AI_STT_PROVIDER=${AI_STT_PROVIDER:-whisper_http}
-      - AI_STT_BASE_URL=${AI_STT_BASE_URL:-}
-      - AI_LLM_PROVIDER=${AI_LLM_PROVIDER:-openai_compat}
-      - AI_LLM_BASE_URL=${AI_LLM_BASE_URL:-}
-      - AI_LLM_MODEL=${AI_LLM_MODEL:-}
-      - AI_TTS_PROVIDER=${AI_TTS_PROVIDER:-piper}
-      - AI_TTS_BASE_URL=${AI_TTS_BASE_URL:-}
-      # Cloud provider keys — only needed if an agent selects a cloud provider.
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - DEEPGRAM_API_KEY=${DEEPGRAM_API_KEY:-}
-      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
+      # === Build-a-Bot (contracts B1 / B8 / B9) ==============================
+      # Replaces the retired AI voice agents (their AI_* / provider-key variables
+      # are gone). Off unless BOTS_ENABLED is exactly true. The engine runs on
+      # the media VMs (FreeSWITCH BAB_ENABLED, docker-compose.media.yml).
+      - BOTS_ENABLED=${BOTS_ENABLED:-false}
+      - BOTS_TRANSCRIPT_RETENTION_DAYS=${BOTS_TRANSCRIPT_RETENTION_DAYS:-90}
+      - BOTS_OUTBOUND_CONCURRENCY=${BOTS_OUTBOUND_CONCURRENCY:-2}
+      - BOTS_COLLECTIONS_EMAIL_TO=${BOTS_COLLECTIONS_EMAIL_TO:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - SMTP_STARTTLS=${SMTP_STARTTLS:-true}
       # === Leapfrog: toll-free / RespOrg ======================================
       # Live Somos/800 CR submission adapter — OFF by default (records local intent).
       - SOMOS_CR_ENABLED=${SOMOS_CR_ENABLED:-false}

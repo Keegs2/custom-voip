@@ -53,8 +53,49 @@ def is_assigned_to(inv: Optional[dict], customer_id: int) -> bool:
     )
 
 
+#: 409 detail when a number is already used by a product (Build-a-Bot B4).
+NUMBER_IN_USE = "number_in_use"
+
+
+async def bound_bot_id(did: str, conn=None) -> Optional[int]:
+    """The id of the Build-a-Bot bot ``did`` is bound to, or None."""
+    q = "SELECT bot_id FROM bot_numbers WHERE did = $1::text"
+    value = await (conn.fetchval(q, did) if conn is not None else _fetchval(q, did))
+    return int(value) if value is not None else None
+
+
+async def _fetchval(query: str, *args):
+    row = await db.fetch_one(query, *args)
+    return row[0] if row else None
+
+
+async def product_using(did: str, conn=None) -> Optional[str]:
+    """The product (other than Build-a-Bot) that routes ``did``, or None:
+    an RCF number, an API number, a trunk DID, a dedicated voicemail number or
+    an extension's direct number."""
+    q = """
+        SELECT 'rcf' FROM rcf_numbers WHERE did = $1::text
+        UNION ALL SELECT 'api' FROM api_dids WHERE did = $1::text
+        UNION ALL SELECT 'trunk' FROM trunk_dids WHERE did = $1::text
+        UNION ALL SELECT 'voicemail' FROM voicemail_box_bindings
+                   WHERE binding_type = 'dedicated_did' AND did = $1::text
+        UNION ALL SELECT 'ucaas' FROM extensions WHERE assigned_did = $1::text
+        LIMIT 1
+    """
+    value = await (conn.fetchval(q, did) if conn is not None else _fetchval(q, did))
+    return str(value) if value is not None else None
+
+
+async def assert_not_bound_to_bot(did: str, conn=None) -> None:
+    """A number bound to a Build-a-Bot bot may not be used by another product
+    (409). Every product's number gate calls this through
+    :func:`require_assigned`; voicemail's own claim path calls it directly."""
+    if await bound_bot_id(did, conn) is not None:
+        raise HTTPException(status_code=409, detail="This number is used by a Build-a-Bot bot")
+
+
 async def require_assigned(did: str, customer_id: int, *, is_admin: bool,
-                           conn=None) -> Optional[dict]:
+                           conn=None, for_bot: bool = False) -> Optional[dict]:
     """Gate for wiring ``did`` to a product of ``customer_id``.
 
     * inventory row assigned to this customer -> allowed.
@@ -62,15 +103,23 @@ async def require_assigned(did: str, customer_id: int, *, is_admin: bool,
       manual); a tenant may not (403).
     * reserved for this customer (a pending request) -> 409 "pending approval".
     * anything else (another customer's, available, suspended …) -> 403.
+    * bound to a Build-a-Bot bot -> 409 (unless ``for_bot``: Build-a-Bot checks
+      its own bindings itself).
 
     Returns the inventory row (or None for an admin's untracked number).
     """
     inv = await inventory_row(did, conn)
     if inv is None:
-        if is_admin:
-            return None
-        raise HTTPException(status_code=403, detail="DID is not assigned to your account")
+        if not is_admin:
+            raise HTTPException(status_code=403, detail="DID is not assigned to your account")
+        if not for_bot:
+            await assert_not_bound_to_bot(did, conn)
+        return None
     if is_assigned_to(inv, customer_id):
+        # Checked only once the caller is known to own the number, so the
+        # answer never tells anyone how another customer's number is used.
+        if not for_bot:
+            await assert_not_bound_to_bot(did, conn)
         return inv
     if (inv.get("status") == "reserved" and inv.get("customer_id") is not None
             and int(inv["customer_id"]) == int(customer_id)):

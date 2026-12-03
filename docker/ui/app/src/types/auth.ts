@@ -14,6 +14,8 @@ export interface User {
    *  Surfaced on /auth/me + login exactly like `ucaas_enabled`; gates the
    *  Voicemail nav independently of account_type. */
   voicemail_enabled?: boolean;
+  /** Build-a-Bot entitlement (`customers.bots_enabled`), on /auth/me + login. */
+  bots_enabled?: boolean;
 }
 
 export interface LoginResponse {

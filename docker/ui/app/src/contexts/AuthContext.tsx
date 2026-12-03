@@ -154,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       account_type: customer.account_type,
       ucaas_enabled: customer.ucaas_enabled,
       voicemail_enabled: customer.voicemail_enabled,
+      bots_enabled: customer.bots_enabled,
     });
     // The admin may be on an admin-only page that does not exist for a customer.
     navigate('/', { replace: true });
@@ -189,6 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       account_type: activeViewCustomer.account_type,
       ucaas_enabled: activeViewCustomer.ucaas_enabled === true,
       voicemail_enabled: activeViewCustomer.voicemail_enabled === true,
+      bots_enabled: activeViewCustomer.bots_enabled === true,
     };
   }, [user, activeViewCustomer]);
 

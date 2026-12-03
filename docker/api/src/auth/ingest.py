@@ -142,6 +142,24 @@ def ingest_secret_ok(request) -> bool:
     return basic_secret_matches(headers.get("authorization"))
 
 
+#: Query parameter a FreeSWITCH media WebSocket may carry the secret in
+#: (mod_audio_stream cannot set a header on every build).
+WS_SECRET_PARAM = "k"
+
+
+def ws_ingest_secret_ok(websocket) -> bool:
+    """Constant-time check of the ingest secret on a FreeSWITCH media
+    WebSocket (``/ws/media/{uuid}``). The ``X-Ingest-Secret`` header is
+    preferred (keeps the secret out of access logs); the ``k`` query parameter
+    is the fallback. Fail closed when the secret is not configured."""
+    if not ingest_secret_configured():
+        _log_unconfigured(getattr(getattr(websocket, "url", None), "path", "?"))
+        return False
+    provided = (websocket.headers.get("x-ingest-secret")
+                or websocket.query_params.get(WS_SECRET_PARAM) or "")
+    return secret_matches(provided)
+
+
 def ingest_auth_error() -> ORJSONResponse:
     """Response for a rejected FreeSWITCH call.
 

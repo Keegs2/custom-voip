@@ -46,7 +46,7 @@ DEPLOY_ENV = (os.getenv("DEPLOY_ENV", "prod").strip().lower() or "prod")
 
 #: Products a customer may request a number for, and the entitlement each
 #: needs (the same predicates as the server-side product gates).
-REQUESTABLE_PRODUCTS = ("rcf", "api", "trunk", "voicemail")
+REQUESTABLE_PRODUCTS = ("rcf", "api", "trunk", "voicemail", "bot")
 _PRODUCT_ENTITLEMENT = {
     "rcf": has_rcf_product,
     "api": has_api_product,
@@ -63,7 +63,7 @@ class AssignRequest(BaseModel):
     @field_validator("product_type")
     @classmethod
     def validate_product_type(cls, v: str) -> str:
-        allowed = ("rcf", "trunk", "api", "ucaas", "voicemail")
+        allowed = ("rcf", "trunk", "api", "ucaas", "voicemail", "bot")
         if v not in allowed:
             raise ValueError(f"product_type must be one of {allowed}")
         return v
@@ -715,6 +715,16 @@ async def unassign_did(
                     "WHERE binding_type = 'dedicated_did' AND did = $1",
                     e164,
                 )
+            # A Build-a-Bot binding never outlives the customer's ownership
+            # of the number, whatever product type it was assigned under. A
+            # live bot left without its number goes back to draft.
+            await conn.execute(
+                "UPDATE bots SET status = 'draft', updated_at = NOW() "
+                "WHERE status = 'live' AND id IN "
+                "(SELECT bot_id FROM bot_numbers WHERE did = $1::text)",
+                e164,
+            )
+            await conn.execute("DELETE FROM bot_numbers WHERE did = $1::text", e164)
 
             # Reset did_inventory
             now = datetime.now(timezone.utc)

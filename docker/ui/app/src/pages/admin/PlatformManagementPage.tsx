@@ -24,7 +24,6 @@ const platformTabs: ShellTab[] = [
   { label: 'Tiers',           to: '/admin/platform/tiers'     },
   { label: 'Testing',         to: '/admin/platform/sipp'      },
   { label: 'DID Search',      to: '/admin/platform/dids'      },
-  { label: 'AI Voice Agents', to: '/admin/platform/ai-agents' },
   { label: 'Toll-Free',       to: '/admin/platform/toll-free' },
   { label: 'Least-Cost',      to: '/admin/platform/lco'       },
 ];

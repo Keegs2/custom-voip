@@ -82,6 +82,12 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
         if "/voicemail/greetings/" in path and path.endswith("/stream"):
             return await call_next(request)
 
+        # Build-a-Bot conversation results (B6): FreeSWITCH POSTs them after
+        # hang-up with X-Ingest-Secret; the router validates the secret.
+        if request.method == "POST" and path in ("/bots/fs/conversations",
+                                                 "/v1/bots/fs/conversations"):
+            return await call_next(request)
+
         # Exempt the recording ingest (FreeSWITCH POSTs unauthenticated after a
         # recording is written to the shared spool — same pattern as CDR ingest).
         if path.endswith("/recordings/ingest"):

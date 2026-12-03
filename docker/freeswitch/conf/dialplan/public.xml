@@ -181,6 +181,27 @@
     </extension>
 
     <!-- ============================================ -->
+    <!-- BUILD-A-BOT TEST CODE: *268<bot_id>          -->
+    <!-- ============================================ -->
+    <!--
+      Contract B5: a signed-in softphone dials *268<bot_id> to talk to that
+      bot's CURRENT DRAFT. scripts/bab_test.lua runs it only when the
+      softphone's customer_id (set by the directory) equals the bot's, the
+      customer is entitled and the engine is on (BAB_ENABLED); otherwise
+      CALL_REJECTED. Only the digits reach the script, as a channel variable.
+    -->
+    <extension name="bab_test">
+      <condition field="${customer_id}" expression="^\d+$"/>
+      <condition field="destination_number" expression="^\*268(\d{1,9})$">
+        <action application="set" data="bab_test_bot_id=$1"/>
+        <action application="set" data="call_start_time=${strftime(%Y-%m-%d %H:%M:%S)}"/>
+        <action application="lua" data="bab_test.lua"/>
+        <!-- Reached only when the script returns without ending the call. -->
+        <action application="hangup" data="NORMAL_CLEARING"/>
+      </condition>
+    </extension>
+
+    <!-- ============================================ -->
     <!-- API TEST-MODE LOOPBACK LEG                  -->
     <!-- ============================================ -->
     <!-- With TEST_MODE=true the API originates loopback/<dest>/default instead
