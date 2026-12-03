@@ -27,7 +27,7 @@ export function MoldCard({ mold, selected = false, disabled = false, onPick }: M
   const [showSample, setShowSample] = useState(false);
   const sampleId = `bab-sample-${mold.id}`;
   return (
-    <div className="bab-stack" style={{ gap: 6 }}>
+    <div className="bab-moldwrap">
       <button
         type="button"
         className={`bab-mold${selected ? ' bab-mold--selected' : ''}`}
@@ -40,13 +40,15 @@ export function MoldCard({ mold, selected = false, disabled = false, onPick }: M
             <Check size={13} aria-hidden="true" /> Chosen
           </span>
         )}
-        <span className="bab-icon-badge bab-icon-badge--lg">
-          <MoldIcon moldId={mold.id} size={22} />
+        <span className="bab-mold-head">
+          <span className="bab-icon-badge">
+            <MoldIcon moldId={mold.id} size={19} />
+          </span>
+          <span className="bab-mold-name">{mold.name}</span>
         </span>
-        <span className="bab-mold-name">{mold.name}</span>
         <span className="bab-mold-tagline">{mold.tagline || mold.description}</span>
         <span className="bab-tags">
-          <span className="bab-tag">{mold.direction === 'outbound' ? 'Makes calls' : 'Answers calls'}</span>
+          {mold.direction === 'outbound' && <span className="bab-tag">Makes calls</span>}
           {mold.capabilities
             .filter((c) => c in CAPABILITY_LABEL && c !== 'end')
             .map((c) => (
@@ -58,8 +60,7 @@ export function MoldCard({ mold, selected = false, disabled = false, onPick }: M
         <>
           <button
             type="button"
-            className="bab-linkbtn bab-small"
-            style={{ alignSelf: 'flex-start', marginLeft: 4 }}
+            className="bab-linkbtn bab-small bab-mold-sample"
             aria-expanded={showSample}
             aria-controls={sampleId}
             onClick={() => setShowSample((s) => !s)}
@@ -68,11 +69,11 @@ export function MoldCard({ mold, selected = false, disabled = false, onPick }: M
             <ChevronDown
               size={12}
               aria-hidden="true"
-              style={{ marginLeft: 4, verticalAlign: '-1px', transform: showSample ? 'rotate(180deg)' : undefined }}
+              style={{ flexShrink: 0, transform: showSample ? 'rotate(180deg)' : undefined }}
             />
           </button>
           {showSample && (
-            <div id={sampleId} className="bab-item">
+            <div id={sampleId} className="bab-item bab-mold-samplepanel">
               <SampleDialogue lines={mold.sample_dialogue} />
             </div>
           )}
@@ -97,13 +98,14 @@ export function DeveloperCard({ selected = false, disabled = false, onPick }: { 
           <Check size={13} aria-hidden="true" /> Chosen
         </span>
       )}
-      <span className="bab-icon-badge bab-icon-badge--lg">
-        <MoldIcon moldId={CUSTOM_MOLD_ID} size={22} />
+      <span className="bab-mold-head">
+        <span className="bab-icon-badge">
+          <MoldIcon moldId={CUSTOM_MOLD_ID} size={19} />
+        </span>
+        <span className="bab-mold-name">Custom bot (for developers)</span>
       </span>
-      <span className="bab-mold-name">Custom bot (for developers)</span>
       <span className="bab-mold-tagline">
-        Write your own instructions and greeting, define routes and the details to collect, and get each result on
-        your webhook.
+        Write your own instructions, routes and details to collect, and get each result on your webhook.
       </span>
       <span className="bab-tags">
         <span className="bab-tag">Answers calls</span>

@@ -8,7 +8,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bot as BotIcon, Plus, Sparkles } from 'lucide-react';
+import { Bot as BotIcon, Plus } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { TabBar } from '../../components/ui/TabBar';
 import { useCustomerOptions } from '../../components/useCustomerOptions';
@@ -75,7 +75,7 @@ export function BotsHomePage() {
   return (
     <BabPage
       title="Build-a-Bot"
-      subtitle="Pick a ready-made phone bot, fill in a few blanks, and let it answer your calls. No code needed."
+      subtitle="Ready-made phone bots that answer your calls. No code needed."
       side={
         open ? (
           <>
@@ -168,12 +168,14 @@ function EmptyState({
   onDeveloper: () => void;
 }) {
   return (
-    <div className="bab-stack">
-      <StatePanel icon={<Sparkles size={22} />} title="Let's build your first bot">
-        Start from a ready-made bot below. You&apos;ll answer a few plain questions about your business, pick a
-        voice and a number, try it from your softphone, and switch it on. Most bots are ready in a couple of minutes.
-        {!mayWrite && ' (Your sign-in is read-only, so you can look but not build.)'}
-      </StatePanel>
+    <div className="bab-stack bab-stack--tight">
+      <div className="bab-intro">
+        <h2 className="bab-intro-title">Let&apos;s build your first bot</h2>
+        <p className="bab-intro-body">
+          Pick one below, answer a few plain questions, choose a voice and a number, and try it from your softphone.
+          {!mayWrite && ' (Your sign-in is read-only, so you can look but not build.)'}
+        </p>
+      </div>
       {moldsLoading && <Loading label="Loading the ready-made bots…" />}
       {moldsFailed && (
         <Notice tone="warn">
