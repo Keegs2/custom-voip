@@ -34,7 +34,7 @@ export function TrunkExpanded({ trunk, onDelete }: TrunkExpandedProps) {
       </div>
 
       {isEditing && (
-        <div style={{ marginBottom: 28, paddingBottom: 28, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <div style={{ marginBottom: 28, paddingBottom: 28, borderBottom: '1px solid var(--t-line)' }}>
           <EditTrunkForm trunk={trunk} onSaved={() => setIsEditing(false)} />
         </div>
       )}

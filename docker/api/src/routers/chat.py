@@ -4,6 +4,7 @@ Provides conversation management, message CRUD, read receipts, typing
 indicators, unread counts, and file upload/download. Real-time delivery
 happens via Redis pub/sub -> WebSocket fanout (see main.py).
 """
+import asyncio
 import logging
 import os
 import uuid
@@ -753,6 +754,32 @@ async def edit_message(
     return result
 
 
+@router.put("/messages/{message_id}")
+async def edit_message_by_id(
+    message_id: int,
+    body: EditMessage,
+    user: dict = Depends(get_current_user),
+):
+    """Edit a message by its id (contract C6: ``PUT /chat/messages/{id}``).
+
+    The conversation is resolved from the message; the caller must be able to
+    see that conversation and be the message's sender. A message the caller
+    cannot see is indistinguishable from one that does not exist (404)."""
+    row = await db.fetch_one(
+        "SELECT conversation_id FROM chat_messages WHERE id = $1::int", message_id
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Message not found")
+    try:
+        return await edit_message(row["conversation_id"], message_id, body, user)
+    except HTTPException as exc:
+        if exc.status_code == 403 and exc.detail == "Not a participant in this conversation":
+            raise HTTPException(status_code=404, detail="Message not found")
+        if exc.status_code == 404:
+            raise HTTPException(status_code=404, detail="Message not found")
+        raise
+
+
 @router.delete("/conversations/{conversation_id}/messages/{message_id}", status_code=204)
 async def delete_message(
     conversation_id: int,
@@ -949,6 +976,26 @@ async def upload_file(
     # For storage path, use the conversation's customer_id (always non-null)
     storage_customer_id = conv["customer_id"]
 
+    # C6: an explicit message_id must be a live message of THIS conversation,
+    # written by the caller. Without the check a participant of conversation A
+    # could attach a file to any message id in the system (another tenant's
+    # conversation included).
+    if message_id is not None:
+        target = await db.fetch_one(
+            """SELECT id, sender_id FROM chat_messages
+               WHERE id = $1::bigint AND conversation_id = $2::bigint
+                 AND deleted_at IS NULL""",
+            message_id, conversation_id,
+        )
+        if not target:
+            raise HTTPException(
+                status_code=404, detail="Message not found in this conversation"
+            )
+        if target["sender_id"] != user_id:
+            raise HTTPException(
+                status_code=403, detail="You can only attach files to your own messages"
+            )
+
     # Read + run the upload-security gate: size limit, content-type allowlist,
     # filename sanitisation (no path traversal), and the pluggable AV scan.
     contents = await file.read()
@@ -971,7 +1018,9 @@ async def upload_file(
         f"{file_uuid}_{safe_filename}",
     )
     try:
-        storage.put_file(
+        # boto3 is blocking: run it in a thread so the event loop keeps serving.
+        await asyncio.to_thread(
+            storage.put_file,
             storage.BUCKET_UPLOADS, object_key, contents,
             file.content_type or "application/octet-stream",
         )

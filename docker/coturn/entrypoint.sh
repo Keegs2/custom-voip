@@ -10,21 +10,32 @@
 # HOW: the committed turnserver.conf no longer contains ANY secret. At
 # container start this script builds /tmp/turnserver.runtime.conf from the
 # mounted base config + environment, refusing to start when TURN_SECRET is
-# missing or still the dev sentinel (unless ALLOW_DEV_TURN_SECRET=true, which
-# only the local dev compose sets). Compose runs this via:
+# missing or the old committed sentinel (and warning when it is shorter than 32
+# characters). There is no bypass. Compose runs this via:
 #     entrypoint: ["/bin/sh", "/coturn/entrypoint.sh"]
 #
 # Environment:
-#   TURN_SECRET            REQUIRED. Must equal the API's TURN_SECRET.
+#   TURN_SECRET            REQUIRED (use >= 32 characters). Must equal the API's
+#                          TURN_SECRET.
 #   TURN_REALM             default voip.local — must equal the API's TURN_REALM.
-#   ALLOW_DEV_TURN_SECRET  "true" ONLY in local dev compose; permits the sentinel.
 #   TURN_CLI_PASSWORD      optional; default = random per boot (CLI on loopback).
-#   TURN_EXTERNAL_IP       optional; GCE 1:1 NAT needs this = the VM PUBLIC IP,
-#                          else relay candidates advertise the VPC-internal IP
-#                          and relayed media dies. Media compose passes it.
+#   TURN_EXTERNAL_IP       optional; a 1:1-NAT cloud VM needs this = the VM
+#                          PUBLIC IP, else relay candidates advertise the
+#                          VPC-internal IP and relayed media dies.
 #   TURN_DENY_PRIVATE      default true: refuse relaying to RFC1918/loopback/
-#                          link-local peers (blocks pivoting into the VPC, incl.
-#                          the metadata server). Dev compose sets false.
+#                          link-local/CGNAT peers (blocks pivoting into the VPC,
+#                          incl. the metadata server).
+#   TURN_ALLOWED_PEER_IPS  optional; space- or comma-separated IPv4 addresses
+#                          the relay MAY send to even when a deny rule covers
+#                          them (allowed-peer-ip wins over denied-peer-ip). The
+#                          one legitimate peer of this relay is FreeSWITCH's
+#                          media address (softphone <-> FreeSWITCH; there is no
+#                          browser-to-browser media), i.e. the address
+#                          FreeSWITCH advertises: EXTERNAL_RTP_IP.
+#   TURN_RESTRICT_PEERS    default false. true = deny EVERY peer address except
+#                          TURN_ALLOWED_PEER_IPS, so a holder of TURN
+#                          credentials cannot use the relay to reach arbitrary
+#                          hosts. Refuses to start when the allow-list is empty.
 #   TURN_MIN_PORT/MAX_PORT optional relay port range override.
 # =============================================================================
 set -eu
@@ -41,8 +52,11 @@ fail() { echo "[coturn-entrypoint] FATAL: $*" >&2; exit 1; }
 # --- Fail-closed secret checks ------------------------------------------------
 TURN_SECRET="${TURN_SECRET:-}"
 [ -n "$TURN_SECRET" ] || fail "TURN_SECRET is not set. Refusing to start a relay without a real secret. Set TURN_SECRET in /opt/revup/.env (openssl rand -hex 32) — it must match the Services VM API's TURN_SECRET."
-if [ "$TURN_SECRET" = "$DEV_SENTINEL" ] && [ "${ALLOW_DEV_TURN_SECRET:-false}" != "true" ]; then
-    fail "TURN_SECRET is still the committed dev sentinel — an internet-reachable relay with a public secret is a relay-abuse hole. Set a real TURN_SECRET in /opt/revup/.env."
+if [ "$TURN_SECRET" = "$DEV_SENTINEL" ]; then
+    fail "TURN_SECRET is the old committed sentinel — an internet-reachable relay with a public secret is a relay-abuse hole. Set a real TURN_SECRET in /opt/revup/.env."
+fi
+if [ "${#TURN_SECRET}" -lt 32 ]; then
+    say "WARNING: TURN_SECRET is only ${#TURN_SECRET} characters. Use at least 32 (openssl rand -hex 32) — and the same value on the API."
 fi
 
 TURN_REALM="${TURN_REALM:-voip.local}"
@@ -95,6 +109,27 @@ if [ "${TURN_DENY_PRIVATE:-true}" = "true" ]; then
     say "private/loopback/link-local relay peers DENIED (VPC pivot protection)"
 else
     say "TURN_DENY_PRIVATE=false — private peers allowed (dev only)"
+fi
+
+# --- Peer allow-list ---------------------------------------------------------
+# Each entry must be a dotted-quad IPv4 address; anything else stops the start
+# (a typo here must not silently widen or empty the list).
+ALLOWED_COUNT=0
+for peer in $(printf '%s' "${TURN_ALLOWED_PEER_IPS:-}" | tr ',' ' '); do
+    case "$peer" in
+        *[!0-9.]*|*..*|.*|*.) fail "TURN_ALLOWED_PEER_IPS entry '${peer}' is not an IPv4 address" ;;
+    esac
+    dots=$(printf '%s' "$peer" | tr -cd '.' | wc -c | tr -d ' ')
+    [ "$dots" = "3" ] || fail "TURN_ALLOWED_PEER_IPS entry '${peer}' is not an IPv4 address"
+    echo "allowed-peer-ip=${peer}" >> "$RUN"
+    ALLOWED_COUNT=$((ALLOWED_COUNT + 1))
+    say "relay peer allowed: ${peer}"
+done
+
+if [ "${TURN_RESTRICT_PEERS:-false}" = "true" ]; then
+    [ "$ALLOWED_COUNT" -gt 0 ] || fail "TURN_RESTRICT_PEERS=true but TURN_ALLOWED_PEER_IPS is empty — the relay would have no peer it may reach. Set TURN_ALLOWED_PEER_IPS to FreeSWITCH's media address (EXTERNAL_RTP_IP)."
+    echo "denied-peer-ip=0.0.0.0-255.255.255.255" >> "$RUN"
+    say "TURN_RESTRICT_PEERS=true — every peer denied except the ${ALLOWED_COUNT} allowed address(es)"
 fi
 
 # --- Arm turns: TLS automatically when a cert is mounted ------------------------

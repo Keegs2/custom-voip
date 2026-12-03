@@ -5,11 +5,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { VertoClient, type StreamChangeHandler } from '../lib/verto';
+import { VertoClient, type StreamChangeHandler, type VertoCredentials } from '../lib/verto';
 import { getWebRTCCredentials } from '../api/webrtc';
 import { updatePresence } from '../api/presence';
 import { apiRequest } from '../api/client';
 import { getUnreadCount } from '../api/voicemail';
+import { ucaasEntitled, voicemailEntitled } from '../components/auth/entitlements';
+import { useToast } from '../components/ui/Toast';
 import type {
   ActiveCall,
   CallState,
@@ -24,8 +26,39 @@ import { SoftphoneContext, type SoftphoneContextValue } from './useSoftphone';
 
 /* ─── Provider ───────────────────────────────────────────── */
 
+/** `GET /webrtc/credentials` → what the Verto client registers with. */
+function toVertoCredentials(creds: WebRTCCredentials): VertoCredentials {
+  return {
+    wsUrl: creds.ws_url,
+    login: creds.login,
+    password: creds.password,
+    displayName: creds.display_name,
+    iceServers: creds.ice_servers,
+  };
+}
+
+/** A user-facing sentence for a failed call start / answer. */
+function callFailureMessage(err: unknown, fallback: string): string {
+  if (err instanceof DOMException) {
+    if (err.name === 'NotAllowedError') return 'Microphone access was blocked. Allow it in the browser and try again.';
+    if (err.name === 'NotFoundError') return 'No microphone was found.';
+    if (err.name === 'NotReadableError') return 'The microphone is in use by another application.';
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 export function SoftphoneProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, isActualAdmin, addLogoutTask } = useAuth();
+  const { toastErr } = useToast();
+
+  // The softphone is a UCaaS surface. For an account without it this provider
+  // does NOTHING: no credentials request, no socket, no microphone prompt, no
+  // presence writes. It registers the person signed in, so the REAL identity
+  // decides (never a customer-view preview).
+  const softphoneEnabled = isAuthenticated && ucaasEntitled(user, isActualAdmin);
+  // The unread-voicemail badge follows the voicemail product, which a
+  // customer can hold without UCaaS.
+  const voicemailEnabled = isAuthenticated && voicemailEntitled(user, isActualAdmin);
 
   const [connectionState, setConnectionState] = useState<SoftphoneConnectionState>('disconnected');
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
@@ -49,8 +82,26 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   const extensionIdRef = useRef<number | null>(null);
   // Ringtone audio
   const ringtoneRef = useRef<HTMLAudioElement | null>(null);
+  // Latest call state, readable synchronously from callbacks (state setters
+  // are async; the busy/one-call-at-a-time checks must not read a stale value).
+  const activeCallRef = useRef<ActiveCall | null>(null);
+  const incomingCallRef = useRef<ActiveCall | null>(null);
+  useEffect(() => {
+    activeCallRef.current = activeCall;
+    incomingCallRef.current = incomingCall;
+  });
+  // True from the moment sign-out starts: nothing may reconnect or write
+  // presence after it.
+  const signedOutRef = useRef(false);
 
   /* ─── Duration timer ─────────────────────────────────────── */
+
+  const stopDurationTimer = useCallback(() => {
+    if (durationTimerRef.current !== null) {
+      clearInterval(durationTimerRef.current);
+      durationTimerRef.current = null;
+    }
+  }, []);
 
   const startDurationTimer = useCallback((callId: string) => {
     stopDurationTimer();
@@ -61,16 +112,16 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
         return { ...prev, duration: elapsed };
       });
     }, 1000);
-  }, []);
-
-  const stopDurationTimer = useCallback(() => {
-    if (durationTimerRef.current !== null) {
-      clearInterval(durationTimerRef.current);
-      durationTimerRef.current = null;
-    }
-  }, []);
+  }, [stopDurationTimer]);
 
   /* ─── Ringtone helpers ───────────────────────────────────── */
+
+  const stopRingtone = useCallback(() => {
+    if (ringtoneRef.current) {
+      ringtoneRef.current.pause();
+      ringtoneRef.current = null;
+    }
+  }, []);
 
   const startRingtone = useCallback(() => {
     // Use the Web Audio API to synthesize a simple ring rather than
@@ -107,14 +158,7 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     } catch {
       // AudioContext not available — silent ring
     }
-  }, []);
-
-  const stopRingtone = useCallback(() => {
-    if (ringtoneRef.current) {
-      ringtoneRef.current.pause();
-      ringtoneRef.current = null;
-    }
-  }, []);
+  }, [stopRingtone]);
 
   /* ─── Call state change handler ──────────────────────────── */
 
@@ -130,17 +174,23 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
 
     if (state === 'active') {
       stopRingtone();
+      // Answered (here or by the far end): it is no longer "incoming".
+      setIncomingCall((prev) => (prev?.id === callId ? null : prev));
       startDurationTimer(callId);
     }
 
     if (state === 'ended') {
-      stopRingtone();
-      stopDurationTimer();
+      // The ringing call ended (caller gave up, answered elsewhere, lost
+      // connection): the incoming prompt must go with it — otherwise Answer
+      // stays on screen for a call that no longer exists.
+      setIncomingCall((prev) => (prev?.id === callId ? null : prev));
+      if (incomingCallRef.current?.id === callId || activeCallRef.current?.id === callId) {
+        stopRingtone();
+        stopDurationTimer();
+      }
       // Clear active call after a short delay so the UI can show 'ended' briefly
       setTimeout(() => {
         setActiveCall((prev) => (prev?.id === callId ? null : prev));
-        setLocalVideoStream(null);
-        setRemoteVideoStream(null);
       }, 1500);
     }
   }, [startDurationTimer, stopDurationTimer, stopRingtone]);
@@ -148,6 +198,17 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   /* ─── Incoming call handler ──────────────────────────────── */
 
   const handleIncomingCall = useCallback((call: ActiveCall) => {
+    // One call at a time. The Verto client already answers a second caller
+    // busy while a call is live; this guards the remaining window (a call
+    // that ended in the client but is still shown as "ended" here) so an
+    // invite can never replace the call on screen.
+    const current = activeCallRef.current;
+    if (current && current.id !== call.id && current.state !== 'ended') {
+      clientRef.current?.hangupCall(call.id, { cause: 'USER_BUSY', causeCode: 17 });
+      return;
+    }
+    activeCallRef.current = call;
+    incomingCallRef.current = call;
     setIncomingCall(call);
     setActiveCall(call);
     setIsExpanded(true);
@@ -174,20 +235,37 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     }
   }, [selectedMicId, selectedSpeakerId]);
 
-  /* ─── Voicemail count refresh ────────────────────────────── */
+  /* ─── Voicemail count ────────────────────────────────────── */
 
   const refreshVoicemailCount = useCallback(() => {
-    if (!isAuthenticated) return;
+    if (!voicemailEnabled) return;
     const extId = extensionIdRef.current ?? undefined;
     void getUnreadCount(extId).then((count) => setUnreadVoicemailCount(count));
-  }, [isAuthenticated]);
+  }, [voicemailEnabled]);
+
+  // Initial badge count — for every account that has voicemail (it is its
+  // own product; it does not depend on a softphone extension).
+  useEffect(() => {
+    if (!voicemailEnabled) return;
+    let cancelled = false;
+    void getUnreadCount().then((count) => {
+      if (!cancelled) setUnreadVoicemailCount(count);
+    });
+    return () => {
+      cancelled = true;
+      setUnreadVoicemailCount(0);
+    };
+  }, [voicemailEnabled, user?.id]);
 
   /* ─── Main initialization effect ────────────────────────── */
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    // Not UCaaS-entitled (or signed out): stay completely inert.
+    if (!softphoneEnabled) return;
 
     let cancelled = false;
+    signedOutRef.current = false;
+    let client: VertoClient | null = null;
 
     const init = async () => {
       setConnectionState('connecting');
@@ -209,12 +287,17 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
       await enumerateDevices();
       if (cancelled) return;
 
-      const client = new VertoClient({
-        wsUrl: creds.ws_url,
-        login: creds.login,
-        password: creds.password,
-        displayName: creds.display_name,
-        iceServers: creds.ice_servers,
+      client = new VertoClient({
+        ...toVertoCredentials(creds),
+        // The server refused the login (password rotated / extension
+        // removed): fetch the current credentials before the next attempt.
+        refreshCredentials: async () => {
+          const fresh = await getWebRTCCredentials();
+          if (cancelled) return null;
+          setCredentials(fresh);
+          extensionIdRef.current = fresh?.extension_id ?? null;
+          return fresh ? toVertoCredentials(fresh) : null;
+        },
       });
 
       client.onIncomingCall = (call) => {
@@ -223,66 +306,72 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
       client.onCallStateChange = (callId, state) => {
         if (!cancelled) handleCallStateChange(callId, state);
       };
+      client.onConnectionState = (state) => {
+        if (!cancelled) setConnectionState(state);
+      };
       client.onRegistered = () => {
-        if (!cancelled) {
-          setConnectionState('registered');
-          void updatePresence('available').catch(() => undefined);
-        }
+        if (cancelled || signedOutRef.current) return;
+        void updatePresence('available').catch(() => undefined);
       };
       client.onUnregistered = () => {
-        if (!cancelled) {
-          setConnectionState('disconnected');
-          void updatePresence('offline').catch(() => undefined);
-        }
+        // Sign-out sets presence itself, BEFORE the token goes (see the
+        // logout task below) — never from here, where it may already be gone.
+        if (cancelled || signedOutRef.current) return;
+        void updatePresence('offline').catch(() => undefined);
       };
-      client.onError = (err) => {
-        if (!cancelled) {
-          console.error('[Verto]', err.message);
-          setConnectionState('error');
-        }
+      // Connection problems show in the status indicator and are retried by
+      // the client (onError is deliberately not surfaced). A problem with a
+      // CALL or a device is something the user must know about.
+      client.onCallError = (err) => {
+        if (!cancelled) toastErr(err.message);
       };
       const handleStreamChange: StreamChangeHandler = (_callId, kind, stream) => {
         if (cancelled) return;
-        // Only update stream state if this is the active call
         if (kind === 'local') setLocalVideoStream(stream);
         else setRemoteVideoStream(stream);
       };
       client.onStreamChange = handleStreamChange;
 
       clientRef.current = client;
-
-      try {
-        await client.connect();
-        if (cancelled) { client.disconnect(); return; }
-        setConnectionState('connected');
-
-        await client.login();
-        if (cancelled) { client.disconnect(); return; }
-      } catch (err) {
-        if (!cancelled) {
-          console.error('[Verto] Connection failed:', err);
-          setConnectionState('error');
-        }
-      }
-
-      // Fetch initial voicemail count
-      void getUnreadCount().then((count) => {
-        if (!cancelled) setUnreadVoicemailCount(count);
-      });
+      // Connects, logs in, and stays connected (capped backoff, no attempt
+      // limit, retries on `online` / tab focus) until stop().
+      client.start();
     };
 
     void init();
 
+    // Sign-out: while the session token is still valid, stop the client (so
+    // it cannot reconnect) and set presence offline. AuthContext awaits this
+    // before it removes the token.
+    const removeLogoutTask = addLogoutTask(async () => {
+      signedOutRef.current = true;
+      const wasRegistered = clientRef.current?.registered === true;
+      clientRef.current?.stop();
+      if (wasRegistered) await updatePresence('offline').catch(() => undefined);
+    });
+
     return () => {
       cancelled = true;
-      clientRef.current?.disconnect();
-      clientRef.current = null;
+      removeLogoutTask();
+      client?.stop();
+      if (clientRef.current === client) clientRef.current = null;
       stopDurationTimer();
       stopRingtone();
-      void updatePresence('offline').catch(() => undefined);
+      // No presence write here: this cleanup also runs AFTER sign-out, when
+      // there is no token left to send (the logout task above already did it;
+      // a closed tab is covered by the server's presence TTL).
+      activeCallRef.current = null;
+      incomingCallRef.current = null;
+      setActiveCall(null);
+      setIncomingCall(null);
+      setLocalVideoStream(null);
+      setRemoteVideoStream(null);
+      setCredentials(null);
+      setConnectionState('disconnected');
+      extensionIdRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, user?.id]);
+  }, [softphoneEnabled, user?.id]);
 
   /* ─── Presence heartbeat ────────────────────────────────── */
 
@@ -306,23 +395,39 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   const makeCall = useCallback(async (
     destination: string,
     options?: { video?: boolean },
-  ): Promise<void> => {
+  ): Promise<string | null> => {
     const client = clientRef.current;
-    if (!client) throw new Error('Softphone not connected');
+    if (!client || !client.registered) {
+      toastErr('The softphone is not connected yet. Try again in a moment.');
+      return null;
+    }
+    const current = activeCallRef.current;
+    if (current && current.state !== 'ended') {
+      toastErr('You are already on a call. Hang up before starting another.');
+      return null;
+    }
 
     let call: ActiveCall;
     try {
+      // Inside the click that started the call: let the sink play.
+      client.resumeRemoteAudio();
       call = await client.makeCall(destination, options);
     } catch (err) {
-      // The VertoClient already cleaned up the session internally.
-      // Make sure the UI doesn't show a stuck call.
-      setActiveCall(null);
-      throw err;
+      // The client released the microphone and the peer connection. Roll the
+      // UI back to "no call" (unless another call arrived meanwhile) and say why.
+      setActiveCall((prev) => (prev && prev.state !== 'ended' && prev.direction === 'inbound' ? prev : null));
+      setLocalVideoStream(null);
+      setRemoteVideoStream(null);
+      stopDurationTimer();
+      toastErr(`Call failed: ${callFailureMessage(err, 'the call could not be started')}`);
+      return null;
     }
 
-    setActiveCall(call);
+    activeCallRef.current = call;
+    setActiveCall({ ...call });
     setIsExpanded(true);
-  }, []);
+    return call.id;
+  }, [stopDurationTimer, toastErr]);
 
   const startScreenShare = useCallback(async (): Promise<void> => {
     const call = activeCall;
@@ -344,31 +449,49 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     clientRef.current?.setCameraEnabled(call.id, enabled);
   }, [activeCall]);
 
-  const answerCall = useCallback(async (): Promise<void> => {
+  const answerCall = useCallback(async (): Promise<boolean> => {
     const client = clientRef.current;
-    const incoming = incomingCall;
-    if (!client || !incoming) return;
+    const incoming = incomingCallRef.current;
+    if (!client || !incoming) return false;
 
     stopRingtone();
+    // Optimistic: the prompt goes away while the microphone opens.
     setIncomingCall(null);
-    await client.answerCall(incoming.id);
+    incomingCallRef.current = null;
+
+    try {
+      await client.answerCall(incoming.id);
+    } catch (err) {
+      // The client declined the call, stopped the tracks and closed the peer
+      // (its `ended` event clears the call). Make sure nothing answer-ish is
+      // left on screen, and tell the user.
+      stopDurationTimer();
+      setActiveCall((prev) => (prev?.id === incoming.id ? { ...prev, state: 'ended' } : prev));
+      setTimeout(() => {
+        setActiveCall((prev) => (prev?.id === incoming.id ? null : prev));
+      }, 1500);
+      toastErr(`Could not answer: ${callFailureMessage(err, 'the call could not be connected')}`);
+      return false;
+    }
 
     setActiveCall((prev) =>
-      prev?.id === incoming.id ? { ...prev, state: 'active', startTime: new Date() } : prev,
+      prev?.id === incoming.id ? { ...prev, state: 'active', startTime: prev.startTime ?? new Date() } : prev,
     );
     startDurationTimer(incoming.id);
-  }, [incomingCall, startDurationTimer, stopRingtone]);
+    return true;
+  }, [startDurationTimer, stopDurationTimer, stopRingtone, toastErr]);
 
   const rejectCall = useCallback((): void => {
     const client = clientRef.current;
-    const incoming = incomingCall;
+    const incoming = incomingCallRef.current;
     if (!incoming) return;
 
     stopRingtone();
     setIncomingCall(null);
-    client?.hangupCall(incoming.id);
+    incomingCallRef.current = null;
+    client?.rejectCall(incoming.id);
     setActiveCall((prev) => (prev?.id === incoming.id ? null : prev));
-  }, [incomingCall, stopRingtone]);
+  }, [stopRingtone]);
 
   const hangupCall = useCallback((): void => {
     const client = clientRef.current;
@@ -431,13 +554,42 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     setIsExpanded(expanded);
   }, []);
 
+  // Both setters hand the choice to the Verto client IMMEDIATELY (not only via
+  // the effect below, which runs after the next render): the conference lobby
+  // picks a microphone and starts the call in the same click.
   const selectMic = useCallback((deviceId: string): void => {
     setSelectedMicId(deviceId);
+    clientRef.current?.setAudioInput(deviceId);
   }, []);
 
   const selectSpeaker = useCallback((deviceId: string): void => {
     setSelectedSpeakerId(deviceId);
+    clientRef.current?.setAudioOutput(deviceId);
   }, []);
+
+  // The selection is only real once the Verto client has it: the microphone
+  // is requested with `deviceId: { exact }` and the speaker is applied to the
+  // one remote-audio sink with setSinkId. Runs on every change and again when
+  // a (new) client registers.
+  useEffect(() => {
+    const client = clientRef.current;
+    if (!client) return;
+    client.setAudioInput(selectedMicId);
+    client.setAudioOutput(selectedSpeakerId);
+  }, [selectedMicId, selectedSpeakerId, connectionState]);
+
+  // Keep the device lists current (headset plugged in / removed).
+  useEffect(() => {
+    if (!softphoneEnabled || !credentials || !navigator.mediaDevices?.addEventListener) return;
+    const refresh = () => {
+      void navigator.mediaDevices.enumerateDevices().then((devices) => {
+        setAudioInputDevices(devices.filter((d) => d.kind === 'audioinput'));
+        setAudioOutputDevices(devices.filter((d) => d.kind === 'audiooutput'));
+      }).catch(() => undefined);
+    };
+    navigator.mediaDevices.addEventListener('devicechange', refresh);
+    return () => navigator.mediaDevices.removeEventListener('devicechange', refresh);
+  }, [softphoneEnabled, credentials]);
 
   const getLocalStream = useCallback((callId: string): MediaStream | null => {
     return clientRef.current?.getLocalStream(callId) ?? null;

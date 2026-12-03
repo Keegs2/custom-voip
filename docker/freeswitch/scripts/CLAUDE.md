@@ -22,6 +22,24 @@ HMAC-SHA256 (`X-Revup-Signature`, `lib/hmac_sha256.lua`).
 
 ## Critical: mod_lua Module Loading Workaround
 
+> **2026-12 remediation — new modules and scripts** (all loaded with `loadfile()`):
+>
+> | File | Purpose |
+> |---|---|
+> | `lib/sanitize.lua` | THE sanitizer for customer text (contract C4). A value containing a dollar sign, brace, backtick, pipe, square bracket, CR, LF or NUL (or a comma / whitespace in a dial position) is rejected, never repaired. Also: `digits`, `extension`, `nanp`, `pstn_target`, `client_identity`, `sip_uri` (public host only), `https_url`, `ws_url`, `bounded_int`. |
+> | `lib/internal_url.lua` | The internal-URL rule (contract C3): scheme + host + port == `http://API_HOST:API_PORT`. Gates plain-http fetches and the `X-Ingest-Secret` header. |
+> | `lib/outbound_policy.lua` | Destination policy (NANP, premium, non-US/CA area codes, international flag), the caller-ID rule (C1), the `default_outbound` decision, the meeting-room join decision. Pure functions. |
+> | `default_outbound.lua` | Softphone -> PSTN: gate (customer_id, active customer, destination, caller ID, calls-per-minute and concurrency caps) then the carrier bridge. |
+> | `conference_join.lua` | `*88<room>[*<pin>]`: room lookup per customer, PIN check, `conference` join. |
+>
+> `handlers/api_voice.lua` passes every TwiML text node / attribute through `lib/sanitize`
+> before `session:execute`, a dial string or a channel variable; `<Dial callerId>` must be a
+> number the customer owns, else the call's API number is presented. A peer-supplied
+> Call-ID is reduced to a plain token before it is placed in a dial string (all scripts).
+> `emergency.lua` honours `SANDBOX_BLOCK_911=true`. `inbound_router.lua` and
+> `trunk_outbound.lua` set `sofia_session_timeout=1800` on the A-leg.
+> Specs: `tests/lua/spec/{sanitize,internal_url,outbound_policy,remediation}_spec.lua`.
+
 mod_lua adds the script directory as a package searcher, which breaks `require("redis")` because it tries to read `/usr/local/freeswitch/scripts/` as a file (it's a directory). All scripts use one of two workarounds:
 
 1. **`loadfile()` pattern** (preferred, used by inbound_router.lua and newer scripts):
@@ -263,8 +281,8 @@ blocks until the member leaves; on teardown it sets `RecordingUrl`/`RecordingSid
   (carrier-facing profile), or `sofia/internal/<uri>` when the URI host is our own
   platform domain. A bare `user@host` is prefixed with `sip:`. Optional
   `username`/`password` attributes add `sip_auth_username`/`sip_auth_password`.
-- `<Client>identity</Client>` → `verto.rtc/<id>@customer_<cid>.<domain>|user/<id>@customer_<cid>.<domain>`
-  (Verto first, SIP fallback — mirrors `handlers/ucaas.lua`).
+- `<Client>identity</Client>` → `verto.rtc/<id>@customer_<cid>.<domain>`
+  (the softphone's mod_verto endpoint; no `user/` leg — mirrors `handlers/ucaas.lua`).
 - Multiple `<Number>`/`<Sip>`/`<Client>` children ring **sequentially** (joined by
   `|`: numbers first, then Sip/Client in document order). Simring (`,`) is a
   one-character change but not enabled by default.
@@ -364,10 +382,10 @@ in `trunk_outbound.lua`.)
 
 The `product_type == "ucaas"` branch: an inbound DID that resolves only to a
 UCaaS extension (`extensions.assigned_did`) bridges to that extension via
-`verto.rtc/<ext>@customer_<id>...|user/<ext>@customer_<id>...` (Verto first, SIP
-fallback) on the customer-scoped domain. Bridge success is decided by
+`verto.rtc/<ext>@customer_<id>...` (the softphone's mod_verto endpoint; no `user/`
+leg) on the customer-scoped domain. Bridge success is decided by
 `originate_disposition == "SUCCESS"` (the real FS var — `bridge_result` is NOT a
-channel var; using it would drop answered calls to voicemail). On failure/no-answer
+channel var; using it would drop answered calls to voicemail). Media: default media mode — `proxy_media` is NOT set (the A-leg is carrier RTP, the B-leg a WebRTC softphone: FreeSWITCH must terminate SRTP and transcode, and the no-answer fallback must be able to answer and record on the A-leg). Ring-plan leg targets are validated by `lib/sanitize` + `lib/outbound_policy` before they enter a dial string (digits only; PSTN legs follow the destination policy). On failure/no-answer
 it records a voicemail (tones + `record` app) to
 `/var/lib/freeswitch/voicemail/<domain>/<ext>/` — which entrypoint.sh symlinks
 onto `/media/spool/voicemail` (shared storage). It then POSTs deposit metadata
@@ -377,9 +395,9 @@ and skipped cleanly when `API_HOST` is unset (e.g. the Lua unit harness).
 
 ### lookup_user_did.lua
 
-**Called from default_outbound dialplan** before bridging registered user calls to PSTN.
+Standalone dialplan form of the caller-ID rule (contract C1); `default_outbound.lua` applies the same rule through the same library call (`lib/outbound_policy.caller_id_for_session`).
 
-Queries `extensions.assigned_did` for the calling extension number. Sets `effective_caller_id_number` to the user's DID so the carrier receives a valid number instead of "1001". Falls back to platform default DID `+17743260301`.
+Identity comes from the DIRECTORY: `customer_id` + the extension (`effective_caller_id_number`, else the `verto_user` login). The client-supplied `caller_id_number` is never read. The DID is `extensions.assigned_did` for that customer + extension (`db.lookup_did_for_extension(ext, customer_id)`); when the database cannot be asked, the directory's `outbound_caller_id_number` is used. No number -> `CALL_REJECTED`. There is NO default number.
 
 ### xml_handler.lua — DELETED
 
@@ -429,7 +447,9 @@ PostgreSQL client with connection pooling.
 | `get_customer_tier(customer_id, tier_type)` | customers JOIN cps_tiers | tier_id, tier_name, cps_limit, monthly_fee, per_call_fee, features |
 | `get_available_tiers(tier_type)` | cps_tiers | Array of tier objects sorted by sort_order |
 | `lookup_extension_did(did)` | extensions | extension, customer_id, display_name |
-| `lookup_did_for_extension(ext)` | extensions | assigned_did |
+| `lookup_did_for_extension(ext, customer_id)` | extensions JOIN customers | `(row{assigned_did}, answered)` — keyed on customer + extension; both required |
+| `customer_owns_number(customer_id, did)` | rcf_numbers, api_dids, trunk_dids, extensions | `(owned, answered)` — `<Dial callerId>` ownership |
+| `lookup_conference_room(customer_id, room)` | conferences | `(row{pin, moderator_pin, status,...}, answered)` |
 | `insert_cdr(cdr)` | cdrs | boolean success |
 
 All queries filter on `enabled=true` / `status='active'`.

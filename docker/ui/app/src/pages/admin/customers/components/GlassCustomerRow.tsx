@@ -32,7 +32,7 @@ export function GlassCustomerRow({ customer }: { customer: Customer }) {
       onClick={() => navigate(`/admin/customers/${customer.id}`)}
       style={{ transition: 'background 0.15s', cursor: 'pointer' }}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLTableRowElement).style.background = 'rgba(255,255,255,0.04)';
+        (e.currentTarget as HTMLTableRowElement).style.background = 'var(--t-hover)';
       }}
       onMouseLeave={(e) => {
         (e.currentTarget as HTMLTableRowElement).style.background = 'transparent';

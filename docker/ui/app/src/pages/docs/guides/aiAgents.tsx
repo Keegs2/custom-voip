@@ -23,7 +23,7 @@ export const aiAgentsGuide: ProductGuideData = {
   plainEnglish: (
     <>
       AI Voice Agents are AI assistants that can answer and handle phone calls for you — take a message, route
-      the caller, answer questions, book something, escalate to a human. The Shale twist: an agent can run{' '}
+      the caller, answer questions, book something, escalate to a human. The CRAG twist: an agent can run{' '}
       <B>entirely inside your own boundary</B>, so the caller's conversation never leaves your infrastructure.
       That's a privacy guarantee the big cloud platforms structurally can't make.
     </>
@@ -63,7 +63,7 @@ export const aiAgentsGuide: ProductGuideData = {
 
   howItWorks: (
     <>
-      You configure an agent and point a phone number or a Call Flow at it. When a call reaches the agent, Shale
+      You configure an agent and point a phone number or a Call Flow at it. When a call reaches the agent, CRAG
       streams the caller's audio to speech-to-text, feeds the transcript plus your prompt and tools to a language
       model, speaks the reply back with text-to-speech, and executes any actions the model chooses — all in a
       live loop with barge-in.
@@ -116,7 +116,7 @@ export const aiAgentsGuide: ProductGuideData = {
         <H3>Tool schema</H3>
         <P>
           Tools are declared as an OpenAI-style JSON schema. The model may only invoke the tools you grant, and
-          every invocation passes back through Shale's guards before touching the call.
+          every invocation passes back through CRAG's guards before touching the call.
         </P>
         <CodeBlock
           label="tool declaration"

@@ -3,14 +3,14 @@ import { type CSSProperties, useId, useMemo } from 'react';
 /**
  * HaArchitectureViz
  *
- * SVG-based animated diagram visualising the Granite Shale HA
+ * SVG-based animated diagram visualising the Granite CRAG HA
  * call-routing architecture in a horizontal left-to-right flow.
  *
  * Architecture (each location has two discrete SBC nodes):
  *
- *                                    ┌─ Granite East: [SBC-1][SBC-2] → [Shale] ──┐
- *  [Inbound] → [Key Distributor] ────┼─ Granite Central:[SBC-1][SBC-2]→ [Shale] ──┼→ [Dallas]
- *    Trunk      Primary (active)     └─ Granite West:  [SBC-1][SBC-2] → [Shale] ──┤→ [LA]
+ *                                    ┌─ Granite East: [SBC-1][SBC-2] → [CRAG] ──┐
+ *  [Inbound] → [Key Distributor] ────┼─ Granite Central:[SBC-1][SBC-2]→ [CRAG] ──┼→ [Dallas]
+ *    Trunk      Primary (active)     └─ Granite West:  [SBC-1][SBC-2] → [CRAG] ──┤→ [LA]
  *               Hot Backup (standby)                                              └→ [Backup]
  *
  * Failover simulation — a 50-second CSS keyframe cycle drives five scenarios:
@@ -25,7 +25,7 @@ import { type CSSProperties, useId, useMemo } from 'react';
  *  40–45s   Normal operation
  *  45–50s   Primary Key Distributor fails → Hot Backup takes over
  *
- * The two Key Distributors represent redundant GCP Global Load Balancers
+ * The two Key Distributors represent redundant global load balancers
  * with independent anycast VIPs sharing the same SBC backends.
  *
  * Status indicator at top-centre shows current failover state.
@@ -45,7 +45,7 @@ const COL = {
   locOut:  710,   // right edge of location containers — ksX(660) + 50
   sbc1X:   468,   // SBC-1 node centre (upper SBC within location)
   sbc2X:   468,   // SBC-2 node centre — same X as SBC-1, stacked vertically
-  ksX:     660,   // Shale engine node centre (right of SBC column)
+  ksX:     660,   // CRAG engine node centre (right of SBC column)
   termX:   1120,  // Stage 4: termination trunk nodes (near right edge of 1200px viewBox)
 } as const;
 
@@ -206,7 +206,7 @@ const PATH_BKD_C2: PathDef = makeBackupKdToSbc(1, 2, 'bkd-c2');
 const PATH_BKD_W1: PathDef = makeBackupKdToSbc(2, 1, 'bkd-w1');
 const PATH_BKD_W2: PathDef = makeBackupKdToSbc(2, 2, 'bkd-w2');
 
-// Stage 3 internal: SBC → Shale (within each location)
+// Stage 3 internal: SBC → CRAG (within each location)
 function makeSbcToKs(
   locIdx: number,
   sbcNum: 1 | 2,
@@ -233,7 +233,7 @@ const PATH_SBC2_KS_C: PathDef  = makeSbcToKs(1, 2, 'sbc2-central', 's2ks-c');
 const PATH_SBC1_KS_W: PathDef  = makeSbcToKs(2, 1, 'west-loc',     's1ks-w');
 const PATH_SBC2_KS_W: PathDef  = makeSbcToKs(2, 2, 'west-loc',     's2ks-w');
 
-// Stage 3→4: each location Shale → each termination trunk (9 paths)
+// Stage 3→4: each location CRAG → each termination trunk (9 paths)
 function makeTermPath(
   locIdx: number,
   termIdx: number,
@@ -336,7 +336,7 @@ const ALL_PACKETS: PacketConfig[] = [
   ...makePackets('nlb-w1', 3, 0.5, 'west-loc',      false, 0.15, 13, false),
   ...makePackets('nlb-w2', 3, 0.5, 'west-loc',      false, 0.35, 13, false),
 
-  // ── Stage 3: SBC → Shale ─────────────────────────────────────────────
+  // ── Stage 3: SBC → CRAG ─────────────────────────────────────────────
   ...makePackets('s1ks-e', 3, 0.35, 'sbc1-east',    false, 0.05, 14, true),
   ...makePackets('s2ks-e', 2, 0.35, 'normal',        false, 0.10, 14, true),
 
@@ -346,7 +346,7 @@ const ALL_PACKETS: PacketConfig[] = [
   ...makePackets('s1ks-w', 3, 0.35, 'west-loc',      false, 0.03, 14, true),
   ...makePackets('s2ks-w', 2, 0.35, 'west-loc',      false, 0.13, 14, true),
 
-  // ── Stage 4: Shale → Termination ─────────────────────────────────────
+  // ── Stage 4: CRAG → Termination ─────────────────────────────────────
   ...makePackets('e-t0', 2, 0.5, 'term-dallas', true,  0.00, 14, true),
   ...makePackets('e-t1', 2, 0.5, 'normal',      true,  0.08, 14, true),
   ...makePackets('e-t2', 2, 0.5, 'normal',      true,  0.20, 14, true),
@@ -611,8 +611,8 @@ export function HaArchitectureViz() {
     //   Pulse steps per window (e.g. 10%–20%):
     //   10.5% DIM → 12% PEAK → 14% DIM → 16% PEAK → 18% DIM → 19.5% PEAK (recover)
 
-    const F_DIM  = 'drop-shadow(0 0 6px rgba(220,38,38,0.35)) drop-shadow(0 0 18px rgba(220,38,38,0.15))';
-    const F_PEAK = 'drop-shadow(0 0 10px rgba(220,38,38,0.55)) drop-shadow(0 0 28px rgba(220,38,38,0.25))';
+    const F_DIM  = 'drop-shadow(0 0 6px color-mix(in srgb, var(--t-danger-solid) 35%, transparent)) drop-shadow(0 0 18px color-mix(in srgb, var(--t-danger-solid) 15%, transparent))';
+    const F_PEAK = 'drop-shadow(0 0 10px color-mix(in srgb, var(--t-danger-solid) 55%, transparent)) drop-shadow(0 0 28px color-mix(in srgb, var(--t-danger-solid) 25%, transparent))';
     const OP_FAIL_DIM  = 0.50;
     const OP_FAIL_PEAK = 0.62;
 
@@ -673,8 +673,8 @@ export function HaArchitectureViz() {
 }
 @keyframes ${uid}-node-kdbackup {
   0%, 89.9%   { opacity: 0.48; filter: none; }
-  90%         { opacity: 1; filter: drop-shadow(0 0 10px rgba(251,191,36,0.70)) drop-shadow(0 0 24px rgba(251,191,36,0.35)) brightness(1.05); }
-  99.9%       { opacity: 1; filter: drop-shadow(0 0 10px rgba(251,191,36,0.70)) drop-shadow(0 0 24px rgba(251,191,36,0.35)) brightness(1.05); }
+  90%         { opacity: 1; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--t-warn-solid) 70%, transparent)) drop-shadow(0 0 24px color-mix(in srgb, var(--t-warn-solid) 35%, transparent)) brightness(1.05); }
+  99.9%       { opacity: 1; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--t-warn-solid) 70%, transparent)) drop-shadow(0 0 24px color-mix(in srgb, var(--t-warn-solid) 35%, transparent)) brightness(1.05); }
   100%        { opacity: 0.48; filter: none; }
 }`;
 
@@ -817,7 +817,7 @@ export function HaArchitectureViz() {
           style={{
             flex: 1,
             height: 1,
-            background: 'linear-gradient(90deg, transparent, rgba(59,130,246,0.30))',
+            background: 'linear-gradient(90deg, transparent, color-mix(in srgb, var(--t-accent) 30%, transparent))',
           }}
         />
 
@@ -827,8 +827,8 @@ export function HaArchitectureViz() {
             fontWeight: 700,
             letterSpacing: '0.18em',
             textTransform: 'uppercase',
-            color: '#3b82f6',
-            textShadow: '0 0 24px rgba(59,130,246,0.45)',
+            color: 'var(--t-accent-text)',
+            textShadow: '0 0 24px color-mix(in srgb, var(--t-accent) 45%, transparent)',
             whiteSpace: 'nowrap',
           }}
         >
@@ -840,7 +840,7 @@ export function HaArchitectureViz() {
           style={{
             flex: 1,
             height: 1,
-            background: 'linear-gradient(90deg, rgba(59,130,246,0.30), transparent)',
+            background: 'linear-gradient(90deg, color-mix(in srgb, var(--t-accent) 30%, transparent), transparent)',
           }}
         />
       </div>
@@ -851,13 +851,13 @@ export function HaArchitectureViz() {
           maxWidth: 1560,
           margin: '0 auto',
           marginBottom: 48,
-          background: 'rgba(19, 21, 29, 0.70)',
+          background: 'var(--t-tint)',
           backdropFilter: 'blur(10px)',
           WebkitBackdropFilter: 'blur(10px)',
-          border: '1px solid rgba(59,130,246,0.12)',
+          border: '1px solid color-mix(in srgb, var(--t-accent) 12%, transparent)',
           borderRadius: 20,
           padding: '24px 32px 20px',
-          boxShadow: '0 4px 24px -8px rgba(0,0,0,0.50)',
+          boxShadow: '0 4px 24px -8px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
           overflow: 'hidden',
           position: 'relative',
         }}
@@ -873,7 +873,7 @@ export function HaArchitectureViz() {
         height="auto"
         preserveAspectRatio="xMidYMid meet"
         style={{ display: 'block' }}
-        aria-label="Shale: inbound trunks route through a Primary Key Distributor (GCP Global Load Balancer) — with a Hot Backup Key Distributor on standby — to three Granite locations, each with dual Signal Keys and a Shale Engine, terminating via Dallas, LA, and Backup PoP trunks. A 50-second animation cycles through five failover scenarios including Primary Key Distributor failure where the Hot Backup automatically takes over."
+        aria-label="Granite CRAG: inbound trunks route through a Primary Key Distributor (a global load balancer) — with a Hot Backup Key Distributor on standby — to three Granite locations, each with dual Signal Keys and a CRAG Engine, terminating via Dallas, LA, and Backup PoP trunks. A 50-second animation cycles through five failover scenarios including Primary Key Distributor failure where the Hot Backup automatically takes over."
       >
         <defs>
           {/* Grid background pattern */}
@@ -964,7 +964,7 @@ export function HaArchitectureViz() {
             </feMerge>
           </filter>
 
-          {/* Shale / KD logo glow — blue halo */}
+          {/* CRAG / KD logo glow — blue halo */}
           <filter id={`${uid}-imgf`} x="-60%" y="-60%" width="220%" height="220%">
             <feGaussianBlur in="SourceGraphic" stdDeviation="2.8" result="blur" />
             <feColorMatrix in="blur" type="matrix"
@@ -1032,7 +1032,7 @@ export function HaArchitectureViz() {
           <path d={PATH_BKD_W1.d} stroke="rgba(59,130,246,0.07)" strokeWidth="0.7" strokeDasharray="4 3" />
           <path d={PATH_BKD_W2.d} stroke="rgba(59,130,246,0.07)" strokeWidth="0.7" strokeDasharray="4 3" />
 
-          {/* Stage 3 internal — SBC to Shale (dashed) */}
+          {/* Stage 3 internal — SBC to CRAG (dashed) */}
           <path d={PATH_SBC1_KS_E.d} stroke="rgba(59,130,246,0.14)" strokeWidth="0.75" strokeDasharray="3 2.5" />
           <path d={PATH_SBC2_KS_E.d} stroke="rgba(59,130,246,0.14)" strokeWidth="0.75" strokeDasharray="3 2.5" />
           <path d={PATH_SBC1_KS_C.d} stroke="rgba(59,130,246,0.14)" strokeWidth="0.75" strokeDasharray="3 2.5" />
@@ -1051,7 +1051,7 @@ export function HaArchitectureViz() {
           Packets are split into two animated wrapper groups:
           - Primary KD layer: inbound + primary-fan packets — hides at 90%
           - Backup KD layer: backup-fan packets — appears at 90%
-          - Unaffected packets (SBC→Shale, Shale→Termination) are
+          - Unaffected packets (SBC→CRAG, CRAG→Termination) are
             outside both wrappers and run on their own per-group animations.
 
           We identify primary-layer packets as those using paths:
@@ -1248,7 +1248,7 @@ function InboundTrunkNode({
 }
 
 /**
- * NlbNode — Key Distributor (GCP Global Load Balancer).
+ * NlbNode — Key Distributor (global load balancer).
  * Renders both the primary (active) and backup (standby) instances.
  * The backup is visually dimmed during normal operation and has a "STANDBY"
  * sub-label in amber to indicate hot-standby status.
@@ -1285,14 +1285,14 @@ function NlbNode({
       <text y={S / 2 + 12} textAnchor="middle" fontSize={isBackup ? 6.5 : 7.5}
         fontFamily="'SF Mono', 'Fira Code', 'Consolas', monospace"
         letterSpacing="0.09em"
-        fill={isBackup ? 'rgba(148,163,184,0.45)' : 'rgba(148,163,184,0.62)'}
+        fill={isBackup ? 'var(--t-text-dim)' : 'var(--t-neutral-bg)'}
         fontWeight="600">
         Key
       </text>
       <text y={S / 2 + 21} textAnchor="middle" fontSize={isBackup ? 5.5 : 6}
         fontFamily="'SF Mono', 'Fira Code', 'Consolas', monospace"
         letterSpacing="0.07em"
-        fill={isBackup ? 'rgba(100,116,139,0.40)' : 'rgba(100,116,139,0.52)'}
+        fill={isBackup ? 'var(--t-text-dim)' : 'var(--t-neutral-bg)'}
         fontWeight="500">
         Distributor
       </text>
@@ -1383,7 +1383,7 @@ function LocationGroup({
         nodeClass={sbc2CentralClass ?? sbc2Class}
       />
 
-      {/* Shale engine — right side of the container */}
+      {/* CRAG engine — right side of the container */}
       <KsNode uid={uid} cx={COL.ksX} cy={cy} />
     </g>
   );
@@ -1424,14 +1424,14 @@ function SbcNode({
   );
 }
 
-/* ── Shale Media Engine — logo image node ── */
+/* ── CRAG Media Engine — logo image node ── */
 function KsNode({ uid, cx, cy }: { uid: string; cx: number; cy: number }) {
   const S = 28;
   return (
     <g transform={`translate(${cx}, ${cy})`}>
       <circle r="28" fill={`url(#${uid}-ng)`} />
       <image
-        href="/shale_logo.png"
+        href="/crag-mark.png"
         x={-S / 2}
         y={-S / 2}
         width={S}
@@ -1441,8 +1441,8 @@ function KsNode({ uid, cx, cy }: { uid: string; cx: number; cy: number }) {
       />
       <text y={S / 2 + 10} textAnchor="middle" fontSize="5"
         fontFamily="'SF Mono', 'Fira Code', 'Consolas', monospace"
-        letterSpacing="0.06em" fill="rgba(96,165,250,0.45)" fontWeight="600">
-        Shale Engine
+        letterSpacing="0.06em" fill="var(--t-accent-text)" fillOpacity={0.45} fontWeight="600">
+        CRAG Engine
       </text>
     </g>
   );
@@ -1531,7 +1531,7 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
     fontWeight: 700,
     letterSpacing: '0.07em',
     color: 'rgba(252,165,165,0.95)',
-    textShadow: '0 0 10px rgba(239,68,68,0.50)',
+    textShadow: '0 0 10px color-mix(in srgb, var(--t-danger-solid) 50%, transparent)',
   };
 
   const rowStyle: CSSProperties = {
@@ -1558,17 +1558,17 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Normal — green */}
       <div className={`${uid}-status-normal`} style={rowStyle}>
         <div style={{ position: 'relative', width: 8, height: 8 }}>
-          <div style={haloStyle('rgba(34,197,94,0.18)')} />
-          <div style={dotStyle('rgba(34,197,94,0.90)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-ok-solid) 18%, transparent)')} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-ok-solid) 90%, transparent)')} />
         </div>
-        <span style={textStyle('rgba(134,239,172,0.80)')}>All Systems Operational</span>
+        <span style={textStyle('color-mix(in srgb, var(--t-ok-solid) 80%, transparent)')}>All Systems Operational</span>
       </div>
 
       {/* Failover: Signal Key 2 Granite Central */}
       <div className={`${uid}-status-sbc2c`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Signal Key 2 Granite Central</span>
       </div>
@@ -1576,8 +1576,8 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Failover: Granite West Zone */}
       <div className={`${uid}-status-west`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Granite West Zone</span>
       </div>
@@ -1585,8 +1585,8 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Failover: Dallas PoP */}
       <div className={`${uid}-status-dallas`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Dallas PoP</span>
       </div>
@@ -1594,8 +1594,8 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Failover: Signal Key 1 Granite East */}
       <div className={`${uid}-status-sbc1e`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Signal Key 1 Granite East</span>
       </div>
@@ -1603,8 +1603,8 @@ function StatusIndicatorHtml({ uid }: { uid: string }) {
       {/* Failover: Primary Key Distributor */}
       <div className={`${uid}-status-kdprimary`} style={{ ...rowStyle, opacity: 0 }}>
         <div style={{ position: 'relative', width: 9, height: 9 }}>
-          <div style={haloStyle('rgba(239,68,68,0.30)')} className={`${uid}-alert-halo`} />
-          <div style={dotStyle('rgba(239,68,68,0.95)')} />
+          <div style={haloStyle('color-mix(in srgb, var(--t-danger-solid) 30%, transparent)')} className={`${uid}-alert-halo`} />
+          <div style={dotStyle('color-mix(in srgb, var(--t-danger-solid) 95%, transparent)')} />
         </div>
         <span style={alertTextStyle}>Failover: Primary Key Distributor</span>
       </div>

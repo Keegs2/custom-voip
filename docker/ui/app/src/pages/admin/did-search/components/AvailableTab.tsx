@@ -1,6 +1,6 @@
 /**
- * AvailableTab — browse unassigned DIDs. Admins can assign directly; customers
- * request a number. Holds its own filter + modal-target state and reads data
+ * AvailableTab — browse unassigned DIDs. Admins assign directly (the page is
+ * admin-only). Holds its own filter + modal-target state and reads data
  * through the feature hooks.
  *
  * React #310: all hooks sit unconditionally at the top.
@@ -11,7 +11,7 @@ import { GlassPanel } from '../../../../components/glass/GlassCard';
 import { Button } from '../../../../components/ui/Button';
 import { fmt } from '../../../../utils/format';
 import type { DidInventoryItem } from '../../../../types/didInventory';
-import { useAvailableData, useRequestDid } from '../hooks';
+import { useAvailableData } from '../hooks';
 import {
   panelToolbar, countText, countStrong, tableWrap, table, th, td, didCell,
 } from '../styles';
@@ -33,7 +33,6 @@ export function AvailableTab({ isAdmin }: AvailableTabProps) {
   const [assignTarget, setAssignTarget] = useState<DidInventoryItem | null>(null);
 
   const { items, isLoading } = useAvailableData(search, stateFilter);
-  const requestMutation = useRequestDid();
 
   const onSearch = useCallback((v: string) => setSearch(v), []);
   const onState = useCallback((v: string) => setStateFilter(v), []);
@@ -86,17 +85,10 @@ export function AvailableTab({ isAdmin }: AvailableTabProps) {
                     <td style={td({ muted: true })}>{item.rate_center ?? '—'}</td>
                     <td style={td()}><EnvBadge env={item.allocated_env} /></td>
                     <td style={td({ right: true })}>
-                      {isAdmin ? (
+                      {/* This page is admin-only (RequireAdmin). Customers request
+                          numbers from their product page, where the product is known. */}
+                      {isAdmin && (
                         <Button size="xs" variant="primary" onClick={() => setAssignTarget(item)}>Assign</Button>
-                      ) : (
-                        <Button
-                          size="xs"
-                          variant="primary"
-                          loading={requestMutation.isPending}
-                          onClick={() => requestMutation.mutate(item.did)}
-                        >
-                          Request
-                        </Button>
                       )}
                     </td>
                   </tr>

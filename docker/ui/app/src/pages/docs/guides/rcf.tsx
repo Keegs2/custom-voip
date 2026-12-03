@@ -53,7 +53,7 @@ export const rcfGuide: ProductGuideData = {
 
   howItWorks: (
     <>
-      Shale owns the phone number on a carrier network. When someone dials it, the call enters Shale's session
+      CRAG owns the phone number on a carrier network. When someone dials it, the call enters CRAG's session
       border controllers, which look up your forwarding rule and bridge the call out to your destination over a
       carrier trunk — trying multiple SBC and carrier combinations until one connects. You never touch the
       plumbing; you just set "forward to".

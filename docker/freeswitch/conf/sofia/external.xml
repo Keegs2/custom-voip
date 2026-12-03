@@ -61,6 +61,13 @@
 
     <!-- No auth needed on external profile (carrier traffic) -->
     <param name="auth-calls" value="false"/>
+    <!-- This profile ORIGINATES calls toward the SBC. It also listens (5090)
+         and its context is `public`, so without an ACL an INVITE sent straight
+         to this port would enter the same dialplan as SBC-authenticated
+         traffic. Same rule as the internal profile: only the SBC address(es)
+         may open a dialog here; anything else is answered 403. Replies and
+         in-dialog requests for calls this profile placed are not affected. -->
+    <param name="apply-inbound-acl" value="trusted"/>
     <param name="auth-all-packets" value="false"/>
 
     <!-- ============================================ -->

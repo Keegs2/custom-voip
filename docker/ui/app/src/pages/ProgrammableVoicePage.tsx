@@ -3,7 +3,7 @@
  *
  * Data fetching, mutations, and derived state live in ./programmable-voice/hooks;
  * styles in ./programmable-voice/styles; presentational pieces in
- * ./programmable-voice/components. Mirrors the RcfGlass reference architecture
+ * ./programmable-voice/components. Mirrors the RCF page reference architecture
  * (docs/FRONTEND_GLASS_REFACTOR.md).
  *
  * The ambient GlassBackground is mounted app-wide by AppLayout — this page just
@@ -15,6 +15,7 @@
 
 import { useState } from 'react';
 import { useAuth } from '../contexts/useAuth';
+import { canWrite } from '../components/auth/entitlements';
 import { AdminCustomerSelector } from '../components/AdminCustomerSelector';
 import { useToast } from '../components/ui/Toast';
 import { GLASS } from '../components/glass/glass';
@@ -36,14 +37,14 @@ const CARD_GRID: React.CSSProperties = {
 
 export function ProgrammableVoicePage() {
   // ── ALL hooks first (React #310) ──────────────────────────────────────────
-  const { user, isAdmin } = useAuth();
+  const { effectiveUser, isAdmin } = useAuth();
   const { toastErr } = useToast();
   const [adminSelectedCustomer, setAdminSelectedCustomer] = useState<number | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
-  const customerId = isAdmin ? adminSelectedCustomer : (user?.customer_id ?? undefined);
-  const canManage = (user?.role ?? 'user') !== 'readonly';
+  const customerId = isAdmin ? adminSelectedCustomer : (effectiveUser?.customer_id ?? undefined);
+  const canManage = canWrite(effectiveUser);
   const adminCanCreate = isAdmin && customerId !== undefined;
 
   const { dids, filtered, activeCount, isLoading, isError, deletingId, removeDid } = useApiDids({ customerId, search });
@@ -61,7 +62,7 @@ export function ProgrammableVoicePage() {
   return (
     <>
       <ProgrammableVoiceHero
-        title={user?.customer_name ? `${user.customer_name}'s Programmable Voice` : 'Programmable Voice'}
+        title={effectiveUser?.customer_name ? `${effectiveUser.customer_name}'s Programmable Voice` : 'Programmable Voice'}
       />
 
       {isAdmin && (

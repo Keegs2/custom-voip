@@ -1,5 +1,5 @@
 /**
- * The canonical product-guide registry — one entry per Shale product, derived
+ * The canonical product-guide registry — one entry per CRAG product, derived
  * from PRODUCTS.md's "products at a glance" table. This is the single source of
  * truth shared by:
  *   - the /docs hub landing grid (order + pitch + best-for + accent),
@@ -26,14 +26,14 @@ import type { GuideMeta } from '../types';
 /** Per-product accent hues. Blue is the app default; each product gets a hue
  *  that echoes its Sidebar/product identity where one exists. */
 export const GUIDE_ACCENTS = {
-  rcf: '#4ade80', // RCF green (matches the Sidebar RCF accent)
-  programmableVoice: '#c084fc', // API purple
-  sipTrunking: '#fbbf24', // trunk amber
-  unifiedComms: '#38bdf8', // comms sky
-  aiAgents: '#a78bfa', // agent violet
-  tollFree: '#f472b6', // toll-free pink
-  billing: '#2dd4bf', // billing teal
-  platform: '#3b82f6', // app blue
+  rcf: 'var(--t-ok-solid)', // RCF green (matches the Sidebar RCF accent)
+  programmableVoice: 'var(--t-violet)', // API purple
+  sipTrunking: 'var(--t-warn-solid)', // trunk amber
+  unifiedComms: 'var(--t-accent-line)', // comms sky
+  aiAgents: 'var(--t-violet)', // agent violet
+  tollFree: 'var(--t-violet)', // toll-free pink
+  billing: 'var(--t-teal)', // billing teal
+  platform: 'var(--t-accent)', // app blue
 } as const;
 
 /**
@@ -102,7 +102,7 @@ export const GUIDES: GuideMeta[] = [
     icon: ShieldCheck,
     title: 'Quality, Tooling & Trust',
     pitch: 'Call analytics, self-service tracing, and the security & compliance foundation under every product.',
-    bestFor: 'Everyone — the platform every Shale account rides on.',
+    bestFor: 'Everyone — the platform every CRAG account rides on.',
     accent: GUIDE_ACCENTS.platform,
   },
 ];

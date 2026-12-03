@@ -48,10 +48,45 @@ export interface Attachment {
   url: string;
 }
 
+/** Every event the chat socket (`/ws/chat`) pushes. */
+export type ChatEventType =
+  | 'new_message'
+  | 'typing'
+  | 'read_receipt'
+  | 'message_edited'
+  | 'message_deleted'
+  | 'conversation_created'
+  | 'conversation_deleted';
+
 export interface ChatEvent {
-  type: 'new_message' | 'typing' | 'read_receipt' | 'message_edited' | 'message_deleted';
+  type: ChatEventType;
   conversation_id: number;
   [key: string]: unknown;
+}
+
+/**
+ * Window events ChatContext re-dispatches for the open thread
+ * (`MessageThread` keeps its own message list). `detail` shapes:
+ *   chat:new_message      { conversation_id, message: Message }
+ *   chat:message_edited   { conversation_id, message: Partial<Message> & { id } }
+ *   chat:message_deleted  { conversation_id, message_id }
+ *   chat:resync           {} — the socket reconnected; events may have been missed
+ */
+export const CHAT_WINDOW_EVENTS = {
+  newMessage: 'chat:new_message',
+  messageEdited: 'chat:message_edited',
+  messageDeleted: 'chat:message_deleted',
+  resync: 'chat:resync',
+} as const;
+
+export interface ChatMessageEditedDetail {
+  conversation_id: number;
+  message: Partial<Message> & { id: number };
+}
+
+export interface ChatMessageDeletedDetail {
+  conversation_id: number;
+  message_id: number;
 }
 
 /** Shape of a user entry returned by GET /api/extensions/directory */

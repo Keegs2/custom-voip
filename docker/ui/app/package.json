@@ -20,7 +20,6 @@
     "@tanstack/react-query": "^5.96.2",
     "@xyflow/react": "^12.11.0",
     "autoprefixer": "^10.4.27",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.8.0",
     "nanoid": "^5.1.14",

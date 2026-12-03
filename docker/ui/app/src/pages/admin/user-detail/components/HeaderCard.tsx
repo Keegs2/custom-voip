@@ -70,7 +70,7 @@ export function HeaderCard({ data, isEditing, onEditToggle }: HeaderCardProps) {
                 style={{
                   fontSize: '2rem',
                   fontWeight: 800,
-                  color: '#60a5fa',
+                  color: 'var(--t-accent-text)',
                   fontVariantNumeric: 'tabular-nums',
                   letterSpacing: '-0.03em',
                   lineHeight: 1,
@@ -93,12 +93,12 @@ export function HeaderCard({ data, isEditing, onEditToggle }: HeaderCardProps) {
                   gap: 4,
                   marginTop: 6,
                   fontSize: '0.78rem',
-                  color: '#60a5fa',
+                  color: 'var(--t-accent-text)',
                   textDecoration: 'none',
                   transition: 'color 0.1s',
                 }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = '#93c5fd'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = '#60a5fa'; }}
+                onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t-accent-text)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t-accent-text)'; }}
               >
                 {user.customer_name}
                 <IconExternal />
@@ -123,9 +123,9 @@ export function HeaderCard({ data, isEditing, onEditToggle }: HeaderCardProps) {
               gap: 6,
               padding: '6px 12px',
               borderRadius: 9,
-              background: isEditing ? hexToRgba(GLASS.accent, 0.18) : 'rgba(255,255,255,0.05)',
-              border: `1px solid ${isEditing ? hexToRgba(GLASS.accent, 0.45) : 'rgba(255,255,255,0.1)'}`,
-              color: isEditing ? '#93c5fd' : GLASS.textMuted,
+              background: isEditing ? hexToRgba(GLASS.accent, 0.18) : 'var(--t-hover)',
+              border: `1px solid ${isEditing ? hexToRgba(GLASS.accent, 0.45) : 'var(--t-pressed)'}`,
+              color: isEditing ? 'var(--t-accent-text)' : GLASS.textMuted,
               fontSize: '0.78rem',
               fontWeight: 600,
               cursor: 'pointer',
@@ -137,13 +137,13 @@ export function HeaderCard({ data, isEditing, onEditToggle }: HeaderCardProps) {
               if (!isEditing) {
                 e.currentTarget.style.background = hexToRgba(GLASS.accent, 0.1);
                 e.currentTarget.style.borderColor = hexToRgba(GLASS.accent, 0.3);
-                e.currentTarget.style.color = '#60a5fa';
+                e.currentTarget.style.color = 'var(--t-accent-text)';
               }
             }}
             onMouseLeave={(e) => {
               if (!isEditing) {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.05)';
-                e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)';
+                e.currentTarget.style.background = 'var(--t-hover)';
+                e.currentTarget.style.borderColor = 'var(--t-line)';
                 e.currentTarget.style.color = GLASS.textMuted;
               }
             }}
@@ -160,7 +160,7 @@ export function HeaderCard({ data, isEditing, onEditToggle }: HeaderCardProps) {
                 borderRadius: '50%',
                 background: presenceCfg.color,
                 flexShrink: 0,
-                boxShadow: `0 0 8px ${presenceCfg.color}80`,
+                boxShadow: `0 0 8px color-mix(in srgb, ${presenceCfg.color} 50%, transparent)`,
               }}
             />
             <span style={{ fontSize: '0.85rem', fontWeight: 600, color: GLASS.text }}>{presenceCfg.label}</span>

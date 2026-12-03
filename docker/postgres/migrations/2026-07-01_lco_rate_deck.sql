@@ -1,3 +1,8 @@
+-- INIT TWIN: docker/postgres/init/38_lco_rate_deck.sql
+-- A fresh database applies that file automatically (init/ runs on first
+-- initdb). This migration is kept for existing databases and for its notes;
+-- both files hold the same idempotent statements.
+--
 -- Migration: Least-Cost Outbound (LCO) rate deck + carrier policy + lco_route contract
 -- ============================================================================
 -- Backs the LCO engine (services/lco.py, services/rate_deck.py, routers/lco.py):

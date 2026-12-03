@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS extensions (
     customer_id INT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
     display_name VARCHAR(100),
     voicemail_enabled BOOLEAN DEFAULT true,
-    voicemail_pin VARCHAR(10) DEFAULT '1234',
+    voicemail_pin VARCHAR(10),          -- no shared default: the API generates a random PIN
     dnd BOOLEAN DEFAULT false,
     forward_on_busy VARCHAR(20),
     forward_on_no_answer VARCHAR(20),

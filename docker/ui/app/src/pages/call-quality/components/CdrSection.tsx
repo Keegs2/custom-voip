@@ -32,6 +32,8 @@ import {
 interface CdrSectionProps {
   cdrs: Cdr[];
   customers: Customer[];
+  /** Admins only: a customer's records are all their own. */
+  showCustomer: boolean;
   isLoading: boolean;
   onSelect: (cdr: Cdr) => void;
   selectedUuid: string | null;
@@ -39,10 +41,10 @@ interface CdrSectionProps {
 
 function SortIcon({ active, dir }: { active: boolean; dir: 'asc' | 'desc' }) {
   if (!active) return <span style={{ color: GLASS.textFaint, marginLeft: 3 }}>↕</span>;
-  return <span style={{ color: GLASS.accent, marginLeft: 3 }}>{dir === 'asc' ? '↑' : '↓'}</span>;
+  return <span style={{ color: GLASS.accentText, marginLeft: 3 }}>{dir === 'asc' ? '↑' : '↓'}</span>;
 }
 
-export function CdrSection({ cdrs, customers, isLoading, onSelect, selectedUuid }: CdrSectionProps) {
+export function CdrSection({ cdrs, customers, showCustomer, isLoading, onSelect, selectedUuid }: CdrSectionProps) {
   const view = useCdrTableView(cdrs, customers);
   const [searchFocused, setSearchFocused] = useState(false);
 
@@ -89,11 +91,11 @@ export function CdrSection({ cdrs, customers, isLoading, onSelect, selectedUuid 
 
           {/* Table */}
           <div style={tableWrap}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem', color: '#cbd5e0' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem', color: 'var(--t-text)' }}>
               <thead>
                 <tr>
                   <th {...sortable('start_time')}>Date / Time <SortIcon active={view.sort.key === 'start_time'} dir={view.sort.dir} /></th>
-                  <th style={th(false)}>Customer</th>
+                  {showCustomer && <th style={th(false)}>Customer</th>}
                   <th style={th(false)}>Dir</th>
                   <th style={th(false)}>From</th>
                   <th style={th(false)}>To</th>
@@ -110,7 +112,7 @@ export function CdrSection({ cdrs, customers, isLoading, onSelect, selectedUuid 
               <tbody>
                 {view.pageItems.length === 0 && (
                   <tr>
-                    <td colSpan={13} style={{ padding: '32px 0', textAlign: 'center', color: GLASS.textMuted, fontSize: '0.82rem' }}>
+                    <td colSpan={showCustomer ? 13 : 12} style={{ padding: '32px 0', textAlign: 'center', color: GLASS.textMuted, fontSize: '0.82rem' }}>
                       {view.filteredCount === 0 && cdrs.length === 0
                         ? 'No CDR records found. Adjust the filters and search.'
                         : 'No records match your search.'}
@@ -122,7 +124,7 @@ export function CdrSection({ cdrs, customers, isLoading, onSelect, selectedUuid 
                   const startDt = new Date(cdr.start_time);
                   const isSelected = cdr.uuid === selectedUuid;
                   const customerName = view.customerMap.get(cdr.customer_id) ?? `#${cdr.customer_id}`;
-                  const dirColor = cdr.direction === 'inbound' ? GLASS.accent : '#c084fc';
+                  const dirColor = cdr.direction === 'inbound' ? GLASS.accent : 'var(--t-violet)';
 
                   return (
                     <tr key={cdr.uuid} onClick={() => onSelect(cdr)} style={rowStyle(isSelected, idx % 2 === 0)}>
@@ -137,9 +139,11 @@ export function CdrSection({ cdrs, customers, isLoading, onSelect, selectedUuid 
                       </td>
 
                       {/* Customer */}
-                      <td style={{ ...tdBase, color: '#94a3b8', fontSize: '0.72rem', whiteSpace: 'nowrap', maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {customerName}
-                      </td>
+                      {showCustomer && (
+                        <td style={{ ...tdBase, color: 'var(--t-text-dim)', fontSize: '0.72rem', whiteSpace: 'nowrap', maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {customerName}
+                        </td>
+                      )}
 
                       {/* Direction */}
                       <td style={tdBase}>
@@ -147,17 +151,17 @@ export function CdrSection({ cdrs, customers, isLoading, onSelect, selectedUuid 
                       </td>
 
                       {/* From */}
-                      <td style={{ ...tdBase, fontFamily: MONO, color: '#94a3b8', whiteSpace: 'nowrap', fontSize: '0.72rem' }}>
+                      <td style={{ ...tdBase, fontFamily: MONO, color: 'var(--t-text-dim)', whiteSpace: 'nowrap', fontSize: '0.72rem' }}>
                         {cdr.caller_id || '—'}
                       </td>
 
                       {/* To */}
-                      <td style={{ ...tdBase, fontFamily: MONO, color: '#94a3b8', whiteSpace: 'nowrap', fontSize: '0.72rem' }}>
+                      <td style={{ ...tdBase, fontFamily: MONO, color: 'var(--t-text-dim)', whiteSpace: 'nowrap', fontSize: '0.72rem' }}>
                         {cdr.destination}
                       </td>
 
                       {/* Duration */}
-                      <td style={{ ...tdBase, fontVariantNumeric: 'tabular-nums', color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                      <td style={{ ...tdBase, fontVariantNumeric: 'tabular-nums', color: 'var(--t-text-dim)', whiteSpace: 'nowrap' }}>
                         {fmtDuration(cdr.duration_seconds)}
                       </td>
 

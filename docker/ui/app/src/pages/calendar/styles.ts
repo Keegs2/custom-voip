@@ -27,7 +27,7 @@ export function heroBadge(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(2rem, 4vw, 2.9rem)',
     fontWeight: 800,
@@ -35,7 +35,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -81,7 +81,7 @@ export const navTitle: CSSProperties = {
   color: GLASS.text,
   marginLeft: 6,
   letterSpacing: '-0.01em',
-  textShadow: '0 1px 10px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const navIconBtn: CSSProperties = {
@@ -91,8 +91,8 @@ export const navIconBtn: CSSProperties = {
   width: 32,
   height: 32,
   borderRadius: 9,
-  border: '1px solid rgba(255,255,255,0.10)',
-  background: 'rgba(255,255,255,0.04)',
+  border: '1px solid var(--t-line)',
+  background: 'var(--t-hover)',
   color: GLASS.textMuted,
   cursor: 'pointer',
   padding: 0,
@@ -104,8 +104,8 @@ export const navIconBtn: CSSProperties = {
 export const todayBtn: CSSProperties = {
   padding: '7px 14px',
   borderRadius: 9,
-  border: '1px solid rgba(255,255,255,0.10)',
-  background: 'rgba(255,255,255,0.04)',
+  border: '1px solid var(--t-line)',
+  background: 'var(--t-hover)',
   color: GLASS.text,
   cursor: 'pointer',
   fontFamily: 'inherit',
@@ -120,8 +120,8 @@ export const segGroup: CSSProperties = {
   gap: 3,
   padding: 4,
   borderRadius: 12,
-  background: 'rgba(255,255,255,0.04)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   backdropFilter: 'blur(12px)',
   WebkitBackdropFilter: 'blur(12px)',
 };
@@ -236,8 +236,8 @@ export function connectionChip(needsReauth: boolean): CSSProperties {
     gap: 9,
     padding: '5px 6px 5px 12px',
     borderRadius: 11,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${needsReauth ? hexToRgba(GLASS.warning, 0.34) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${needsReauth ? hexToRgba(GLASS.warning, 0.34) : 'var(--t-pressed)'}`,
     backdropFilter: 'blur(10px)',
     WebkitBackdropFilter: 'blur(10px)',
   };
@@ -262,7 +262,7 @@ export function disconnectBtn(): CSSProperties {
     width: 24,
     height: 24,
     borderRadius: 7,
-    border: '1px solid rgba(255,255,255,0.10)',
+    border: '1px solid var(--t-line)',
     background: 'transparent',
     color: GLASS.textMuted,
     cursor: 'pointer',
@@ -368,7 +368,7 @@ export function joinButton(accent = GLASS.accent): CSSProperties {
     padding: '10px 16px',
     borderRadius: 11,
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.82rem',
     fontWeight: 700,
     textDecoration: 'none',

@@ -4,7 +4,7 @@
  * THIN page: composition + the single auth-derived flag only. All data, styles,
  * card definitions, and presentational pieces live in the co-located feature
  * folder `./dashboard/` (hooks.ts / styles.ts / data.ts / types.ts / components/),
- * mirroring the reference `pages/rcf-glass/`. See docs/FRONTEND_GLASS_REFACTOR.md.
+ * mirroring the reference `pages/rcf/`. See docs/FRONTEND_GLASS_REFACTOR.md.
  *
  * Spacing: this page renders inside AppLayout's centered, padded content column,
  * so it adds NO top padding/gutters of its own — it only owns in-page vertical

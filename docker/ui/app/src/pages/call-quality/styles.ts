@@ -28,7 +28,7 @@ export function heroBadge(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(2rem, 4vw, 2.9rem)',
     fontWeight: 800,
@@ -36,7 +36,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -82,14 +82,14 @@ export function inputStyle(focused: boolean, accent = GLASS.accent): CSSProperti
     padding: '8px 12px',
     fontSize: '0.82rem',
     borderRadius: 10,
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
-    background: 'rgba(255,255,255,0.04)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
+    background: 'var(--t-hover)',
     color: GLASS.text,
     outline: 'none',
     fontFamily: 'inherit',
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -103,7 +103,7 @@ export function selectStyle(focused: boolean, accent = GLASS.accent): CSSPropert
     cursor: 'pointer',
     paddingRight: 32,
     background:
-      'rgba(255,255,255,0.04) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 12px center',
+      'var(--t-hover) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\' fill=\'none\' stroke=\'%2394a3b8\' stroke-width=\'1.6\'><path d=\'M3 4.5L6 7.5L9 4.5\'/></svg>") no-repeat right 12px center',
   };
 }
 
@@ -115,8 +115,8 @@ export function pillBtn(active: boolean, accent = GLASS.accent): CSSProperties {
     fontSize: '0.72rem',
     fontWeight: active ? 700 : 500,
     borderRadius: 999,
-    border: active ? `1px solid ${hexToRgba(accent, 0.45)}` : '1px solid rgba(255,255,255,0.10)',
-    background: active ? hexToRgba(accent, 0.16) : 'rgba(255,255,255,0.03)',
+    border: active ? `1px solid ${hexToRgba(accent, 0.45)}` : '1px solid var(--t-pressed)',
+    background: active ? hexToRgba(accent, 0.16) : 'var(--t-hover)',
     color: active ? accent : GLASS.textMuted,
     cursor: 'pointer',
     fontFamily: 'inherit',
@@ -134,7 +134,7 @@ export function primaryBtn(disabled: boolean, accent = GLASS.accent): CSSPropert
     borderRadius: 10,
     border: 'none',
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     cursor: disabled ? 'not-allowed' : 'pointer',
     display: 'inline-flex',
     alignItems: 'center',
@@ -152,8 +152,8 @@ export function ghostBtn(hovered: boolean): CSSProperties {
     fontSize: '0.82rem',
     fontWeight: 600,
     borderRadius: 10,
-    border: `1px solid ${hovered ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.10)'}`,
-    background: hovered ? 'rgba(255,255,255,0.06)' : 'transparent',
+    border: `1px solid ${hovered ? 'var(--t-line-strong)' : 'var(--t-pressed)'}`,
+    background: hovered ? 'var(--t-pressed)' : 'transparent',
     color: hovered ? GLASS.text : GLASS.textMuted,
     cursor: 'pointer',
     fontFamily: 'inherit',
@@ -171,9 +171,9 @@ export function statTile(accent: string): CSSProperties {
     overflow: 'hidden',
     borderRadius: 14,
     padding: '16px 20px',
-    background: 'rgba(255,255,255,0.035)',
-    border: '1px solid rgba(255,255,255,0.09)',
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.08), 0 0 28px -16px ${hexToRgba(accent, 0.6)}`,
+    background: 'var(--t-hover)',
+    border: '1px solid var(--t-line)',
+    boxShadow: `inset 0 1px 0 var(--t-line-soft), 0 0 28px -16px ${hexToRgba(accent, 0.6)}`,
     backdropFilter: 'blur(14px)',
     WebkitBackdropFilter: 'blur(14px)',
   };
@@ -247,8 +247,8 @@ export const chartLabel: CSSProperties = {
 };
 
 export const chartSurface: CSSProperties = {
-  background: 'rgba(8,10,15,0.4)',
-  border: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line)',
   borderRadius: 12,
   padding: '12px 12px 4px',
   overflowX: 'auto',
@@ -266,9 +266,9 @@ export function tableSearchWrap(focused: boolean, accent = GLASS.accent): CSSPro
     gap: 8,
     padding: '8px 14px',
     borderRadius: 10,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
-    boxShadow: focused ? `0 0 0 3px ${hexToRgba(accent, 0.12)}` : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
+    boxShadow: focused ? `0 0 0 3px ${hexToRgba(accent, 0.12)}` : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -288,8 +288,8 @@ export const tableSearchInput: CSSProperties = {
 
 export const tableWrap: CSSProperties = {
   overflowX: 'auto',
-  background: 'rgba(8,10,15,0.32)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line-soft)',
   borderRadius: 12,
 };
 
@@ -302,7 +302,7 @@ export function th(sortable: boolean): CSSProperties {
     textTransform: 'uppercase',
     letterSpacing: '0.08em',
     color: GLASS.textMuted,
-    borderBottom: '1px solid rgba(255,255,255,0.08)',
+    borderBottom: '1px solid var(--t-line)',
     whiteSpace: 'nowrap',
     cursor: sortable ? 'pointer' : 'default',
     userSelect: 'none',
@@ -315,10 +315,10 @@ export const tdBase: CSSProperties = {
 
 export function rowStyle(isSelected: boolean, even: boolean, accent = GLASS.accent): CSSProperties {
   return {
-    borderBottom: '1px solid rgba(255,255,255,0.04)',
+    borderBottom: '1px solid var(--t-line-soft)',
     background: isSelected
       ? hexToRgba(accent, 0.1)
-      : even ? 'transparent' : 'rgba(255,255,255,0.012)',
+      : even ? 'transparent' : 'var(--t-hover)',
     cursor: 'pointer',
     transition: 'background 0.12s',
     outline: isSelected ? `1px solid ${hexToRgba(accent, 0.32)}` : 'none',
@@ -358,7 +358,7 @@ export function paginationBtn(disabled: boolean, accent = GLASS.accent): CSSProp
     fontSize: '0.74rem',
     fontWeight: 600,
     borderRadius: 8,
-    border: `1px solid ${disabled ? 'rgba(255,255,255,0.07)' : hexToRgba(accent, 0.3)}`,
+    border: `1px solid ${disabled ? 'var(--t-line-soft)' : hexToRgba(accent, 0.3)}`,
     background: disabled ? 'transparent' : hexToRgba(accent, 0.1),
     color: disabled ? GLASS.textFaint : accent,
     cursor: disabled ? 'not-allowed' : 'pointer',
@@ -371,7 +371,7 @@ export function paginationBtn(disabled: boolean, accent = GLASS.accent): CSSProp
 export const drawerOverlay: CSSProperties = {
   position: 'fixed',
   inset: 0,
-  background: 'rgba(0,0,0,0.55)',
+  background: 'var(--t-scrim)',
   backdropFilter: 'blur(2px)',
   WebkitBackdropFilter: 'blur(2px)',
   zIndex: 1000,
@@ -384,8 +384,8 @@ export const drawerPanel: CSSProperties = {
   maxWidth: '95vw',
   height: '100%',
   background: 'linear-gradient(180deg, rgba(18,21,32,0.92) 0%, rgba(11,13,19,0.96) 100%)',
-  borderLeft: '1px solid rgba(255,255,255,0.10)',
-  boxShadow: '-24px 0 64px rgba(0,0,0,0.55)',
+  borderLeft: '1px solid var(--t-line)',
+  boxShadow: '-24px 0 64px color-mix(in srgb, var(--u-shadow) 55%, transparent)',
   backdropFilter: 'blur(24px) saturate(160%)',
   WebkitBackdropFilter: 'blur(24px) saturate(160%)',
   display: 'flex',
@@ -395,7 +395,7 @@ export const drawerPanel: CSSProperties = {
 
 export const drawerHeader: CSSProperties = {
   padding: '22px 26px 16px',
-  borderBottom: '1px solid rgba(255,255,255,0.08)',
+  borderBottom: '1px solid var(--t-line)',
   display: 'flex',
   alignItems: 'flex-start',
   justifyContent: 'space-between',
@@ -409,8 +409,8 @@ export const drawerHeader: CSSProperties = {
 };
 
 export const drawerCloseBtn: CSSProperties = {
-  background: 'rgba(255,255,255,0.04)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   borderRadius: 8,
   color: GLASS.textMuted,
   cursor: 'pointer',
@@ -442,7 +442,7 @@ export const detailRow: CSSProperties = {
   display: 'flex',
   gap: 8,
   padding: '5px 0',
-  borderBottom: '1px solid rgba(255,255,255,0.05)',
+  borderBottom: '1px solid var(--t-line-soft)',
   alignItems: 'flex-start',
 };
 

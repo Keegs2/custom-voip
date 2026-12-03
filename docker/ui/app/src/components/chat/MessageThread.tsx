@@ -8,7 +8,13 @@ import {
   MessageSquareDashed,
 } from 'lucide-react';
 import { listMessages } from '../../api/chat';
-import type { Conversation, Message } from '../../types/chat';
+import {
+  CHAT_WINDOW_EVENTS,
+  type ChatMessageDeletedDetail,
+  type ChatMessageEditedDetail,
+  type Conversation,
+  type Message,
+} from '../../types/chat';
 import { useChat } from '../../contexts/useChat';
 import { useAuth } from '../../contexts/useAuth';
 import { MessageBubble } from './MessageBubble';
@@ -55,8 +61,8 @@ function Spinner() {
       style={{
         width: 22,
         height: 22,
-        border: '2px solid rgba(255,255,255,0.08)',
-        borderTopColor: '#3b82f6',
+        border: '2px solid var(--t-line)',
+        borderTopColor: 'var(--t-accent-line)',
         borderRadius: '50%',
         animation: 'spin 0.8s linear infinite',
       }}
@@ -87,19 +93,19 @@ function HeaderAction({
         justifyContent: 'center',
         background: 'transparent',
         border: '1px solid transparent',
-        color: '#64748b',
+        color: 'var(--t-text-dim)',
         cursor: 'pointer',
         transition: 'background 0.15s, color 0.15s, border-color 0.15s',
         flexShrink: 0,
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.background = 'rgba(255,255,255,0.06)';
-        e.currentTarget.style.color = '#94a3b8';
-        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)';
+        e.currentTarget.style.background = 'var(--t-pressed)';
+        e.currentTarget.style.color = 'var(--t-text-dim)';
+        e.currentTarget.style.borderColor = 'var(--t-line)';
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.background = 'transparent';
-        e.currentTarget.style.color = '#64748b';
+        e.currentTarget.style.color = 'var(--t-text-dim)';
         e.currentTarget.style.borderColor = 'transparent';
       }}
     >
@@ -184,10 +190,12 @@ export function MessageThread({ conversation }: MessageThreadProps) {
     }
   }, [isLoadingOlder]);
 
-  /* ─── WebSocket new message handler ────────────────────── */
+  /* ─── Live updates (re-dispatched by ChatContext) ───────────
+   * new / edited / deleted messages for THIS conversation, and a resync after
+   * the socket reconnected (events may have been missed while it was down). */
 
   useEffect(() => {
-    const handler = (e: Event) => {
+    const onNew = (e: Event) => {
       const ev = (e as CustomEvent<{ conversation_id: number; message: Message }>).detail;
       if (ev.conversation_id !== conversation.id) return;
       setMessages((prev) => {
@@ -196,8 +204,53 @@ export function MessageThread({ conversation }: MessageThreadProps) {
       });
       void markRead(conversation.id);
     };
-    window.addEventListener('chat:new_message', handler);
-    return () => window.removeEventListener('chat:new_message', handler);
+
+    const onEdited = (e: Event) => {
+      const ev = (e as CustomEvent<ChatMessageEditedDetail>).detail;
+      if (ev.conversation_id !== conversation.id) return;
+      // The event carries the changed columns only (no sender name/email):
+      // merge it over the message we already show.
+      setMessages((prev) => prev.map((m) => (m.id === ev.message.id ? { ...m, ...ev.message } : m)));
+    };
+
+    const onDeleted = (e: Event) => {
+      const ev = (e as CustomEvent<ChatMessageDeletedDetail>).detail;
+      if (ev.conversation_id !== conversation.id) return;
+      // Soft delete: keep the row (the bubble renders its "deleted" state) but
+      // drop the content and attachments from memory.
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === ev.message_id
+            ? { ...m, content: null, attachments: [], deleted_at: m.deleted_at ?? new Date().toISOString() }
+            : m,
+        ),
+      );
+    };
+
+    const onResync = () => {
+      void listMessages(conversation.id).then((latest) => {
+        // Newest page, oldest-first. Replace what overlaps (edits/deletes we
+        // missed) and append what is new; older pages already loaded stay.
+        const page = latest.slice().reverse();
+        setMessages((prev) => {
+          const fresh = new Map(page.map((m) => [m.id, m]));
+          const merged = prev.map((m) => fresh.get(m.id) ?? m);
+          const known = new Set(prev.map((m) => m.id));
+          return [...merged, ...page.filter((m) => !known.has(m.id))];
+        });
+      }).catch(() => undefined);
+    };
+
+    window.addEventListener(CHAT_WINDOW_EVENTS.newMessage, onNew);
+    window.addEventListener(CHAT_WINDOW_EVENTS.messageEdited, onEdited);
+    window.addEventListener(CHAT_WINDOW_EVENTS.messageDeleted, onDeleted);
+    window.addEventListener(CHAT_WINDOW_EVENTS.resync, onResync);
+    return () => {
+      window.removeEventListener(CHAT_WINDOW_EVENTS.newMessage, onNew);
+      window.removeEventListener(CHAT_WINDOW_EVENTS.messageEdited, onEdited);
+      window.removeEventListener(CHAT_WINDOW_EVENTS.messageDeleted, onDeleted);
+      window.removeEventListener(CHAT_WINDOW_EVENTS.resync, onResync);
+    };
   }, [conversation.id, markRead]);
 
   /* ─── Scroll tracking ───────────────────────────────────── */
@@ -259,7 +312,7 @@ export function MessageThread({ conversation }: MessageThreadProps) {
         flexDirection: 'column',
         height: '100%',
         minHeight: 0,
-        background: '#0f1117',
+        background: 'var(--t-canvas)',
       }}
     >
       {/* Thread header */}
@@ -270,9 +323,9 @@ export function MessageThread({ conversation }: MessageThreadProps) {
           gap: 12,
           padding: '0 20px',
           height: 64,
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          borderBottom: '1px solid var(--t-line-soft)',
           flexShrink: 0,
-          background: 'rgba(255,255,255,0.015)',
+          background: 'var(--t-hover)',
           backdropFilter: 'blur(8px)',
         }}
       >
@@ -283,8 +336,8 @@ export function MessageThread({ conversation }: MessageThreadProps) {
             width: 38,
             height: 38,
             borderRadius: isGroup ? 11 : '50%',
-            background: `${avatarColor}1e`,
-            border: `1.5px solid ${avatarColor}38`,
+            background: `color-mix(in srgb, ${avatarColor} 12%, transparent)`,
+            border: `1.5px solid color-mix(in srgb, ${avatarColor} 22%, transparent)`,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -313,8 +366,8 @@ export function MessageThread({ conversation }: MessageThreadProps) {
                   width: 11,
                   height: 11,
                   borderRadius: '50%',
-                  background: isOnline ? '#22c55e' : '#475569',
-                  border: '2px solid #0f1117',
+                  background: isOnline ? 'var(--t-ok-solid)' : 'var(--t-line-strong)',
+                  border: '2px solid var(--t-line)',
                 }}
               />
             );
@@ -327,7 +380,7 @@ export function MessageThread({ conversation }: MessageThreadProps) {
             style={{
               fontSize: '0.95rem',
               fontWeight: 700,
-              color: '#f1f5f9',
+              color: 'var(--t-text)',
               letterSpacing: '-0.02em',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -338,13 +391,13 @@ export function MessageThread({ conversation }: MessageThreadProps) {
           </div>
           <div style={{ fontSize: '0.72rem', marginTop: 1, fontWeight: 500 }}>
             {isGroup
-              ? <span style={{ color: '#94a3b8' }}>{conversation.participants.length} members</span>
+              ? <span style={{ color: 'var(--t-text-dim)' }}>{conversation.participants.length} members</span>
               : (() => {
                   const other = conversation.participants.find((p) => p.user_id !== user?.id);
                   const status = other?.presence_status ?? 'offline';
                   const isOnline = status === 'available';
                   return (
-                    <span style={{ color: isOnline ? '#22c55e' : '#64748b' }}>
+                    <span style={{ color: isOnline ? 'var(--t-ok-fg)' : 'var(--t-text-faint)' }}>
                       {isOnline ? 'Active now' : 'Offline'}
                     </span>
                   );
@@ -379,7 +432,7 @@ export function MessageThread({ conversation }: MessageThreadProps) {
             flexDirection: 'column',
             minHeight: 0,
             scrollbarWidth: 'thin',
-            scrollbarColor: 'rgba(255,255,255,0.08) transparent',
+            scrollbarColor: 'var(--t-text-faint) transparent',
           }}
         >
           {/* Load-older spinner */}
@@ -405,21 +458,21 @@ export function MessageThread({ conversation }: MessageThreadProps) {
                   width: 44,
                   height: 44,
                   borderRadius: 12,
-                  background: 'linear-gradient(135deg, rgba(59,130,246,0.14) 0%, rgba(129,140,248,0.08) 100%)',
-                  border: '1px solid rgba(59,130,246,0.18)',
+                  background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 14%, transparent) 0%, color-mix(in srgb, var(--t-violet) 8%, transparent) 100%)',
+                  border: '1px solid color-mix(in srgb, var(--t-accent) 18%, transparent)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#3b82f6',
+                  color: 'var(--t-accent-text)',
                 }}
               >
                 <MessageSquareDashed size={20} strokeWidth={1.5} />
               </div>
               <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#475569', letterSpacing: '-0.01em' }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--t-text-faint)', letterSpacing: '-0.01em' }}>
                   Beginning of {isGroup ? 'this channel' : 'your conversation'}
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#334155', marginTop: 3 }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--t-text-faint)', marginTop: 3 }}>
                   with {conversationTitle}
                 </div>
               </div>
@@ -439,9 +492,9 @@ export function MessageThread({ conversation }: MessageThreadProps) {
               style={{
                 padding: '12px 16px',
                 borderRadius: 10,
-                background: 'rgba(239,68,68,0.08)',
-                border: '1px solid rgba(239,68,68,0.20)',
-                color: '#f87171',
+                background: 'color-mix(in srgb, var(--t-danger-solid) 8%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--t-danger-solid) 20%, transparent)',
+                color: 'var(--t-danger-fg)',
                 fontSize: '0.875rem',
                 margin: '16px 0',
               }}
@@ -468,21 +521,21 @@ export function MessageThread({ conversation }: MessageThreadProps) {
                   width: 56,
                   height: 56,
                   borderRadius: 16,
-                  background: 'linear-gradient(135deg, rgba(59,130,246,0.14) 0%, rgba(129,140,248,0.08) 100%)',
-                  border: '1px solid rgba(59,130,246,0.18)',
+                  background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 14%, transparent) 0%, color-mix(in srgb, var(--t-violet) 8%, transparent) 100%)',
+                  border: '1px solid color-mix(in srgb, var(--t-accent) 18%, transparent)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#3b82f6',
+                  color: 'var(--t-accent-text)',
                 }}
               >
                 <MessageSquareDashed size={26} strokeWidth={1.5} />
               </div>
               <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '0.9rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--t-text-faint)', marginBottom: 4 }}>
                   No messages yet
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#334155' }}>
+                <div style={{ fontSize: '0.8rem', color: 'var(--t-text-faint)' }}>
                   Be the first to say hello.
                 </div>
               </div>
@@ -521,24 +574,24 @@ export function MessageThread({ conversation }: MessageThreadProps) {
                       margin: '20px 0 10px',
                     }}
                   >
-                    <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.05)' }} />
+                    <div style={{ flex: 1, height: 1, background: 'var(--t-hover)' }} />
                     <span
                       style={{
                         fontSize: '0.65rem',
                         fontWeight: 600,
-                        color: '#475569',
+                        color: 'var(--t-text-faint)',
                         textTransform: 'uppercase',
                         letterSpacing: '0.08em',
                         whiteSpace: 'nowrap',
                         padding: '2px 10px',
                         borderRadius: 20,
-                        background: 'rgba(255,255,255,0.03)',
-                        border: '1px solid rgba(255,255,255,0.06)',
+                        background: 'var(--t-hover)',
+                        border: '1px solid var(--t-line-soft)',
                       }}
                     >
                       {formatDateSeparator(msg.created_at)}
                     </span>
-                    <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.05)' }} />
+                    <div style={{ flex: 1, height: 1, background: 'var(--t-hover)' }} />
                   </div>
                 )}
                 <MessageBubble
@@ -569,14 +622,14 @@ export function MessageThread({ conversation }: MessageThreadProps) {
               width: 36,
               height: 36,
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, #1e3a6e 0%, #1d4ed8 100%)',
-              border: '1px solid rgba(59,130,246,0.40)',
-              color: '#93c5fd',
+              background: 'linear-gradient(135deg, #1e3a6e 0%, var(--t-accent-hover) 100%)',
+              border: '1px solid color-mix(in srgb, var(--t-accent) 40%, transparent)',
+              color: 'var(--t-accent-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
-              boxShadow: '0 4px 16px rgba(0,0,0,0.40)',
+              boxShadow: '0 4px 16px color-mix(in srgb, var(--u-shadow) 40%, transparent)',
               transition: 'opacity 0.15s, transform 0.12s',
               zIndex: 10,
             }}

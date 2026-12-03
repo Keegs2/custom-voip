@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from db import database as db
 from auth.dependencies import get_customer_filter, require_admin
 from auth.ingest import ingest_secret_ok, ingest_auth_error
+from services import tenant_redaction as tr
 import logging
 import re
 
@@ -677,6 +678,52 @@ async def ingest_cdr_bulk(request: Request):
     return results
 
 
+#: Columns of the CDR list (admin shape). Tenants get this list minus
+#: services.tenant_redaction.FORBIDDEN_TENANT_CDR_KEYS (contract C6).
+_CDR_LIST_COLUMNS = (
+    "uuid", "customer_id", "product_type", "trunk_id", "direction",
+    "caller_id", "destination", "start_time", "answer_time", "end_time",
+    "duration_ms", "billable_ms", "rate_per_min", "total_cost",
+    "hangup_cause", "sip_code", "carrier_used", "traffic_grade", "rated_at",
+    "mos", "quality_pct", "jitter_min_ms", "jitter_max_ms", "jitter_avg_ms",
+    "packet_loss_count", "packet_total_count", "packet_loss_pct",
+    "flaw_total", "r_factor", "read_codec", "write_codec",
+    "read_rate", "write_rate",
+    "rtp_audio_in_raw_bytes", "rtp_audio_in_media_bytes",
+    "rtp_audio_out_raw_bytes", "rtp_audio_out_media_bytes",
+    "rtp_audio_in_packet_count", "rtp_audio_out_packet_count",
+    "rtp_audio_in_jitter_burst_rate", "rtp_audio_in_jitter_loss_rate",
+    "rtp_audio_in_mean_interval",
+    "sip_from_user", "sip_to_user", "hangup_cause_q850",
+    "sip_hangup_disposition", "sip_user_agent",
+    "network_addr", "bridge_uuid", "sbc_id",
+)
+
+#: Columns of the single-CDR detail (admin shape).
+_CDR_DETAIL_COLUMNS = (
+    "uuid", "customer_id", "product_type", "trunk_id", "direction",
+    "caller_id", "destination", "destination_prefix",
+    "start_time", "answer_time", "end_time",
+    "duration_ms", "billable_ms", "rate_per_min", "total_cost",
+    "carrier_cost", "margin",
+    "hangup_cause", "sip_code", "carrier_used", "traffic_grade",
+    "fraud_score", "fraud_flags", "rated_at", "freeswitch_node",
+    "mos", "quality_pct", "jitter_min_ms", "jitter_max_ms", "jitter_avg_ms",
+    "packet_loss_count", "packet_total_count", "packet_loss_pct",
+    "flaw_total", "r_factor",
+    "rtp_audio_in_raw_bytes", "rtp_audio_in_media_bytes",
+    "rtp_audio_out_raw_bytes", "rtp_audio_out_media_bytes",
+    "rtp_audio_in_packet_count", "rtp_audio_out_packet_count",
+    "rtp_audio_in_jitter_burst_rate", "rtp_audio_in_jitter_loss_rate",
+    "rtp_audio_in_mean_interval",
+    "read_codec", "write_codec",
+    "read_rate", "write_rate",
+    "sip_from_user", "sip_to_user", "hangup_cause_q850",
+    "sip_hangup_disposition", "sip_user_agent",
+    "network_addr", "bridge_uuid", "sbc_id",
+)
+
+
 @router.get("")
 async def query_cdrs(
     customer_id: Optional[int] = None,
@@ -706,23 +753,12 @@ async def query_cdrs(
     if not end_date:
         end_date = datetime.now(timezone.utc)
 
-    query = """
-        SELECT uuid, customer_id, product_type, trunk_id, direction,
-               caller_id, destination, start_time, answer_time, end_time,
-               duration_ms, billable_ms, rate_per_min, total_cost,
-               hangup_cause, sip_code, carrier_used, traffic_grade, rated_at,
-               mos, quality_pct, jitter_min_ms, jitter_max_ms, jitter_avg_ms,
-               packet_loss_count, packet_total_count, packet_loss_pct,
-               flaw_total, r_factor, read_codec, write_codec,
-               read_rate, write_rate,
-               rtp_audio_in_raw_bytes, rtp_audio_in_media_bytes,
-               rtp_audio_out_raw_bytes, rtp_audio_out_media_bytes,
-               rtp_audio_in_packet_count, rtp_audio_out_packet_count,
-               rtp_audio_in_jitter_burst_rate, rtp_audio_in_jitter_loss_rate,
-               rtp_audio_in_mean_interval,
-               sip_from_user, sip_to_user, hangup_cause_q850,
-               sip_hangup_disposition, sip_user_agent,
-               network_addr, bridge_uuid, sbc_id
+    # C6 tenant redaction, SQL layer: a tenant query does not even read the
+    # rating / routing / infrastructure columns.
+    is_tenant = customer_filter is not None
+    columns = tr.tenant_cdr_columns(_CDR_LIST_COLUMNS) if is_tenant else _CDR_LIST_COLUMNS
+    query = f"""
+        SELECT {", ".join(columns)}
         FROM cdrs
         WHERE start_time >= $1 AND start_time <= $2
     """
@@ -754,12 +790,13 @@ async def query_cdrs(
         values.append(f"{destination}%")
         idx += 1
 
-    if sbc_id:
+    # sbc_id is platform infrastructure: an admin-only filter.
+    if sbc_id and not is_tenant:
         query += f" AND sbc_id = ${idx}"
         values.append(sbc_id)
         idx += 1
 
-    if rated_only:
+    if rated_only and not is_tenant:
         query += " AND rated_at IS NOT NULL"
 
     query += f" ORDER BY start_time DESC LIMIT ${idx} OFFSET ${idx + 1}"
@@ -773,7 +810,8 @@ async def query_cdrs(
         cdr = dict(r)
         cdr["duration_seconds"] = (cdr.pop("duration_ms") or 0) / 1000
         cdr["billable_seconds"] = (cdr.pop("billable_ms") or 0) / 1000
-        cdrs.append(cdr)
+        # C6 response layer: strip anything forbidden that still got here.
+        cdrs.append(tr.redact_cdr_row(cdr) if is_tenant else cdr)
 
     return {"cdrs": cdrs, "count": len(cdrs), "offset": offset, "limit": limit}
 
@@ -851,6 +889,9 @@ async def cdr_summary(
     if customer_id is not None:
         values.append(customer_id)
     results = await db.fetch_all(query, *values)
+    if customer_filter is not None:
+        # C6: tenants never receive cost aggregates.
+        return {"summary": [tr.redact_summary_row(r) for r in results], "group_by": group_by}
     return {"summary": [dict(r) for r in results], "group_by": group_by}
 
 
@@ -865,28 +906,11 @@ async def get_cdr(
     requesting another tenant's (or a nonexistent) CDR gets an identical 404 —
     CDR existence is never leaked cross-tenant. Admins (NULL filter) see any CDR.
     """
+    is_tenant = customer_filter is not None
+    columns = tr.tenant_cdr_columns(_CDR_DETAIL_COLUMNS) if is_tenant else _CDR_DETAIL_COLUMNS
     result = await db.fetch_one(
-        """
-        SELECT uuid, customer_id, product_type, trunk_id, direction,
-               caller_id, destination, destination_prefix,
-               start_time, answer_time, end_time,
-               duration_ms, billable_ms, rate_per_min, total_cost,
-               carrier_cost, margin,
-               hangup_cause, sip_code, carrier_used, traffic_grade,
-               fraud_score, fraud_flags, rated_at, freeswitch_node,
-               mos, quality_pct, jitter_min_ms, jitter_max_ms, jitter_avg_ms,
-               packet_loss_count, packet_total_count, packet_loss_pct,
-               flaw_total, r_factor,
-               rtp_audio_in_raw_bytes, rtp_audio_in_media_bytes,
-               rtp_audio_out_raw_bytes, rtp_audio_out_media_bytes,
-               rtp_audio_in_packet_count, rtp_audio_out_packet_count,
-               rtp_audio_in_jitter_burst_rate, rtp_audio_in_jitter_loss_rate,
-               rtp_audio_in_mean_interval,
-               read_codec, write_codec,
-               read_rate, write_rate,
-               sip_from_user, sip_to_user, hangup_cause_q850,
-               sip_hangup_disposition, sip_user_agent,
-               network_addr, bridge_uuid, sbc_id
+        f"""
+        SELECT {", ".join(columns)}
         FROM cdrs WHERE uuid = $1 AND ($2::int IS NULL OR customer_id = $2)
         """,
         cdr_uuid, customer_filter
@@ -905,7 +929,7 @@ async def get_cdr(
                 "carrier_cost", "margin"):
         if cdr.get(key) is not None:
             cdr[key] = float(cdr[key])
-    return cdr
+    return tr.redact_cdr_row(cdr) if is_tenant else cdr
 
 
 @router.post("/{cdr_uuid}/rate")

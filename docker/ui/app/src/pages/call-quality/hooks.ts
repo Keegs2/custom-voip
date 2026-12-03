@@ -33,17 +33,27 @@ export interface UseReferenceDataResult {
  * trunk dropdown follows the *live* (un-applied) customer so it updates as the
  * user changes the filter, matching the original page behaviour.
  */
-export function useReferenceData(liveCustomerId: number | null): UseReferenceDataResult {
+export function useReferenceData(
+  liveCustomerId: number | null,
+  /**
+   * Which lists this viewer may load. The customer list is admin-only on the
+   * server; trunks exist only for an account with SIP trunking. A disabled
+   * list is simply empty (and its filter is not shown).
+   */
+  allow: { customers: boolean; trunks: boolean },
+): UseReferenceDataResult {
   const { data: customersData } = useQuery({
     queryKey: ['customers', 'all'],
     queryFn: () => listCustomers({ limit: 500 }),
     staleTime: 120_000,
+    enabled: allow.customers,
   });
 
   const { data: trunksData } = useQuery({
     queryKey: ['trunks', 'all', liveCustomerId],
     queryFn: () => listTrunks({ customer_id: liveCustomerId ?? undefined, limit: 500 }),
     staleTime: 120_000,
+    enabled: allow.trunks,
   });
 
   return {

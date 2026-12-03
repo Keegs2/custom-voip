@@ -31,18 +31,20 @@ local LOG_PREFIX = "[voice_webhook]"
 local HTTP_TIMEOUT = tonumber(os.getenv("WEBHOOK_HTTP_TIMEOUT")) or 5  -- seconds, env-tunable
 local HTTP_MAX_ATTEMPTS = tonumber(os.getenv("WEBHOOK_MAX_ATTEMPTS")) or 3  -- total tries per URL
 local HTTP_BACKOFF_MS = tonumber(os.getenv("WEBHOOK_BACKOFF_MS")) or 200    -- base backoff, doubles each retry
-local ALLOW_HTTP = (os.getenv("WEBHOOK_ALLOW_HTTP") == "true")  -- dev only: permit non-HTTPS webhooks
--- SEC-2 (ingest auth): when a DID's voice_url (or a Gather/Record action URL that
--- resolves against it) points at OUR OWN hosted IVR webhook, the fetch carries an
--- X-Ingest-Secret header so the API can authenticate the call — the SAME shared
--- secret the recording/voicemail/CDR ingest uses (the API compares it
--- constant-time, see docker/api/src/auth/ingest.py). The Call Flow Builder sets
--- api_dids.voice_url = "http://<API_HOST>:<API_PORT>/ivr/webhook/<flow>". This
--- header is sent ONLY to that internal endpoint — NEVER to a CUSTOMER's external
--- voice_url (that would leak the secret). When the secret is unset (dev) the
--- header is omitted and nothing changes. Detection: is_internal_ivr_url() below.
+local ALLOW_HTTP = (os.getenv("WEBHOOK_ALLOW_HTTP") == "true")  -- dev only: permit non-HTTPS customer webhooks
+-- INTERNAL URLS (contract C3). FreeSWITCH reaches the API at
+-- http://<API_HOST>:<API_PORT>; the API writes that same base into
+-- api_dids.voice_url for hosted call flows (<base>/ivr/webhook/<flow_id>). A URL
+-- whose scheme + host + port equal exactly that base is "internal":
+--   * plain http is allowed for it whatever WEBHOOK_ALLOW_HTTP says, and
+--   * it is the ONLY kind of URL that receives the X-Ingest-Secret header (the
+--     shared secret the recording/voicemail/CDR ingest uses; the API compares
+--     it in constant time).
+-- A customer's own voice_url is never internal, so it never receives the
+-- secret. The rule lives in lib/internal_url.lua (unit tested).
 local INGEST_SHARED_SECRET = os.getenv("INGEST_SHARED_SECRET")
 local API_HOST = os.getenv("API_HOST")
+local API_PORT = os.getenv("API_PORT")
 local MAX_REDIRECT_DEPTH = 10 -- prevent infinite redirect loops
 local GATHER_DEFAULT_TIMEOUT = 5  -- seconds
 local DIAL_DEFAULT_TIMEOUT = 30   -- seconds
@@ -196,6 +198,22 @@ end
 local xml_lib = load_lib("xml")           -- real XML parser (replaces regex parser)
 local hmac_lib = load_lib("hmac_sha256")  -- HMAC-SHA256 for webhook signing
 local rec_notify_lib = load_lib("rec_notify")  -- recordings-ingest notify (Phase 6)
+-- Contract C4: every customer-supplied value that reaches session:execute(), a
+-- dial string or a channel variable goes through lib/sanitize first. If the
+-- sanitizer (or the destination policy) cannot be loaded, the verbs that need
+-- it refuse to run — they never fall back to passing the raw value.
+local sanitize = load_lib("sanitize")
+local internal_url = load_lib("internal_url")
+local outbound_policy = load_lib("outbound_policy")
+
+-- This platform's own addresses: a customer may not point a <Sip> leg at them.
+local PLATFORM_HOSTS = {}
+for _, name in ipairs({ "EXTERNAL_SIP_IP", "EXTERNAL_RTP_IP", "SBC_PROXY_IP",
+                        "SBC_PROXY_IP_FAILOVER", "API_HOST", "DB_HOST", "REDIS_HOST",
+                        "HOMER_IP" }) do
+    local v = os.getenv(name)
+    if v and v ~= "" then PLATFORM_HOSTS[#PLATFORM_HOSTS + 1] = v end
+end
 
 -- ============================================
 -- Session helpers
@@ -245,6 +263,13 @@ local voice_url = get_var("voice_url", nil)
 -- Use the actual SIP Call-ID from the inbound INVITE for X-CID correlation.
 -- Allows Homer to correlate A-leg and B-leg captures. Fallback to uuid if not set.
 local sip_call_id = session:getVariable("sip_call_id") or uuid
+-- The Call-ID is supplied by the far end and is placed inside dial strings
+-- (sip_h_X-CID=...). Keep it only as a plain token: a value carrying a dial-string
+-- metacharacter is reduced to its safe characters.
+if sip_call_id:find("[%s,%$%{%}`|%[%]]") then
+    sip_call_id = (sip_call_id:gsub("[^%w%-%._@]", ""))
+    if sip_call_id == "" then sip_call_id = "unknown" end
+end
 local fallback_url = get_var("fallback_url", nil)
 local status_callback = get_var("status_callback", nil)
 local direction = get_var("direction", "inbound")
@@ -400,22 +425,29 @@ local function shq(s)
     return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
--- HTTPS enforcement: reject non-https webhook/action URLs unless WEBHOOK_ALLOW_HTTP=true.
+-- URL policy for every webhook / action / callback fetch (contract C3):
+--   * the platform API base (http://<API_HOST>:<API_PORT>) — allowed over http;
+--   * any other URL — https only, unless WEBHOOK_ALLOW_HTTP=true (dev).
+-- A refusal reason contains "refused" so the retry loop does not retry it.
+local URL_POLICY = { api_host = API_HOST, api_port = API_PORT, allow_http = ALLOW_HTTP }
+
 local function url_is_allowed(url)
     if not url or url == "" then
         return false, "empty URL"
     end
-    if url:match("^https://") then
-        return true
+    if not internal_url then
+        return false, "URL policy unavailable — webhook fetch refused"
     end
-    if url:match("^http://") then
-        if ALLOW_HTTP then
-            log_warning(uuid, "WEBHOOK_ALLOW_HTTP=true — permitting non-HTTPS webhook URL: " .. url)
-            return true
-        end
-        return false, "non-HTTPS webhook URL refused (set WEBHOOK_ALLOW_HTTP=true for dev): " .. url
+    local ok, why = internal_url.check(url, URL_POLICY)
+    if not ok then
+        return false, tostring(why) .. ": " .. tostring(url)
     end
-    return false, "unsupported URL scheme: " .. url
+    return true
+end
+
+-- True ONLY for the platform API base; gates the X-Ingest-Secret header.
+local function is_internal_url(url)
+    return internal_url ~= nil and internal_url.wants_ingest_secret(url, URL_POLICY)
 end
 
 -- Compute the Twilio-style HMAC-SHA256 signature for a webhook request.
@@ -453,34 +485,6 @@ local function compute_signature(url, params, method)
     return sig
 end
 
--- Internal IVR webhook detection (SEC-2). Returns true ONLY when `url` is OUR
--- own hosted IVR webhook endpoint, anchored on BOTH:
---   (a) the host being OURS — the configured API_HOST, or the literal "api"
---       compose hostname the API hardcodes when it builds the voice_url
---       (http://api:8000/ivr/webhook/<flow>); neither is a host a customer can
---       point at a server they control, so the secret cannot leak off-platform; and
---   (b) the path containing "/ivr/webhook/".
--- Host-anchoring is the security boundary: a CUSTOMER's external voice_url — even
--- one that puts "/ivr/webhook/" in its path on a foreign host — is NOT ours and
--- therefore never receives the X-Ingest-Secret header.
-local function url_host_lower(url)
-    local hostport = url and url:match("^https?://([^/?#]+)")
-    if not hostport then return nil end
-    hostport = hostport:gsub("^[^@]*@", "")          -- strip any userinfo
-    return (hostport:match("^([^:]+)") or hostport):lower()
-end
-
-local function is_internal_ivr_url(url)
-    if not url or url == "" then return false end
-    local host = url_host_lower(url)
-    if not host then return false end
-    local ours = (host == "api")
-        or (API_HOST and API_HOST ~= "" and host == API_HOST:lower())
-    if not ours then return false end
-    local path = url:match("^https?://[^/?#]+([^?#]*)") or ""
-    return path:find("/ivr/webhook/", 1, true) ~= nil
-end
-
 -- Single HTTP request. method = "POST" (default) or "GET". Returns body, err.
 local function http_request(url, params, method)
     method = (method == "GET") and "GET" or "POST"
@@ -515,12 +519,11 @@ local function http_request(url, params, method)
         argv[#argv + 1] = "-H"
         argv[#argv + 1] = "X-Revup-Signature: " .. signature
     end
-    -- Internal IVR webhook auth (SEC-2): authenticate to OUR API with the shared
-    -- ingest secret. Gated on is_internal_ivr_url(url) so it is NEVER sent to a
-    -- customer's external voice_url, and only when the secret is configured (dev
-    -- leaves it unset -> header omitted, behavior unchanged). The token is
-    -- shq()-escaped below with every other argv entry (injection-safe).
-    if INGEST_SHARED_SECRET and INGEST_SHARED_SECRET ~= "" and is_internal_ivr_url(url) then
+    -- Authenticate to OUR API with the shared ingest secret. Gated on
+    -- is_internal_url(url) — scheme + host + port equal to the API base — so it
+    -- is NEVER sent to a customer's URL. The token is shq()-escaped below with
+    -- every other argv entry (injection-safe).
+    if INGEST_SHARED_SECRET and INGEST_SHARED_SECRET ~= "" and is_internal_url(url) then
         argv[#argv + 1] = "-H"
         argv[#argv + 1] = "X-Ingest-Secret: " .. INGEST_SHARED_SECRET
     end
@@ -569,7 +572,11 @@ local function http_with_retry(url, params, method)
             return response, nil
         end
         -- Do not retry a hard policy rejection (e.g. non-HTTPS) — it will never succeed.
-        if err and (err:find("refused", 1, true) or err:find("unsupported URL", 1, true) or err:find("empty URL", 1, true)) then
+        if err and (err:find("refused", 1, true) or err:find("unsupported URL", 1, true)
+            or err:find("empty URL", 1, true) or err:find("in URL", 1, true)
+            or err:find("bad host", 1, true) or err:find("bad port", 1, true)
+            or err:find("missing host", 1, true) or err:find("not allowed", 1, true)
+            or err:find("not supported", 1, true)) then
             return nil, err
         end
         if attempt < HTTP_MAX_ATTEMPTS then
@@ -600,8 +607,10 @@ local function fetch_and_parse(url, params, method)
     -- Real parser. Malformed XML is a hard failure (never execute wrong behavior).
     local verbs, parse_err = parse_xml(response)
     if not verbs then
-        log_err(uuid, "XML parse failed for " .. tostring(url) .. ": " .. tostring(parse_err) ..
-            " | raw=" .. response:sub(1, 500))
+        -- The body is NOT logged: a platform-rendered document can carry a
+        -- credential (e.g. the media-stream URL of an AI agent).
+        log_err(uuid, string.format("XML parse failed for %s: %s (%d bytes)",
+            tostring(url), tostring(parse_err), #response))
         return nil, "XML parse error: " .. tostring(parse_err)
     end
     log_info(uuid, string.format("Parsed %d verb(s) from %s", #verbs, url))
@@ -718,15 +727,20 @@ local function start_audio_stream(url)
         log_warning(uuid, "Stream verb has no url — skipping")
         return false
     end
-    if not (url:match("^wss://") or url:match("^ws://")) then
-        log_warning(uuid, "Stream url is not ws/wss (" .. url .. ") — skipping")
+    -- The URL becomes one argument of an API command line (uuid_audio_stream):
+    -- ws/wss only, one token, none of the characters FreeSWITCH would expand.
+    local safe_url, why = nil, "sanitizer_unavailable"
+    if sanitize then safe_url, why = sanitize.ws_url(url) end
+    if not safe_url then
+        log_warning(uuid, "Stream url refused (" .. tostring(why) .. ") — skipping")
         return false
     end
+    url = safe_url
     if not audio_stream_available() then
         log_warning(uuid, string.format(
             "audio streaming module not available (mod_audio_stream not loaded) — "
-            .. "cannot fork call audio to %s. Build mod_audio_stream into the FS "
-            .. "image to enable <Stream>/<Connect><Stream>.", url))
+            .. "cannot fork call audio. Build mod_audio_stream into the FS "
+            .. "image to enable <Stream>/<Connect><Stream>."))
         return false
     end
     -- Audio must be flowing for the fork to carry frames.
@@ -743,8 +757,9 @@ local function start_audio_stream(url)
         -- uuid_audio_stream <uuid> start <ws-url> <mix-type> <sampling-rate>
         local arg = string.format("%s start %s mono %s", uuid, url, STREAM_SAMPLE_RATE)
         local r = api:executeString("uuid_audio_stream " .. arg)
-        log_info(uuid, string.format("uuid_audio_stream start url=%s rate=%s -> %s",
-            url, STREAM_SAMPLE_RATE, tostring(r)))
+        -- The URL can carry a credential in its query string: never log it.
+        log_info(uuid, string.format("uuid_audio_stream start rate=%s -> %s",
+            STREAM_SAMPLE_RATE, tostring(r)))
         started = true
     end)
     return started
@@ -777,40 +792,91 @@ local function play_error_tone()
 end
 
 -- ============================================
+-- Customer text -> FreeSWITCH (contract C4)
+-- ============================================
+-- Everything below hands a customer-supplied value to session:execute(), a dial
+-- string or a channel variable ONLY after lib/sanitize accepted it. A refused
+-- value fails that verb (logged) and execution continues with the next verb.
+
+-- Is a media URL acceptable for a FreeSWITCH playback / hold-music position?
+-- https only, or the platform API base (contract C3). Returns the URL or nil.
+local function safe_media_url(url)
+    if not sanitize or type(url) ~= "string" then return nil, "sanitizer_unavailable" end
+    local trimmed = url:gsub("^%s+", ""):gsub("%s+$", "")
+    if is_internal_url(trimmed) then
+        if sanitize.is_safe(trimmed, true) then return trimmed end
+        return nil, "forbidden_character"
+    end
+    return sanitize.https_url(trimmed)
+end
+
+-- Speak one piece of customer text. `engine_voice` is "<engine>|<voice>" built
+-- from configuration and a sanitized voice token; `text` and `language` are
+-- customer values. Returns true when something was handed to FreeSWITCH.
+local function speak_text(engine_voice, raw_text, language, label)
+    if not sanitize then
+        log_err(uuid, label .. ": sanitizer unavailable — refusing to speak customer text")
+        return false
+    end
+    local text, why = sanitize.spoken_text(strip_ssml(raw_text or ""))
+    if not text then
+        log_warning(uuid, string.format("%s: text refused (%s) — skipping", label, tostring(why)))
+        return false
+    end
+    local lang = sanitize.voice_name(language or "en") or "en"
+    local ok, err = pcall(function()
+        -- <engine>|<voice>|<text>
+        session:execute("speak", engine_voice .. "|" .. text)
+    end)
+    if not ok then
+        log_warning(uuid, label .. ": speak failed: " .. tostring(err) .. " - trying fallback")
+        -- Fallback: the say module (number/letter pronunciation, no TTS engine).
+        pcall(function()
+            session:execute("playback", "say:" .. lang .. ":PRONOUNCED:" .. text)
+        end)
+    end
+    return true
+end
+
+-- Play one customer media URL. Returns true when it was handed to FreeSWITCH.
+local function play_url(raw_url, label)
+    local url, why = safe_media_url(raw_url)
+    if not url then
+        log_warning(uuid, string.format("%s: URL refused (%s) — skipping", label, tostring(why)))
+        return false
+    end
+    local ok, err = pcall(function()
+        session:execute("playback", url)
+    end)
+    if not ok then
+        log_err(uuid, label .. " failed: " .. tostring(err))
+    end
+    return true
+end
+
+-- ============================================
 -- <Say> verb
 -- ============================================
 local function execute_say(verb)
     local raw = verb.text or ""
-    -- SSML safety: if the customer sent <speak>...</speak> or inline SSML tags,
-    -- strip them so the engine never reads markup aloud (Phase 7).
-    local text = strip_ssml(raw)
-    if text == "" then
+    if raw == "" then
         log_warning(uuid, "Say verb with empty text, skipping")
         return
     end
 
     local language = verb.attrs.language or "en"
     -- Map the Twilio-ish voice/language to the configured TTS engine's voice.
+    -- The voice becomes part of the speak argument, so it must be a plain token.
     local voice = map_tts_voice(verb.attrs.voice, language)
-    local loop = tonumber(verb.attrs.loop) or 1
+    if sanitize then voice = sanitize.voice_name(voice) or TTS_DEFAULT_VOICE end
+    local loop = sanitize and sanitize.bounded_int(verb.attrs.loop, 1, 20, 1) or 1
 
-    log_info(uuid, string.format("Say: engine=%s text='%s' voice=%s lang=%s loop=%d%s",
-        TTS_ENGINE, text:sub(1, 80), voice, language, loop,
-        (raw ~= text) and " (SSML stripped)" or ""))
+    log_info(uuid, string.format("Say: engine=%s chars=%d voice=%s loop=%d",
+        TTS_ENGINE, #raw, voice, loop))
 
-    for i = 1, loop do
+    for _ = 1, loop do
         if not session_ready() then break end
-        local ok, err = pcall(function()
-            -- Pluggable engine: <engine>|<voice>|<text>. Swap engines via TTS_ENGINE.
-            session:execute("speak", TTS_ENGINE .. "|" .. voice .. "|" .. text)
-        end)
-        if not ok then
-            log_warning(uuid, "speak (" .. TTS_ENGINE .. ") failed: " .. tostring(err) .. " - trying fallback")
-            -- Fallback: the say module (number/letter pronunciation, no TTS engine).
-            pcall(function()
-                session:execute("playback", "say:" .. language .. ":PRONOUNCED:" .. text)
-            end)
-        end
+        if not speak_text(TTS_ENGINE .. "|" .. voice, raw, language, "Say") then break end
     end
 end
 
@@ -824,19 +890,11 @@ local function execute_play(verb)
         return
     end
 
-    local loop = tonumber(verb.attrs.loop) or 1
+    local loop = sanitize and sanitize.bounded_int(verb.attrs.loop, 1, 20, 1) or 1
 
-    log_info(uuid, string.format("Play: url='%s' loop=%d", url, loop))
-
-    for i = 1, loop do
+    for _ = 1, loop do
         if not session_ready() then break end
-        local ok, err = pcall(function()
-            -- FreeSWITCH mod_shout handles HTTP URLs for playback
-            session:execute("playback", url)
-        end)
-        if not ok then
-            log_err(uuid, "Play failed: " .. tostring(err) .. " url=" .. url)
-        end
+        if not play_url(url, "Play") then break end
     end
 end
 
@@ -844,7 +902,7 @@ end
 -- <Pause> verb
 -- ============================================
 local function execute_pause(verb)
-    local length = tonumber(verb.attrs.length) or 1
+    local length = sanitize and sanitize.bounded_int(verb.attrs.length, 0, 600, 1) or 1
     log_info(uuid, string.format("Pause: length=%d seconds", length))
 
     pcall(function()
@@ -865,7 +923,11 @@ local function execute_hangup(verb)
         ["rejected"]   = "CALL_REJECTED",
         ["no-answer"]  = "NO_ANSWER"
     }
-    local fs_cause = reason_map[reason] or reason
+    -- A mapped reason, or a literal FreeSWITCH cause name (A-Z and "_" only).
+    -- Anything else is not passed to session:hangup().
+    local fs_cause = reason_map[reason]
+        or (sanitize and sanitize.hangup_cause(reason))
+        or "NORMAL_CLEARING"
 
     log_info(uuid, string.format("Hangup: reason=%s (fs_cause=%s)", reason, fs_cause))
 
@@ -897,9 +959,16 @@ end
 -- <Gather> verb
 -- ============================================
 local function execute_gather(verb)
-    local num_digits = tonumber(verb.attrs.numDigits) or 128
-    local timeout = tonumber(verb.attrs.timeout) or GATHER_DEFAULT_TIMEOUT
-    local finish_on_key = verb.attrs.finishOnKey or "#"
+    local num_digits = sanitize and sanitize.bounded_int(verb.attrs.numDigits, 1, 128, 128) or 128
+    local timeout = sanitize and sanitize.bounded_int(verb.attrs.timeout, 1, 120, GATHER_DEFAULT_TIMEOUT)
+        or GATHER_DEFAULT_TIMEOUT
+    -- finishOnKey: one DTMF key, or "" for none. Anything else -> the default "#".
+    local finish_on_key = verb.attrs.finishOnKey
+    if finish_on_key == nil then
+        finish_on_key = "#"
+    elseif finish_on_key ~= "" then
+        finish_on_key = (sanitize and sanitize.dtmf_key(finish_on_key)) or "#"
+    end
     local action_url = verb.attrs.action or nil
     local method = (verb.attrs.method == "GET") and "GET" or "POST"
 
@@ -932,20 +1001,11 @@ local function execute_gather(verb)
         for _, child in ipairs(verb.children) do
             if not session_ready() then return end
             if child.verb == "Say" then
-                local ok, err = pcall(function()
-                    session:execute("speak", "flite|kal|" .. (child.text or ""))
-                end)
-                if not ok then
-                    pcall(function()
-                        session:execute("playback", "say:en:PRONOUNCED:" .. (child.text or ""))
-                    end)
-                end
+                speak_text("flite|kal", child.text or "", "en", "Gather>Say")
             elseif child.verb == "Play" then
-                pcall(function()
-                    session:execute("playback", child.text or "")
-                end)
+                play_url(child.text or "", "Gather>Play")
             elseif child.verb == "Pause" then
-                local child_len = tonumber(child.attrs.length) or 1
+                local child_len = sanitize and sanitize.bounded_int(child.attrs.length, 0, 600, 1) or 1
                 pcall(function()
                     session:execute("sleep", tostring(child_len * 1000))
                 end)
@@ -1027,23 +1087,24 @@ local execute_dial_queue
 -- <Dial> child builders: <Sip> and <Client>  (Phase 7)
 -- ============================================
 
--- <Sip>sip:user@host</Sip> -> a sofia dial string. External URIs go out the
--- `external` profile (public IP in Via/Contact/SDP); URIs targeting our own
--- internal domain use the `internal` profile. Optional username/password on the
--- <Sip> element become sip_auth_username/sip_auth_password for digest auth.
+-- A-leg correlation id placed in sip_h_X-CID (reduced to a plain token where
+-- sip_call_id is read, at the top of this file).
+local function correlation_id()
+    return sip_call_id
+end
+
+-- <Sip>sip:user@host[:port]</Sip> -> a sofia dial string on the carrier-facing
+-- `external` profile. The URI must be exactly sip:user@host[:port] with a PUBLIC
+-- host: no loopback / RFC1918 / link-local address, no internal name and none
+-- of this platform's own addresses (lib/sanitize.sip_uri). Optional
+-- username/password attributes become sip_auth_username/sip_auth_password for
+-- digest auth and must be plain dial-string tokens.
+-- Returns the dial string, or nil + reason.
 local function build_sip_dialstring(child, dial_timeout)
-    local uri = (child.text or ""):gsub("^%s*(.-)%s*$", "%1")
-    if uri == "" then return nil end
-    -- Accept "sip:user@host", "sips:...", or bare "user@host".
-    if not uri:match("^sips?:") then
-        uri = "sip:" .. uri
-    end
+    if not sanitize then return nil, "sanitizer_unavailable" end
+    local uri, why = sanitize.sip_uri(child.text or "", PLATFORM_HOSTS)
+    if not uri then return nil, why end
     local a = child.attrs or {}
-    local host = uri:match("@([^;>%s]+)") or ""
-    -- Internal if it targets our platform domain; else the carrier-facing profile.
-    local domain = get_var("domain", nil) or os.getenv("DOMAIN") or "voiceplatform.local"
-    local profile = (host == domain or host:match("%.?" .. domain:gsub("%.", "%%.") .. "$"))
-        and "internal" or "external"
 
     local vars = {
         string.format("call_timeout=%d", dial_timeout),
@@ -1052,28 +1113,37 @@ local function build_sip_dialstring(child, dial_timeout)
         "sip_session_timeout=1800",
         "sip_minimum_session_expires=90",
         "enable_timer=true",
-        string.format("sip_h_X-CID=%s", sip_call_id),
+        string.format("sip_h_X-CID=%s", correlation_id()),
     }
     if a.username and a.username ~= "" then
-        vars[#vars + 1] = "sip_auth_username=" .. a.username
+        local u = sanitize.token(a.username)
+        if not u then return nil, "bad_username" end
+        vars[#vars + 1] = "sip_auth_username=" .. u
     end
     if a.password and a.password ~= "" then
-        vars[#vars + 1] = "sip_auth_password=" .. a.password
+        local pw = sanitize.token(a.password)
+        if not pw then return nil, "bad_password" end
+        vars[#vars + 1] = "sip_auth_password=" .. pw
     end
-    return string.format("{%s}sofia/%s/%s", table.concat(vars, ","), profile, uri)
+    return string.format("{%s}sofia/external/%s", table.concat(vars, ","), uri)
 end
 
--- <Client>identity</Client> -> bridge to a registered Verto/WebRTC client (or a
--- SIP-registered extension as fallback), mirroring handlers/ucaas.lua's string.
--- Customer-scoped domain so identities never collide across tenants.
+-- <Client>identity</Client> -> bridge to a signed-in softphone (mod_verto
+-- endpoint), the same string handlers/ucaas.lua uses. Customer-scoped domain so
+-- identities never collide across tenants. The identity is
+-- [A-Za-z0-9_.-]{1,64}; the customer id must be numeric. (No "user/" leg: this
+-- stack has no SIP-registered extensions.)
+-- Returns the dial string, or nil + reason.
 local function build_client_dialstring(identity, dial_timeout)
-    identity = (identity or ""):gsub("^%s*(.-)%s*$", "%1")
-    if identity == "" then return nil end
-    local base_domain = get_var("domain", nil) or os.getenv("DOMAIN") or "voiceplatform.local"
-    local cust_domain = string.format("customer_%s.%s", tostring(customer_id), base_domain)
+    if not sanitize then return nil, "sanitizer_unavailable" end
+    local id, why = sanitize.client_identity(identity or "")
+    if not id then return nil, why end
+    local cust = tostring(customer_id or "")
+    if not cust:match("^%d+$") then return nil, "no_customer_id" end
+    local cust_domain = string.format("customer_%s.voiceplatform.local", cust)
     return string.format(
-        "{ignore_early_media=false,call_timeout=%d}verto.rtc/%s@%s|user/%s@%s",
-        dial_timeout, identity, cust_domain, identity, cust_domain
+        "{ignore_early_media=false,call_timeout=%d}verto.rtc/%s@%s",
+        dial_timeout, id, cust_domain
     )
 end
 
@@ -1125,17 +1195,24 @@ local function execute_conference(verb)
     end
 
     -- waitUrl: MOH while alone. A real URL is played by mod_shout; otherwise silence.
-    local wait_url = a.waitUrl
-    if wait_url and wait_url ~= "" then
-        set_var("conference_moh_sound", wait_url)
-    else
-        set_var("conference_moh_sound", "silence_stream://-1")
+    -- (An https URL only; anything else falls back to silence — the value
+    -- becomes a channel variable that mod_conference opens as a file/stream.)
+    local wait_url = nil
+    if a.waitUrl and a.waitUrl ~= "" then
+        local why
+        wait_url, why = safe_media_url(a.waitUrl)
+        if not wait_url then
+            log_warning(uuid, "Conference waitUrl refused (" .. tostring(why) .. ") — using silence")
+        end
     end
+    set_var("conference_moh_sound", wait_url or "silence_stream://-1")
 
     -- maxParticipants
-    local max_p = tonumber(a.maxParticipants)
-    if max_p and max_p > 0 then
+    local max_p = sanitize and sanitize.bounded_int(a.maxParticipants, 0, 1000, 0) or 0
+    if max_p > 0 then
         set_var("conference_max_members", tostring(max_p))
+    else
+        max_p = nil
     end
 
     -- record: auto-record the whole conference to the tenant spool.
@@ -1160,9 +1237,9 @@ local function execute_conference(verb)
 
     local data = string.format("%s@%s%s", room, profile, flag_str)
     log_info(uuid, string.format(
-        "Conference: name='%s' -> room=%s profile=%s flags=%s waitUrl=%s max=%s",
-        name, room, profile, table.concat(flags, "|"),
-        tostring(wait_url), tostring(max_p)))
+        "Conference: room=%s profile=%s flags=%s waitUrl=%s max=%s",
+        room, profile, table.concat(flags, "|"),
+        wait_url and "set" or "none", tostring(max_p)))
 
     -- conference app blocks until the member leaves.
     pcall(function()
@@ -1185,11 +1262,70 @@ end
 -- ============================================
 -- <Dial> verb
 -- ============================================
+-- Customer facts for <Dial>, read once per call (lazy): international calling
+-- flag and the set of numbers the customer owns. Database trouble fails CLOSED:
+-- international stays off and an unverifiable callerId is not presented.
+local _dial_db = nil
+local _dial_db_tried = false
+local function dial_db()
+    if not _dial_db_tried then
+        _dial_db_tried = true
+        _dial_db = load_lib("db_client")
+    end
+    return _dial_db
+end
+
+local _intl_enabled = nil
+local function customer_intl_enabled()
+    if _intl_enabled ~= nil then return _intl_enabled end
+    _intl_enabled = false
+    local db = dial_db()
+    if db and db.get_customer_fraud_policy and tostring(customer_id):match("^%d+$") then
+        local ok, p = pcall(db.get_customer_fraud_policy, customer_id)
+        if ok and type(p) == "table" and p.intl_enabled == true then
+            _intl_enabled = true
+        end
+    end
+    return _intl_enabled
+end
+
+-- The number this call presents when <Dial> has no usable callerId: the
+-- customer's API number for THIS call — the dialed number on an inbound call,
+-- the originating number on an API-originated call. 10 digits, or nil.
+local function call_api_did()
+    if not outbound_policy then return nil end
+    local own = (direction == "outbound") and caller_id or destination
+    return outbound_policy.to_nanp((tostring(own or ""):gsub("[%s%-%.%(%)]", "")))
+end
+
+-- <Dial callerId="..."> (contract C4): presented ONLY when it is a number the
+-- calling customer owns (looked up by customer_id). Otherwise — absent,
+-- malformed, not owned, or the database could not confirm it — the customer's
+-- API number for this call is presented instead. Returns 10 digits or nil.
+local function resolve_dial_caller_id(requested)
+    local fallback = call_api_did()
+    if not requested or requested == "" then return fallback, "api_did" end
+    if not (sanitize and outbound_policy) then return fallback, "api_did" end
+    local ten = sanitize.nanp(requested)
+    if not ten then
+        log_warning(uuid, "Dial callerId is not a valid number — using the call's API number")
+        return fallback, "api_did"
+    end
+    if fallback and ten == fallback then return ten, "caller_id" end
+    local db = dial_db()
+    if db and db.customer_owns_number and tostring(customer_id):match("^%d+$") then
+        local ok, owned, answered = pcall(db.customer_owns_number, customer_id, ten)
+        if ok and answered and owned then return ten, "caller_id" end
+    end
+    log_warning(uuid, "Dial callerId is not a number this customer owns — using the call's API number")
+    return fallback, "api_did"
+end
+
 local function execute_dial(verb)
     -- The number to dial can be in the text content or in <Number> children
-    local dial_targets = {}
     local dial_caller_id = verb.attrs.callerId or nil
-    local dial_timeout = tonumber(verb.attrs.timeout) or DIAL_DEFAULT_TIMEOUT
+    local dial_timeout = sanitize and sanitize.bounded_int(verb.attrs.timeout, 1, 600, DIAL_DEFAULT_TIMEOUT)
+        or DIAL_DEFAULT_TIMEOUT
     local dial_action = verb.attrs.action or nil
     local dial_method = (verb.attrs.method == "GET") and "GET" or "POST"
     local dial_record = verb.attrs.record or nil
@@ -1218,26 +1354,35 @@ local function execute_dial(verb)
         end
     end
 
-    -- Collect dial targets from <Number>/<Sip>/<Client> children (and bare text).
-    -- Each entry is a pre-built FreeSWITCH dial string; multiple entries ring
-    -- SEQUENTIALLY (joined by "|" below). dial_targets holds the human label for
-    -- logging only.
+    if not (sanitize and outbound_policy) then
+        log_err(uuid, "Dial: sanitizer / destination policy unavailable — refusing to dial")
+        return
+    end
+
+    -- Collect the PSTN number targets (<Number> children and bare text) and the
+    -- <Sip>/<Client> targets. Every target is validated before it becomes part
+    -- of a dial string; a refused target is skipped, the others still ring.
+    -- Multiple entries ring SEQUENTIALLY (joined by "|" below).
+    local number_targets = {}
     local dial_strings_explicit = {}  -- Sip/Client (already full dial strings)
+    local target_count = 0
     if verb.children and #verb.children > 0 then
         for _, child in ipairs(verb.children) do
             if child.verb == "Number" and child.text and child.text ~= "" then
-                table.insert(dial_targets, child.text)
+                number_targets[#number_targets + 1] = child.text
             elseif child.verb == "Sip" and child.text and child.text ~= "" then
-                local ds = build_sip_dialstring(child, dial_timeout)
+                local ds, why = build_sip_dialstring(child, dial_timeout)
                 if ds then
-                    table.insert(dial_strings_explicit, ds)
-                    table.insert(dial_targets, child.text)
+                    dial_strings_explicit[#dial_strings_explicit + 1] = ds
+                else
+                    log_warning(uuid, "Dial>Sip target refused (" .. tostring(why) .. ") — skipping")
                 end
             elseif child.verb == "Client" and child.text and child.text ~= "" then
-                local ds = build_client_dialstring(child.text, dial_timeout)
+                local ds, why = build_client_dialstring(child.text, dial_timeout)
                 if ds then
-                    table.insert(dial_strings_explicit, ds)
-                    table.insert(dial_targets, "client:" .. child.text)
+                    dial_strings_explicit[#dial_strings_explicit + 1] = ds
+                else
+                    log_warning(uuid, "Dial>Client identity refused (" .. tostring(why) .. ") — skipping")
                 end
             end
         end
@@ -1245,30 +1390,65 @@ local function execute_dial(verb)
 
     -- Also check text content for a direct number
     if verb.text and verb.text ~= "" then
-        table.insert(dial_targets, verb.text)
+        number_targets[#number_targets + 1] = verb.text
     end
 
-    if #dial_targets == 0 then
-        log_warning(uuid, "Dial verb with no targets, skipping")
+    -- PSTN targets: a number, nothing else (lib/sanitize.digits), that passes the
+    -- destination policy — NANP, not premium rate, US/Canada unless the customer
+    -- has international calling enabled; a non-NANP number only with that flag.
+    local dial_strings = {}
+    local intl = (#number_targets > 0) and customer_intl_enabled() or false
+    for _, target in ipairs(number_targets) do
+        local digits, why = sanitize.digits(target)
+        local dest = digits and outbound_policy.check_destination(digits, {
+            intl_enabled = intl, allow_non_nanp = true,
+        })
+        if dest and dest.ok then
+            -- External number - route via Kamailio proxy using external profile
+            -- sofia/external/ ensures ext-sip-ip (public IP) is used in Via/Contact/SDP
+            -- X-Carrier tells Kamailio which Bandwidth IP to route to
+            dial_strings[#dial_strings + 1] = string.format(
+                "{call_timeout=%d,ignore_early_media=false,sip_enable_soa=false,sip_h_X-Carrier=primary" ..
+                ",sip_h_X-CID=%s" ..
+                ",sip_session_timeout=1800,sip_minimum_session_expires=90,enable_timer=true}sofia/external/%s@" .. sbc_proxy_ip .. ":5060",
+                dial_timeout, correlation_id(), dest.dial
+            )
+        else
+            log_warning(uuid, string.format("Dial number target refused (%s) — skipping",
+                tostring(why or (dest and dest.reason) or "not_a_number")))
+        end
+    end
+    local pstn_count = #dial_strings
+
+    -- Append pre-built Sip/Client dial strings (in document order, after numbers).
+    for _, ds in ipairs(dial_strings_explicit) do
+        dial_strings[#dial_strings + 1] = ds
+    end
+    target_count = #dial_strings
+
+    if target_count == 0 then
+        log_warning(uuid, "Dial: no usable targets, skipping")
         return
     end
 
-    log_info(uuid, string.format("Dial: targets=%s callerId=%s timeout=%d",
-        table.concat(dial_targets, ","), tostring(dial_caller_id), dial_timeout))
-
-    -- Set caller ID if specified
-    if dial_caller_id then
-        set_var("effective_caller_id_number", dial_caller_id)
-        set_var("effective_caller_id_name", dial_caller_id)
+    -- Caller ID: an owned number, or the call's API number (never raw customer
+    -- text). A PSTN leg with no presentable number is not dialed.
+    local presented, presented_src = resolve_dial_caller_id(dial_caller_id)
+    if presented then
+        set_var("effective_caller_id_number", presented)
+        set_var("effective_caller_id_name", presented)
+    elseif pstn_count > 0 then
+        log_warning(uuid, "Dial: no owned caller ID for a PSTN leg — refusing to dial")
+        return
     end
+
+    log_info(uuid, string.format("Dial: targets=%d (pstn=%d) callerId=%s (%s) timeout=%d",
+        target_count, pstn_count, tostring(presented), tostring(presented_src), dial_timeout))
 
     -- Set timeout
     set_var("call_timeout", tostring(dial_timeout))
     set_var("continue_on_fail", "true")
     set_var("hangup_after_bridge", "false")
-
-    -- disable_soa on the A-leg session: CRITICAL for carrier interop.
-    -- sip_enable_soa=false is in B-leg bridge string only
 
     -- RFC 4028 session timers: export to B-leg so mod_sofia includes
     -- Session-Expires and Min-SE in the outbound INVITE.
@@ -1279,67 +1459,9 @@ local function execute_dial(verb)
     pcall(function() session:execute("export", "sip_minimum_session_expires=90") end)
     pcall(function() session:execute("export", "enable_timer=true") end)
 
-    -- Build dial strings for all targets
-    -- Multiple targets are separated by | for sequential or , for simultaneous
-    local dial_strings = {}
-    -- Webhook-driven calls are always API product -> use carrier_primary
-    -- traffic_grade is retained as a secondary factor for priority within the trunk
-    local gateway = "carrier_primary"
-    log_info(uuid, string.format(
-        "Dial: using gateway %s (product: api, traffic_grade: %s)",
-        gateway, get_var("traffic_grade", "standard")
-    ))
-
-    for _, target in ipairs(dial_targets) do
-        -- Sip/Client targets are pre-built (dial_strings_explicit); skip them here
-        -- so the number-cleaner below never mangles a SIP URI / client identity.
-        if target:match("^sip:") or target:match("^client:") then
-            goto continue_target
-        end
-        local clean_target = target:gsub("[^%d+*#]", "")
-
-        -- Check if target is a local extension (4 digits starting with 10xx)
-        if clean_target:match("^10%d%d$") then
-            local domain = get_var("domain", nil) or os.getenv("DOMAIN") or "voiceplatform.local"
-            table.insert(dial_strings, string.format(
-                "{call_timeout=%d,ignore_early_media=false}user/%s@%s",
-                dial_timeout, clean_target, domain
-            ))
-        -- Check if target is a FreeSWITCH special extension (e.g., 9196 echo test)
-        elseif clean_target:match("^9%d%d%d$") then
-            local domain = get_var("domain", nil) or os.getenv("DOMAIN") or "voiceplatform.local"
-            table.insert(dial_strings, string.format(
-                "{call_timeout=%d,ignore_early_media=false}user/%s@%s",
-                dial_timeout, clean_target, domain
-            ))
-        else
-            -- External number - route via Kamailio proxy using external profile
-            -- sofia/external/ ensures ext-sip-ip (public IP) is used in Via/Contact/SDP
-            -- X-Carrier tells Kamailio which Bandwidth IP to route to
-            local dial_number = clean_target:gsub("^%+", "")
-            table.insert(dial_strings, string.format(
-                "{call_timeout=%d,ignore_early_media=false,sip_enable_soa=false,sip_h_X-Carrier=primary" ..
-                ",sip_h_X-CID=%s" ..
-                ",sip_session_timeout=1800,sip_minimum_session_expires=90,enable_timer=true}sofia/external/%s@" .. sbc_proxy_ip .. ":5060",
-                dial_timeout, sip_call_id, dial_number
-            ))
-        end
-        ::continue_target::
-    end
-
-    -- Append pre-built Sip/Client dial strings (in document order, after numbers).
-    for _, ds in ipairs(dial_strings_explicit) do
-        table.insert(dial_strings, ds)
-    end
-
-    if #dial_strings == 0 then
-        log_warning(uuid, "Dial: no resolvable targets after building dial strings, skipping")
-        return
-    end
-
     local combined_dial = table.concat(dial_strings, "|")
 
-    log_info(uuid, string.format("Dial: bridge string=%s", combined_dial))
+    log_debug(uuid, string.format("Dial: bridge string=%s", combined_dial))
 
     -- Start recording the session BEFORE the bridge so the whole conversation
     -- (A+B mixed) is captured. record_session runs until stop_record_session.
@@ -1392,7 +1514,7 @@ local function execute_dial(verb)
 
         local extra = {
             DialCallStatus = dial_call_status,
-            DialCallDuration = tostring(math.floor(tonumber(dial_duration) / 1000))
+            DialCallDuration = tostring(math.floor((tonumber(dial_duration) or 0) / 1000))
         }
         -- Surface the recording to the action handler when Dial record was set.
         if dial_recording_url then
@@ -1457,9 +1579,12 @@ end
 -- <Record> verb  (standalone recording — core FS `record` app)
 -- ============================================
 local function execute_record(verb)
-    local max_length    = tonumber(verb.attrs.maxLength) or RECORD_DEFAULT_MAXLEN
-    local timeout       = tonumber(verb.attrs.timeout) or RECORD_DEFAULT_TIMEOUT
-    local finish_on_key = verb.attrs.finishOnKey or "#"
+    local max_length    = sanitize and sanitize.bounded_int(verb.attrs.maxLength, 1, 14400, RECORD_DEFAULT_MAXLEN)
+        or RECORD_DEFAULT_MAXLEN
+    local timeout       = sanitize and sanitize.bounded_int(verb.attrs.timeout, 1, 600, RECORD_DEFAULT_TIMEOUT)
+        or RECORD_DEFAULT_TIMEOUT
+    -- finishOnKey becomes the value of a `set` application: one DTMF key only.
+    local finish_on_key = (sanitize and sanitize.dtmf_key(verb.attrs.finishOnKey or "#")) or "#"
     local play_beep     = not (verb.attrs.playBeep == "false")  -- default true (Twilio)
     local action_url    = verb.attrs.action or nil
     local method        = (verb.attrs.method == "GET") and "GET" or "POST"
@@ -1556,7 +1681,7 @@ end
 -- ============================================
 local function execute_stream(verb)
     local url = verb.attrs.url or verb.text or ""
-    log_info(uuid, string.format("Stream: url=%s (one-way fork)", url))
+    log_info(uuid, "Stream: one-way fork")
     start_audio_stream(url)
     -- A <Stream> fork does NOT block — execution continues to the next verb.
     return nil
@@ -1578,7 +1703,7 @@ local function execute_connect(verb)
         return nil
     end
     local url = stream.attrs.url or stream.text or ""
-    log_info(uuid, string.format("Connect><Stream: url=%s (bidirectional)", url))
+    log_info(uuid, "Connect><Stream: bidirectional")
 
     if not start_audio_stream(url) then
         -- Module unavailable / bad url: do NOT hang the call open with no stream.
@@ -1618,8 +1743,17 @@ local function execute_enqueue(verb)
     end
     local a = verb.attrs or {}
     local qname = queue_name(name)
-    local wait_url = a.waitUrl
-    local moh = (wait_url and wait_url ~= "") and wait_url or "silence_stream://-1"
+    -- waitUrl is an argument of the fifo application: an https URL only,
+    -- anything else is replaced by silence.
+    local moh = "silence_stream://-1"
+    if a.waitUrl and a.waitUrl ~= "" then
+        local safe, why = safe_media_url(a.waitUrl)
+        if safe then
+            moh = safe
+        else
+            log_warning(uuid, "Enqueue waitUrl refused (" .. tostring(why) .. ") — using silence")
+        end
+    end
     local action_url = a.action and resolve_url(a.action, current_base_url) or nil
     local method = (a.method == "GET") and "GET" or "POST"
 
@@ -1633,8 +1767,8 @@ local function execute_enqueue(verb)
     end
 
     log_info(uuid, string.format(
-        "Enqueue: name='%s' -> fifo=%s moh=%s action=%s",
-        name, qname, moh, tostring(action_url)))
+        "Enqueue: fifo=%s moh=%s action=%s",
+        qname, (moh == "silence_stream://-1") and "silence" or "url", tostring(action_url)))
 
     -- `fifo <name> in undef <music>` blocks until an agent dequeues us / we hang up.
     pcall(function()
@@ -1689,7 +1823,7 @@ execute_dial_queue = function(queue_child, dial_verb)
         and resolve_url(dial_verb.attrs.action, current_base_url) or nil
     local method = (dial_verb.attrs.method == "GET") and "GET" or "POST"
 
-    log_info(uuid, string.format("Dial>Queue: name='%s' -> fifo=%s out", name, qname))
+    log_info(uuid, string.format("Dial>Queue: fifo=%s out", qname))
 
     set_var("continue_on_fail", "true")
     set_var("hangup_after_bridge", "false")

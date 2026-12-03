@@ -54,7 +54,7 @@ export function CredentialsModal({ result, onClose }: CredentialsModalProps) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         {/* Success banner */}
         <div style={modalBanner(GLASS.success)}>
-          Customer <strong style={{ color: '#86efac' }}>{result.customer.name}</strong> has been
+          Customer <strong style={{ color: 'var(--t-ok-fg)' }}>{result.customer.name}</strong> has been
           provisioned with {result.dids.length} DID{result.dids.length !== 1 ? 's' : ''}.
         </div>
 

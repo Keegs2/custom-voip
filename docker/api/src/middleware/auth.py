@@ -4,6 +4,7 @@ Intercepts all requests (except exempt paths), validates the Bearer token,
 and attaches decoded claims to request.state.user for downstream dependencies.
 """
 import logging
+import re
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -12,6 +13,9 @@ from jose import JWTError
 from auth.security import decode_access_token
 
 logger = logging.getLogger(__name__)
+
+# GET /recordings/{id}/stream (optionally under /v1) — see the carve-out below.
+_RECORDING_STREAM_RE = re.compile(r"^(?:/v1)?/recordings/[0-9]+/stream\Z")
 
 # Paths that never require authentication
 EXEMPT_PATHS = {
@@ -38,7 +42,9 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
         if path in EXEMPT_PATHS:
             return await call_next(request)
 
-        # Exempt FreeSWITCH endpoints (called without auth over Docker loopback)
+        # FreeSWITCH mod_xml_curl endpoints carry no JWT. The directory
+        # authenticates with HTTP Basic (user "freeswitch", password = the
+        # ingest secret) in the router; the other sections serve nothing.
         if path.startswith("/freeswitch/"):
             return await call_next(request)
 
@@ -81,6 +87,16 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
         if path.endswith("/recordings/ingest"):
             return await call_next(request)
 
+        # Recording playback carve-out (contract C5): GET /recordings/{id}/stream
+        # passes WITHOUT a Bearer header ONLY when the scoped ``?t=`` playback
+        # token is present (a media element cannot send an Authorization
+        # header). The handler validates the token: typ == "rec_play", the
+        # recording id and the customer bound in it. Without ``t`` the route
+        # falls through to the normal Bearer check below.
+        if (request.method == "GET" and _RECORDING_STREAM_RE.match(path)
+                and request.query_params.get("t")):
+            return await call_next(request)
+
         # Exempt the hosted IVR/programmable-voice webhook. FreeSWITCH's
         # api_voice.lua fetches a DID's flow TwiML from /ivr/webhook/{id} (set as
         # the DID's voice_url) WITHOUT a JWT — same FS-internal pattern as the
@@ -102,7 +118,10 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
         if "/calendar/callback/" in path:
             return await call_next(request)
 
-        # WebSocket connections authenticate via query param, not header
+        # WebSocket handshakes authenticate themselves: /ws/chat and
+        # /ws/presence with a short-lived ``?ticket=`` (POST /auth/ws-ticket),
+        # the FreeSWITCH media sockets with the ingest secret. (BaseHTTPMiddleware
+        # does not run for WebSocket scopes; this covers plain-HTTP probes.)
         if path.startswith("/ws/"):
             return await call_next(request)
 

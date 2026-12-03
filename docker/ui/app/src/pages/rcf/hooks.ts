@@ -11,9 +11,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { listRcf, updateRcfEntry } from '../../api/rcf';
-import { apiRequest } from '../../api/client';
+import { apiRequest, ApiError } from '../../api/client';
 import { searchCdrs } from '../../api/cdrs';
-import { listAvailableDids, listMyDids, requestDid, unassignDid } from '../../api/didInventory';
+import { listAvailableDids, listMyDids, requestDid, requestDidRelease, unassignDid } from '../../api/didInventory';
 import type { RcfEntry } from '../../types/rcf';
 import type { DidInventoryItem } from '../../types/didInventory';
 import { useToast } from '../../components/ui/Toast';
@@ -41,7 +41,6 @@ async function updateRcfMaxChannels(id: number, max_channels: number): Promise<R
   return apiRequest('PATCH', `/rcf/${id}`, { max_channels });
 }
 /** Customer-facing name for the unassign operation. */
-const releaseDid = (did: string) => unassignDid(did);
 
 // ── Numbers tab — list query + derived filter/sort pipeline ──────────────────
 
@@ -372,7 +371,13 @@ export function useOutsideClose(ref: React.RefObject<HTMLElement | null>, open: 
 
 // ── DID management tab — inventory queries + request/release mutations ────────
 
-export function useDidManagement(customerId: number | undefined) {
+/**
+ * `isAdmin` picks what "Release" does: an admin unassigns the number at once
+ * (`POST /numbers/{did}/unassign`, admin-only); a customer files a release
+ * request (`POST /numbers/{did}/release-request`) that an admin acts on — the
+ * number keeps working meanwhile and shows "Release requested".
+ */
+export function useDidManagement(customerId: number | undefined, isAdmin: boolean) {
   const queryClient = useQueryClient();
   const { toastOk, toastErr } = useToast();
 
@@ -392,25 +397,51 @@ export function useDidManagement(customerId: number | undefined) {
   });
 
   const requestMutation = useMutation({
-    mutationFn: (did: string) => requestDid(did),
+    mutationFn: (did: string) => requestDid(did, 'rcf'),
     onSuccess: (_data, did) => {
       void queryClient.invalidateQueries({ queryKey: ['my-dids'] });
       void queryClient.invalidateQueries({ queryKey: ['available-dids'] });
       setRequestTarget(null);
-      toastOk(`Number requested — ${fmt(did)} is pending admin approval`);
+      toastOk(`Number requested — ${fmt(did)} is pending approval`);
     },
-    onError: (err: Error) => { setRequestTarget(null); toastErr(err.message ?? 'Failed to request number'); },
+    onError: (err: Error) => {
+      setRequestTarget(null);
+      // 429 = the per-customer cap on pending requests (contract C6: 5).
+      if (err instanceof ApiError && err.status === 429) {
+        toastErr('You already have the maximum number of requests pending approval. Wait for one to be approved before requesting another.');
+        return;
+      }
+      toastErr(err.message ?? 'Failed to request number');
+    },
   });
 
   const releaseMutation = useMutation({
-    mutationFn: (did: string) => releaseDid(did),
+    mutationFn: async (did: string): Promise<void> => {
+      if (isAdmin) await unassignDid(did);
+      else await requestDidRelease(did);
+    },
     onSuccess: (_data, did) => {
       void queryClient.invalidateQueries({ queryKey: ['my-dids'] });
       void queryClient.invalidateQueries({ queryKey: ['available-dids'] });
       setReleaseTarget(null);
-      toastOk(`Number released — ${fmt(did)} has returned to the pool`);
+      toastOk(
+        isAdmin
+          ? `Number released — ${fmt(did)} has returned to the pool`
+          : `Release requested — ${fmt(did)} keeps working until an administrator releases it`,
+      );
     },
-    onError: (err: Error) => { setReleaseTarget(null); toastErr(err.message ?? 'Failed to release number'); },
+    onError: (err: Error) => {
+      setReleaseTarget(null);
+      if (err instanceof ApiError && err.status === 404) {
+        toastErr('That number is not assigned to your account.');
+        return;
+      }
+      if (err instanceof ApiError && err.status === 503) {
+        toastErr('Release requests are not available right now. Please try again later.');
+        return;
+      }
+      toastErr(err.message ?? 'Failed to release number');
+    },
   });
 
   const myItems = useMemo(() => myDids ?? [], [myDids]);

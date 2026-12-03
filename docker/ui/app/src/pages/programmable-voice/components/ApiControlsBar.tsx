@@ -25,7 +25,7 @@ export function ApiControlsBar({ search, onSearch, isAdmin, onAdd, count }: ApiC
     <GlassPanel padding="14px 16px" style={{ marginBottom: 22 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={searchWrap(focused)}>
-          <Search size={15} style={{ color: focused ? GLASS.accent : GLASS.textFaint, flexShrink: 0, transition: 'color 0.18s' }} />
+          <Search size={15} style={{ color: focused ? GLASS.accentText : GLASS.textFaint, flexShrink: 0, transition: 'color 0.18s' }} />
           <input
             value={search}
             onChange={(e) => onSearch(e.target.value)}
@@ -37,7 +37,7 @@ export function ApiControlsBar({ search, onSearch, isAdmin, onAdd, count }: ApiC
         </div>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <GlassChip label={`${count} number${count === 1 ? '' : 's'}`} color={GLASS.accent} />
+          <GlassChip label={`${count} number${count === 1 ? '' : 's'}`} color={GLASS.accentText} />
           {isAdmin && (
             <Button variant="primary" onClick={onAdd}>+ Add number</Button>
           )}

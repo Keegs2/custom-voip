@@ -234,9 +234,9 @@ export function useCalendarData({ range, providerFilter }: UseCalendarDataArgs) 
           start: ev.start,
           end: ev.end,
           allDay: ev.all_day,
-          backgroundColor: `${color}33`,
+          backgroundColor: `color-mix(in srgb, ${color} 20%, transparent)`,
           borderColor: color,
-          textColor: '#e2e8f0',
+          textColor: 'var(--t-text)',
           extendedProps: { raw: ev },
         };
       }),

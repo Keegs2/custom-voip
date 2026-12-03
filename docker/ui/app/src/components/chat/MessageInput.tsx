@@ -70,8 +70,8 @@ export function MessageInput({
     <div
       style={{
         padding: '10px 16px 14px',
-        borderTop: '1px solid rgba(255,255,255,0.06)',
-        background: 'rgba(255,255,255,0.01)',
+        borderTop: '1px solid var(--t-line-soft)',
+        background: 'var(--t-hover)',
       }}
     >
       {/* Input row */}
@@ -80,14 +80,14 @@ export function MessageInput({
           display: 'flex',
           alignItems: 'flex-end',
           gap: 8,
-          background: isFocused ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.04)',
+          background: isFocused ? 'var(--t-pressed)' : 'var(--t-hover)',
           border: isFocused
-            ? '1px solid rgba(59,130,246,0.38)'
-            : '1px solid rgba(255,255,255,0.08)',
+            ? '1px solid color-mix(in srgb, var(--t-accent) 38%, transparent)'
+            : '1px solid var(--t-line)',
           borderRadius: 14,
           padding: '4px 6px 4px 12px',
           transition: 'border-color 0.15s, background 0.15s, box-shadow 0.15s',
-          boxShadow: isFocused ? '0 0 0 3px rgba(59,130,246,0.10)' : 'none',
+          boxShadow: isFocused ? '0 0 0 3px color-mix(in srgb, var(--t-accent) 10%, transparent)' : 'none',
         }}
       >
         {/* Leading accessory icons — emoji & attachment (decorative / future) */}
@@ -106,13 +106,13 @@ export function MessageInput({
               justifyContent: 'center',
               background: 'transparent',
               border: 'none',
-              color: '#475569',
+              color: 'var(--t-text-faint)',
               cursor: 'pointer',
               transition: 'color 0.15s',
               flexShrink: 0,
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = '#94a3b8'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = '#475569'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t-text-dim)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t-text-faint)'; }}
           >
             <Smile size={17} strokeWidth={1.75} />
           </button>
@@ -130,13 +130,13 @@ export function MessageInput({
               justifyContent: 'center',
               background: 'transparent',
               border: 'none',
-              color: '#475569',
+              color: 'var(--t-text-faint)',
               cursor: 'pointer',
               transition: 'color 0.15s',
               flexShrink: 0,
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = '#94a3b8'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = '#475569'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t-text-dim)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t-text-faint)'; }}
           >
             <Paperclip size={16} strokeWidth={1.75} />
           </button>
@@ -160,7 +160,7 @@ export function MessageInput({
             background: 'transparent',
             border: 'none',
             outline: 'none',
-            color: '#f1f5f9',
+            color: 'var(--t-text)',
             fontSize: '0.875rem',
             lineHeight: 1.55,
             padding: '9px 4px',
@@ -190,11 +190,11 @@ export function MessageInput({
               cursor: canSend ? 'pointer' : 'default',
               transition: 'background 0.15s, opacity 0.15s, transform 0.1s, box-shadow 0.15s',
               background: canSend
-                ? 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)'
-                : 'rgba(255,255,255,0.05)',
-              color: canSend ? '#fff' : '#334155',
+                ? 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-accent) 100%)'
+                : 'var(--t-hover)',
+              color: canSend ? 'var(--t-text-strong)' : 'var(--t-line-strong)',
               opacity: canSend ? 1 : 0.45,
-              boxShadow: canSend ? '0 2px 12px rgba(59,130,246,0.40)' : 'none',
+              boxShadow: canSend ? '0 2px 12px color-mix(in srgb, var(--t-accent) 40%, transparent)' : 'none',
             }}
             onMouseDown={(e) => {
               if (canSend) e.currentTarget.style.transform = 'scale(0.90)';
@@ -211,8 +211,8 @@ export function MessageInput({
                 style={{
                   width: 14,
                   height: 14,
-                  border: '2px solid rgba(255,255,255,0.30)',
-                  borderTopColor: '#fff',
+                  border: '2px solid var(--t-line-strong)',
+                  borderTopColor: 'var(--t-line-strong)',
                   borderRadius: '50%',
                   animation: 'spin 0.7s linear infinite',
                 }}
@@ -225,7 +225,7 @@ export function MessageInput({
       </div>
 
       {/* Helper hint */}
-      <div style={{ fontSize: '0.67rem', color: '#1e293b', marginTop: 6, textAlign: 'right', userSelect: 'none' }}>
+      <div style={{ fontSize: '0.67rem', color: 'var(--t-surface)', marginTop: 6, textAlign: 'right', userSelect: 'none' }}>
         Enter to send · Shift+Enter for new line
       </div>
     </div>

@@ -17,27 +17,27 @@ export const FEATURE_CARDS: FeatureCardDef[] = [
     description: 'Real-time messaging with your team. Direct messages and group conversations.',
     to: '/chat',
     accent: GLASS.accent, // app blue
-    icon: <IconChat color={GLASS.accent} />,
+    icon: <IconChat color={GLASS.accentText} />,
   },
   {
     title: 'Meetings',
     description: 'Video meetings with screen sharing, recording, and scheduling.',
     to: '/conference',
     accent: GLASS.green,
-    icon: <IconVideo color={GLASS.green} />,
+    icon: <IconVideo color={GLASS.successText} />,
   },
   {
     title: 'Documents',
     description: 'Shared document storage for your organization.',
     to: '/documents',
     accent: GLASS.warning,
-    icon: <IconFolder color={GLASS.warning} />,
+    icon: <IconFolder color={GLASS.warningText} />,
   },
   {
     title: 'Voicemail',
     description: 'Listen to voicemail messages and manage greetings.',
     to: '/voicemail',
-    accent: '#818cf8',
-    icon: <IconVoicemail color="#818cf8" />,
+    accent: 'var(--t-violet)',
+    icon: <IconVoicemail color="var(--t-violet)" />,
   },
 ];

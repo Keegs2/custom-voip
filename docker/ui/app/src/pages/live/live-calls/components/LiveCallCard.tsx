@@ -84,7 +84,7 @@ export function LiveCallCard({ call, index, onActed }: LiveCallCardProps) {
             fontSize: '0.75rem',
             padding: '8px 12px',
             borderRadius: 9,
-            color: c.lastResult.confirmed ? GLASS.success : GLASS.warning,
+            color: c.lastResult.confirmed ? GLASS.successText : GLASS.warningText,
             background: hexToRgba(c.lastResult.confirmed ? GLASS.success : GLASS.warning, 0.1),
             border: `1px solid ${hexToRgba(c.lastResult.confirmed ? GLASS.success : GLASS.warning, 0.25)}`,
           }}

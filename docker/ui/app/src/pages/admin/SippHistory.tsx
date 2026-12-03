@@ -30,7 +30,7 @@ export function SippHistory({ history }: SippHistoryProps) {
 
   return (
     <div>
-      <p className="text-[0.65rem] font-bold text-[#4a5568] uppercase tracking-[0.8px] mb-3">
+      <p className="text-[0.65rem] font-bold text-[color:var(--t-text-faint)] uppercase tracking-[0.8px] mb-3">
         Test History (last 5)
       </p>
       <TableWrap>
@@ -65,7 +65,7 @@ export function SippHistory({ history }: SippHistoryProps) {
                   key={entry._timestamp}
                   className="hover:bg-white/[0.02] transition-colors"
                 >
-                  <Td className="text-[#718096] text-[0.78rem] whitespace-nowrap">
+                  <Td className="text-[color:var(--t-text-dim)] text-[0.78rem] whitespace-nowrap">
                     {ts}
                   </Td>
                   <Td>{presetLabel}</Td>

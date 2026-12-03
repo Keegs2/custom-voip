@@ -2,7 +2,7 @@
  * RecordingsPage — tenant-scoped call recordings (programmable voice, ad-hoc
  * calls, conferences). Thin composition layer: top-level filter state only; the
  * query + derived filtering live in `live/recordings/hooks`, the surfaces in the
- * glass kit + `live/recordings/components`. Mirrors the rcf-glass architecture.
+ * glass kit + `live/recordings/components`. Mirrors the rcf page architecture.
  *
  * React #310: every hook sits unconditionally at the top, before any return.
  */
@@ -28,7 +28,7 @@ export function RecordingsPage() {
       <LiveHero
         eyebrow="Media Plane"
         title="Call Recordings"
-        subtitle="Tenant-scoped recordings from programmable voice, ad-hoc calls, and conferences. Audio is served over short-lived presigned URLs."
+        subtitle="Tenant-scoped recordings from programmable voice, ad-hoc calls, and conferences. Audio plays over short-lived, per-recording links."
       />
 
       <RecordingsControls kind={kind} onKind={setKind} callFilter={callFilter} onCallFilter={setCallFilter} />

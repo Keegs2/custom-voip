@@ -34,14 +34,19 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Request, Query
 from fastapi.responses import Response, RedirectResponse
 from pydantic import BaseModel, field_validator
-from jose import jwt, JWTError
+from jose import JWTError
 
 from db import database as db
 from auth.dependencies import get_current_user, get_customer_filter
-from auth.security import hash_password, verify_password, JWT_SECRET, JWT_ALGORITHM
+from auth.security import (
+    hash_password, verify_password, create_typed_token, decode_typed_token,
+    TOKEN_TYPE_VM_PLAY,
+)
 from auth.ingest import ingest_secret_ok, ingest_auth_error
+from services import number_ownership
 from services import storage
 from services import voicemail_crypto as vmc
+from services.upload_security import sniff_audio_kind
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +54,20 @@ router = APIRouter()
 
 # Legacy presigned-audio TTL (seconds) — used only for legacy plaintext rows.
 VOICEMAIL_URL_TTL = int(os.getenv("VOICEMAIL_URL_TTL", "3600"))
+#: 409 detail when a mailbox is bound to a number that is reserved for the
+#: customer but not yet assigned by an administrator. The UI labels it
+#: "Pending approval".
+NUMBER_PENDING_APPROVAL = "number_pending_approval"
+
 # Scoped playback-token lifetime (seconds). Short by design (§3.4).
 PLAYBACK_TOKEN_TTL = int(os.getenv("VOICEMAIL_PLAYBACK_TTL", "120"))
+# Greeting upload limits (the same cap is enforced at the transport by
+# middleware.body_limit before the body is read).
+GREETING_MAX_BYTES = int((os.getenv("VOICEMAIL_GREETING_MAX_BYTES") or "").strip() or 10 * 1024 * 1024)  # empty = default
+GREETING_CONTENT_TYPES = frozenset({
+    "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+    "audio/mpeg", "audio/mp3",
+})
 
 
 # ===========================================================================
@@ -71,6 +88,10 @@ class MailboxUpdate(BaseModel):
     timezone: Optional[str] = None
     retention_days: Optional[int] = None
     status: Optional[str] = None
+    # Whose mailbox it is (null = shared by the customer) and the extension it
+    # serves. Both must belong to the mailbox's customer.
+    user_id: Optional[int] = None
+    extension_id: Optional[int] = None
 
     @field_validator("status")
     @classmethod
@@ -142,12 +163,43 @@ async def _get_owned_mailbox(mailbox_id: int, customer_filter: int | None) -> di
     return dict(row)
 
 
-async def _get_owned_message(message_id: int, customer_filter: int | None) -> dict:
-    """Fetch a message + its mailbox crypto context, tenant-scoped (404-no-leak)."""
+def _may_open_mailbox(owner_user_id, user: dict) -> bool:
+    """Who may read or act on the MESSAGES (and the PIN) of a mailbox.
+
+    * a platform admin — unrestricted;
+    * the user the mailbox belongs to (``voicemail_boxes.user_id``);
+    * anyone in the customer when the mailbox is SHARED (no ``user_id``).
+
+    A personal mailbox is therefore private from the customer's other users.
+    Tenant scope (the mailbox's customer) is checked separately."""
+    if user.get("role") == "admin":
+        return True
+    if owner_user_id is None:
+        return True
+    try:
+        return int(owner_user_id) == int(user["sub"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+async def _get_readable_mailbox(mailbox_id: int, customer_filter: int | None,
+                                user: dict) -> dict:
+    """Tenant-scoped mailbox the caller may open (404-no-leak otherwise)."""
+    mb = await _get_owned_mailbox(mailbox_id, customer_filter)
+    if not _may_open_mailbox(mb.get("user_id"), user):
+        raise HTTPException(status_code=404, detail="Mailbox not found")
+    return mb
+
+
+async def _get_owned_message(message_id: int, customer_filter: int | None,
+                             user: dict) -> dict:
+    """Fetch a message + its mailbox crypto context. 404-no-leak when the
+    message is missing, belongs to another customer, or sits in a personal
+    mailbox that is not the caller's."""
     row = await db.fetch_one(
         """
         SELECT v.*, b.customer_id AS box_customer_id, b.kek_provider AS box_kek_provider,
-               b.legal_hold AS box_legal_hold
+               b.legal_hold AS box_legal_hold, b.user_id AS box_user_id
         FROM voicemails v
         JOIN voicemail_boxes b ON v.mailbox_id = b.id
         WHERE v.id = $1
@@ -157,6 +209,8 @@ async def _get_owned_message(message_id: int, customer_filter: int | None) -> di
     if not row:
         raise HTTPException(status_code=404, detail="Voicemail not found")
     if customer_filter is not None and row["box_customer_id"] != customer_filter:
+        raise HTTPException(status_code=404, detail="Voicemail not found")
+    if not _may_open_mailbox(row["box_user_id"], user):
         raise HTTPException(status_code=404, detail="Voicemail not found")
     return dict(row)
 
@@ -236,30 +290,34 @@ async def _audit(action: str, *, mailbox_id=None, message_id=None, user=None,
 
 
 def _mint_playback_token(kind: str, obj_id: int, mailbox_id: int, user: dict) -> str:
-    """Mint a 120s scoped HS256 token for a single object's decrypt-stream."""
-    now = datetime.now(timezone.utc)
-    claims = {
-        "typ": "vm_play",
-        "kind": kind,            # 'message' | 'greeting'
-        "id": obj_id,
-        "mailbox_id": mailbox_id,
-        "sub": str(user["sub"]),
-        "customer_id": user.get("customer_id"),
-        "iat": now,
-        "exp": now + timedelta(seconds=PLAYBACK_TOKEN_TTL),
-    }
-    return jwt.encode(claims, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    """Mint a 120s scoped token (``typ: "vm_play"``) for one object's
+    decrypt-stream. It carries no role and is rejected as a Bearer session
+    (auth.security.decode_access_token accepts ``typ: "session"`` only)."""
+    return create_typed_token(
+        TOKEN_TYPE_VM_PLAY,
+        {
+            "kind": kind,            # 'message' | 'greeting'
+            "id": obj_id,
+            "mailbox_id": mailbox_id,
+            "sub": str(user["sub"]),
+            "customer_id": user.get("customer_id"),
+        },
+        PLAYBACK_TOKEN_TTL,
+    )
 
 
 def _verify_playback_token(token: str, kind: str, obj_id: int) -> dict:
-    """Validate a vm_play token for ``kind``/``obj_id``. Raises 401 on any fault."""
+    """Validate a vm_play token for ``kind``/``obj_id``. Raises 401 on any fault
+    (a session token or any other token family is refused)."""
     try:
-        claims = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        claims = decode_typed_token(token, TOKEN_TYPE_VM_PLAY)
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired playback token")
-    if claims.get("typ") != "vm_play":
-        raise HTTPException(status_code=401, detail="Invalid playback token type")
-    if claims.get("kind") != kind or int(claims.get("id", -1)) != int(obj_id):
+    try:
+        id_ok = int(claims.get("id", -1)) == int(obj_id)
+    except (TypeError, ValueError):
+        id_ok = False
+    if claims.get("kind") != kind or not id_ok:
         raise HTTPException(status_code=401, detail="Playback token does not match resource")
     return claims
 
@@ -590,7 +648,7 @@ async def message_playback_token(
     customer_filter: int | None = Depends(get_customer_filter),
 ):
     """Mint a 120s scoped stream token for an owned message (§3.4)."""
-    msg = await _get_owned_message(message_id, customer_filter)
+    msg = await _get_owned_message(message_id, customer_filter, user)
     token = _mint_playback_token("message", message_id, msg["mailbox_id"], user)
     return {
         "stream_url": f"/v1/voicemail/messages/{message_id}/stream?t={token}",
@@ -673,6 +731,50 @@ def _serve_legacy(row: dict) -> Response:
 # ===========================================================================
 # Mailbox CRUD
 # ===========================================================================
+async def _require_same_customer(customer_id: int, user_id: Optional[int],
+                                 extension_id: Optional[int]) -> None:
+    """400 unless ``user_id`` / ``extension_id`` (when given) belong to
+    ``customer_id``. Never reveals whether the id exists elsewhere."""
+    if user_id is not None:
+        row = await db.fetch_one(
+            "SELECT 1 FROM users WHERE id = $1::int AND customer_id = $2::int",
+            user_id, customer_id,
+        )
+        if not row:
+            raise HTTPException(status_code=400, detail="user_id is not a user of this customer")
+    if extension_id is not None:
+        row = await db.fetch_one(
+            "SELECT 1 FROM extensions WHERE id = $1::int AND customer_id = $2::int",
+            extension_id, customer_id,
+        )
+        if not row:
+            raise HTTPException(
+                status_code=400, detail="extension_id is not an extension of this customer"
+            )
+
+
+async def _release_binding_inventory(conn, binding_id: int, did: Optional[str],
+                                     customer_id: int) -> None:
+    """Give a mailbox's dedicated number back to inventory (inside the caller's
+    transaction). Only a row the voicemail product holds for THIS customer is
+    released; a number another product also uses is left alone."""
+    if not did:
+        return
+    await conn.execute(
+        """
+        UPDATE did_inventory
+           SET customer_id = NULL, product_type = NULL, product_ref_id = NULL,
+               status = 'available', assigned_at = NULL, assigned_by = NULL,
+               updated_at = NOW()
+         WHERE did = $1::text
+           AND customer_id = $2::int
+           AND product_type = 'voicemail'
+           AND (product_ref_id IS NULL OR product_ref_id = $3::int)
+        """,
+        did, int(customer_id), int(binding_id),
+    )
+
+
 @router.get("/mailboxes")
 async def list_mailboxes(
     customer_id: Optional[int] = None,
@@ -716,6 +818,10 @@ async def create_mailbox(
         raise HTTPException(status_code=404, detail="Customer not found")
     if not cust["voicemail_enabled"]:
         raise HTTPException(status_code=403, detail="Voicemail is not enabled for this customer")
+
+    # The mailbox's user and extension must belong to the mailbox's customer:
+    # user_id decides who may open the messages, extension_id routes deposits.
+    await _require_same_customer(customer_id, body.user_id, body.extension_id)
 
     provider = vmc.get_kms_provider()
     if not provider.configured():
@@ -766,18 +872,34 @@ async def update_mailbox(
     body: MailboxUpdate,
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    await _get_owned_mailbox(mailbox_id, customer_filter)
-    updates, values, idx = [], [], 1
-    for field, value in body.model_dump(exclude_none=True).items():
-        updates.append(f"{field} = ${idx}"); values.append(value); idx += 1
-    if not updates:
+    mb = await _get_owned_mailbox(mailbox_id, customer_filter)
+    data = body.model_dump(exclude_unset=True)
+    # user_id / extension_id may be set to null (make the mailbox shared).
+    data = {k: v for k, v in data.items()
+            if v is not None or k in ("user_id", "extension_id")}
+    if not data:
         raise HTTPException(status_code=400, detail="No fields to update")
+    if data.get("status") == "deleted":
+        # Same rule as DELETE: a mailbox under legal hold cannot be deleted,
+        # and deletion must release its numbers — use the delete route.
+        raise HTTPException(status_code=400,
+                            detail="Use DELETE /voicemail/mailboxes/{id} to delete a mailbox")
+    await _require_same_customer(mb["customer_id"], data.get("user_id"),
+                                 data.get("extension_id"))
+    casts = {"label": "::text", "timezone": "::text", "retention_days": "::int",
+             "status": "::text", "user_id": "::int", "extension_id": "::int"}
+    updates, values, idx = [], [], 1
+    for field, value in data.items():
+        updates.append(f"{field} = ${idx}{casts[field]}"); values.append(value); idx += 1
     updates.append("updated_at = NOW()")
-    values.append(mailbox_id)
+    values.extend([mailbox_id, mb["customer_id"]])
     row = await db.fetch_one(
-        f"UPDATE voicemail_boxes SET {', '.join(updates)} WHERE id = ${idx} RETURNING *",
+        f"UPDATE voicemail_boxes SET {', '.join(updates)} "
+        f"WHERE id = ${idx}::int AND customer_id = ${idx + 1}::int RETURNING *",
         *values,
     )
+    if not row:
+        raise HTTPException(status_code=404, detail="Mailbox not found")
     return _mailbox_public(dict(row))
 
 
@@ -792,12 +914,31 @@ async def delete_mailbox(
     mb = await _get_owned_mailbox(mailbox_id, customer_filter)
     if mb.get("legal_hold"):
         raise HTTPException(status_code=423, detail="Mailbox is under legal hold")
-    await db.execute(
-        "UPDATE voicemail_boxes SET status = 'deleted', updated_at = NOW() WHERE id = $1",
-        mailbox_id,
-    )
+    # One transaction: mark the mailbox deleted, drop its bindings and give
+    # every dedicated number back to inventory. Without this a deleted mailbox
+    # kept its numbers assigned (and bound) for ever.
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            bindings = await conn.fetch(
+                "SELECT id, binding_type, did FROM voicemail_box_bindings "
+                "WHERE mailbox_id = $1::int FOR UPDATE",
+                mailbox_id,
+            )
+            for b in bindings:
+                if b["binding_type"] == "dedicated_did":
+                    await _release_binding_inventory(conn, b["id"], b["did"], mb["customer_id"])
+            await conn.execute(
+                "DELETE FROM voicemail_box_bindings WHERE mailbox_id = $1::int", mailbox_id
+            )
+            await conn.execute(
+                "UPDATE voicemail_boxes SET status = 'deleted', updated_at = NOW() "
+                "WHERE id = $1::int",
+                mailbox_id,
+            )
     await _audit("mailbox_delete", mailbox_id=mailbox_id, user=user,
-                 customer_id=mb["customer_id"], request=request)
+                 customer_id=mb["customer_id"], request=request,
+                 detail={"released_bindings": len(bindings)})
     return {"status": "deleted", "mailbox_id": mailbox_id}
 
 
@@ -807,9 +948,10 @@ async def delete_mailbox(
 @router.get("/mailboxes/{mailbox_id}/messages/count")
 async def mailbox_message_count(
     mailbox_id: int,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    await _get_owned_mailbox(mailbox_id, customer_filter)
+    await _get_readable_mailbox(mailbox_id, customer_filter, user)
     row = await db.fetch_one(
         """
         SELECT COUNT(*) FILTER (WHERE is_read = false) AS unread,
@@ -832,6 +974,7 @@ async def list_mailbox_messages(
     include_deleted: bool = False,
     limit: int = Query(default=50, le=200),
     offset: int = 0,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
     """List messages. ``folder`` gives the frontend Trash/Saved/Inbox in ONE
@@ -842,7 +985,7 @@ async def list_mailbox_messages(
     When ``folder`` is omitted the legacy is_read/is_saved/include_deleted
     filters apply (default excludes trashed). ``is_read`` may be combined with
     any folder."""
-    await _get_owned_mailbox(mailbox_id, customer_filter)
+    await _get_readable_mailbox(mailbox_id, customer_filter, user)
     query = "SELECT * FROM voicemails WHERE mailbox_id = $1"
     values: list = [mailbox_id]
     idx = 2
@@ -872,18 +1015,20 @@ async def list_mailbox_messages(
 @router.get("/messages/{message_id}")
 async def get_message(
     message_id: int,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    return _message_detail(await _get_owned_message(message_id, customer_filter))
+    return _message_detail(await _get_owned_message(message_id, customer_filter, user))
 
 
 @router.put("/messages/{message_id}/read")
 async def mark_message_read(
     message_id: int,
     is_read: bool = True,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    await _get_owned_message(message_id, customer_filter)
+    await _get_owned_message(message_id, customer_filter, user)
     await db.execute("UPDATE voicemails SET is_read = $1 WHERE id = $2", is_read, message_id)
     return {"status": "ok", "message_id": message_id, "is_read": is_read}
 
@@ -892,9 +1037,10 @@ async def mark_message_read(
 async def mark_message_saved(
     message_id: int,
     is_saved: bool = True,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    await _get_owned_message(message_id, customer_filter)
+    await _get_owned_message(message_id, customer_filter, user)
     await db.execute("UPDATE voicemails SET is_saved = $1 WHERE id = $2", is_saved, message_id)
     return {"status": "ok", "message_id": message_id, "is_saved": is_saved}
 
@@ -907,7 +1053,7 @@ async def delete_message(
     customer_filter: int | None = Depends(get_customer_filter),
 ):
     """Soft-delete a message. Blocked by message- or mailbox-level legal hold (423)."""
-    msg = await _get_owned_message(message_id, customer_filter)
+    msg = await _get_owned_message(message_id, customer_filter, user)
     if msg.get("legal_hold") or msg.get("box_legal_hold"):
         raise HTTPException(status_code=423, detail="Message is under legal hold")
     await db.execute(
@@ -928,7 +1074,7 @@ async def restore_message(
 ):
     """Restore a soft-deleted (trashed) message — clears deleted_at. Idempotent;
     restoring a non-trashed message is a no-op. Tenant-scoped via _get_owned_message."""
-    msg = await _get_owned_message(message_id, customer_filter)
+    msg = await _get_owned_message(message_id, customer_filter, user)
     await db.execute(
         "UPDATE voicemails SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL",
         message_id,
@@ -949,7 +1095,7 @@ async def purge_message(
     Only messages already in Trash (deleted_at set) may be purged (empty-trash
     semantics). Legal hold → 423. Tenant-scoped (owner or admin via
     _get_owned_message)."""
-    msg = await _get_owned_message(message_id, customer_filter)
+    msg = await _get_owned_message(message_id, customer_filter, user)
     if msg.get("deleted_at") is None:
         raise HTTPException(status_code=409,
                             detail="Message must be in Trash before it can be purged")
@@ -995,10 +1141,20 @@ async def create_binding(
 ):
     """Bind a dedicated DID or attach to an existing line (v1 types only).
 
-    dedicated_did supports SELF-SERVE claiming: an entitled customer (or an
-    admin) may claim an AVAILABLE/unassigned inventory DID and have it assigned
-    to their own customer atomically with the binding. SEC-3 still holds — a DID
-    assigned to a DIFFERENT customer is never claimable (403).
+    dedicated_did — which numbers may be bound (contract C6, the same rule as
+    every other product):
+
+    * a number ASSIGNED to the mailbox's customer -> the binding is created.
+    * an AVAILABLE inventory number, TENANT caller -> the number is RESERVED
+      for the customer (a request pending an administrator's approval; it
+      counts toward the 5-per-customer cap, 429 beyond) and NO binding is
+      created: the response is **409 ``{"detail": "number_pending_approval"}``**.
+      Asking again while it is pending returns the same 409 and reserves
+      nothing more. Once an admin assigns the number, the same request
+      creates the binding.
+    * an AVAILABLE inventory number, platform ADMIN caller -> assigned to the
+      customer and bound at once.
+    * a number assigned to a DIFFERENT customer is never claimable (403).
     """
     mb = await _get_owned_mailbox(mailbox_id, customer_filter)
     is_admin = customer_filter is None
@@ -1031,7 +1187,17 @@ async def create_binding(
         elif inv["customer_id"] != target_customer:
             # SEC-3: never claim another tenant's number.
             raise HTTPException(status_code=403, detail="DID is not assigned to this customer")
-        # else: already owned by this customer → just create the binding.
+        elif inv["status"] != "assigned":
+            # Contract C6: a number this customer merely REQUESTED (status
+            # 'reserved') cannot be used by any product until an
+            # administrator assigns it.
+            if inv["status"] == "reserved":
+                raise HTTPException(status_code=409, detail=NUMBER_PENDING_APPROVAL)
+            raise HTTPException(
+                status_code=409,
+                detail=f"DID cannot be used (status: {inv['status']})",
+            )
+        # else: ASSIGNED to this customer → just create the binding.
 
         # Entitlement gate applies ONLY to the self-claim path; admins are
         # unrestricted. (Binding an already-owned DID needs no re-gate — the
@@ -1045,7 +1211,27 @@ async def create_binding(
                     status_code=403, detail="Voicemail is not enabled for this customer"
                 )
 
+        if claim_available and not is_admin:
+            # TENANT: the same rule as POST /numbers/{did}/request. The number
+            # is reserved (pending an administrator) — it is NOT assigned and
+            # NOT bound, so call routing never sees it. The reservation
+            # commits; the caller is told the bind is pending.
+            pool = await db.get_pool()
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    await number_ownership.reserve_number(
+                        conn, body.did, target_customer, "voicemail", int(user["sub"]),
+                        f"Requested for voicemail mailbox {mailbox_id} "
+                        f"by user {user.get('email', user['sub'])}",
+                    )
+            logger.info(
+                "Voicemail number request: did=%s customer=%s mailbox=%s reserved (pending approval)",
+                body.did, target_customer, mailbox_id,
+            )
+            raise HTTPException(status_code=409, detail=NUMBER_PENDING_APPROVAL)
+
         if claim_available:
+            # ADMIN only from here.
             # Atomic claim + bind: assign the inventory DID to this customer AND
             # create the binding in one transaction (reuses number_inventory
             # assign semantics — status='assigned', product_type/ref set). A
@@ -1098,7 +1284,7 @@ async def create_binding(
                     # this is only the seam.
                     # -------------------------------------------------------------------
             logger.info(
-                "Voicemail dedicated_did self-claim: did=%s customer=%s mailbox=%s by_user=%s",
+                "Voicemail dedicated_did admin claim: did=%s customer=%s mailbox=%s by_user=%s",
                 body.did, target_customer, mailbox_id, actor_id,
             )
             return dict(row)
@@ -1124,14 +1310,48 @@ async def create_binding(
                             detail="attach_product and attach_ref are required for attached")
     if body.attach_product not in ("rcf", "trunk", "ucaas", "api"):
         raise HTTPException(status_code=400, detail="invalid attach_product")
-    row = await db.fetch_one(
-        """
-        INSERT INTO voicemail_box_bindings (mailbox_id, binding_type, attach_product, attach_ref)
-        VALUES ($1::int, 'attached', $2::text, $3::text) RETURNING *
-        """,
-        mailbox_id, body.attach_product, body.attach_ref,
-    )
+
+    # The line being attached must BELONG to the mailbox's customer. Without
+    # this check a tenant could attach its mailbox to another customer's
+    # number and receive that customer's voicemail deposits.
+    if not await _customer_owns_line(target_customer, body.attach_product, body.attach_ref):
+        raise HTTPException(status_code=403, detail="This number is not assigned to this customer")
+
+    try:
+        row = await db.fetch_one(
+            """
+            INSERT INTO voicemail_box_bindings (mailbox_id, binding_type, attach_product, attach_ref)
+            VALUES ($1::int, 'attached', $2::text, $3::text) RETURNING *
+            """,
+            mailbox_id, body.attach_product, body.attach_ref,
+        )
+    except Exception as e:
+        # uq_vm_binding_attached: one mailbox per (attach_product, attach_ref).
+        if "unique" in str(e).lower():
+            raise HTTPException(status_code=409,
+                                detail="This number is already attached to a mailbox")
+        raise
     return dict(row)
+
+
+async def _customer_owns_line(customer_id: int, product: str, ref: str) -> bool:
+    """True iff the line ``ref`` of ``product`` belongs to ``customer_id``.
+
+    ``ref`` is the E.164 number as stored in the product table (the same key
+    the telephony ``lookup_attached_mailbox`` uses)."""
+    if product == "rcf":
+        q = "SELECT 1 FROM rcf_numbers WHERE did = $1::text AND customer_id = $2::int"
+    elif product == "trunk":
+        q = ("SELECT 1 FROM trunk_dids td JOIN sip_trunks t ON t.id = td.trunk_id "
+             "WHERE td.did = $1::text AND t.customer_id = $2::int")
+    elif product == "api":
+        q = "SELECT 1 FROM api_dids WHERE did = $1::text AND customer_id = $2::int"
+    elif product == "ucaas":
+        q = ("SELECT 1 FROM extensions WHERE assigned_did = $1::text "
+             "AND customer_id = $2::int")
+    else:
+        return False
+    return (await db.fetch_one(q, ref, int(customer_id))) is not None
 
 
 @router.delete("/mailboxes/{mailbox_id}/bindings/{binding_id}")
@@ -1140,13 +1360,24 @@ async def delete_binding(
     binding_id: int,
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    await _get_owned_mailbox(mailbox_id, customer_filter)
-    result = await db.execute(
-        "DELETE FROM voicemail_box_bindings WHERE id = $1 AND mailbox_id = $2",
-        binding_id, mailbox_id,
-    )
-    if result == "DELETE 0":
-        raise HTTPException(status_code=404, detail="Binding not found")
+    """Remove a binding. A dedicated number goes back to inventory in the SAME
+    transaction, so it is never left assigned to a product that no longer
+    exists."""
+    mb = await _get_owned_mailbox(mailbox_id, customer_filter)
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            binding = await conn.fetchrow(
+                "DELETE FROM voicemail_box_bindings WHERE id = $1::int AND mailbox_id = $2::int "
+                "RETURNING id, binding_type, did",
+                binding_id, mailbox_id,
+            )
+            if not binding:
+                raise HTTPException(status_code=404, detail="Binding not found")
+            if binding["binding_type"] == "dedicated_did":
+                await _release_binding_inventory(
+                    conn, binding["id"], binding["did"], mb["customer_id"]
+                )
     return {"status": "deleted", "binding_id": binding_id}
 
 
@@ -1245,7 +1476,23 @@ async def upload_greeting(
     upload = form.get("file")
     if upload is None or not hasattr(upload, "read"):
         raise HTTPException(status_code=400, detail="file is required")
-    file_bytes = await upload.read()
+
+    # Size + content-type limits. The transport cap (middleware.body_limit)
+    # already refused an oversized body before it was read; this is the
+    # per-file check and the audio sniff.
+    declared_type = (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+    if declared_type not in GREETING_CONTENT_TYPES:
+        raise HTTPException(status_code=415, detail="Greeting must be a WAV or MP3 audio file")
+    file_bytes = await upload.read(GREETING_MAX_BYTES + 1)
+    if len(file_bytes) > GREETING_MAX_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Greeting is too large (limit {GREETING_MAX_BYTES // (1024 * 1024)} MB)",
+        )
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="file is empty")
+    if sniff_audio_kind(file_bytes) is None:
+        raise HTTPException(status_code=415, detail="Greeting must be a WAV or MP3 audio file")
 
     greeting_type = (form.get("greeting_type") or "unavailable")
     schedule_kind = (form.get("schedule_kind") or "always")
@@ -1491,10 +1738,14 @@ async def update_settings(
 async def set_pin(
     mailbox_id: int,
     body: PinSet,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    """Set/replace the mailbox PIN (bcrypt). The PIN is never logged."""
-    await _get_owned_mailbox(mailbox_id, customer_filter)
+    """Set/replace the mailbox PIN (bcrypt). The PIN is never logged.
+
+    Only the mailbox's own user (or anyone in the customer for a shared
+    mailbox) and platform admins may reset it."""
+    await _get_readable_mailbox(mailbox_id, customer_filter, user)
     await db.execute(
         "UPDATE voicemail_boxes SET pin_hash = $1, updated_at = NOW() WHERE id = $2",
         hash_password(body.pin), mailbox_id,

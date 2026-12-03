@@ -22,7 +22,7 @@ export function LoadingState({ label }: { label: string }) {
 export function ErrorState({ message }: { message: string }) {
   return (
     <GlassPanel padding="16px 20px" accent={GLASS.danger}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#f87171', fontSize: '0.875rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--t-danger-fg)', fontSize: '0.875rem' }}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} style={{ width: 16, height: 16, flexShrink: 0 }}>
           <circle cx="8" cy="8" r="7" />
           <path d="M8 5v3.5M8 10.5v.5" strokeLinecap="round" />
@@ -52,8 +52,8 @@ export function EmptyState() {
           }}
         >
           <img
-            src="/shale_logo.png"
-            alt="Shale"
+            src="/crag-mark.png"
+            alt=""
             style={{ width: 44, height: 44, objectFit: 'contain', filter: `drop-shadow(0 0 8px ${hexToRgba(BLUE, 0.5)}) brightness(1.1)`, opacity: 0.7 }}
           />
         </div>

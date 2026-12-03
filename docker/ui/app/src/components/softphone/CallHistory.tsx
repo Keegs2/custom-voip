@@ -78,7 +78,7 @@ export function CallHistory() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 0 }}>
       {/* Filter tabs */}
-      <div style={{ display: 'flex', gap: 4, padding: '0 0 10px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+      <div style={{ display: 'flex', gap: 4, padding: '0 0 10px', borderBottom: '1px solid var(--t-line-soft)' }}>
         {(['all', 'inbound', 'outbound', 'missed'] as CallFilter[]).map((f) => (
           <button
             key={f}
@@ -93,9 +93,9 @@ export function CallHistory() {
               fontWeight: 600,
               textTransform: 'uppercase',
               letterSpacing: '0.06em',
-              background: filter === f ? 'rgba(59,130,246,0.15)' : 'transparent',
-              border: filter === f ? '1px solid rgba(59,130,246,0.30)' : '1px solid transparent',
-              color: filter === f ? '#60a5fa' : '#475569',
+              background: filter === f ? 'color-mix(in srgb, var(--t-accent) 15%, transparent)' : 'transparent',
+              border: filter === f ? '1px solid color-mix(in srgb, var(--t-accent) 30%, transparent)' : '1px solid transparent',
+              color: filter === f ? 'var(--t-accent-line)' : 'var(--t-line-strong)',
               cursor: 'pointer',
             }}
           >
@@ -108,10 +108,10 @@ export function CallHistory() {
       <div style={{ flex: 1, overflowY: 'auto', paddingTop: 6 }}>
         {isLoading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 24 }}>
-            <div style={{ width: 20, height: 20, border: '2px solid rgba(255,255,255,0.1)', borderTopColor: '#3b82f6', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+            <div style={{ width: 20, height: 20, border: '2px solid var(--t-line)', borderTopColor: 'var(--t-accent-line)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
           </div>
         ) : filtered.length === 0 ? (
-          <div style={{ textAlign: 'center', color: '#334155', fontSize: '0.8rem', padding: '24px 16px' }}>
+          <div style={{ textAlign: 'center', color: 'var(--t-text-faint)', fontSize: '0.8rem', padding: '24px 16px' }}>
             No calls found
           </div>
         ) : (
@@ -144,12 +144,12 @@ export function CallHistory() {
                       alignItems: 'center',
                       justifyContent: 'center',
                       flexShrink: 0,
-                      background: isMissed ? 'rgba(239,68,68,0.10)'
-                        : cdr.direction === 'inbound' ? 'rgba(34,197,94,0.10)'
-                        : 'rgba(59,130,246,0.10)',
-                      color: isMissed ? '#ef4444'
-                        : cdr.direction === 'inbound' ? '#22c55e'
-                        : '#3b82f6',
+                      background: isMissed ? 'color-mix(in srgb, var(--t-danger-solid) 10%, transparent)'
+                        : cdr.direction === 'inbound' ? 'color-mix(in srgb, var(--t-ok-solid) 10%, transparent)'
+                        : 'color-mix(in srgb, var(--t-accent) 10%, transparent)',
+                      color: isMissed ? 'var(--t-danger-fg)'
+                        : cdr.direction === 'inbound' ? 'var(--t-ok-solid)'
+                        : 'var(--t-accent)',
                     }}
                   >
                     {isMissed ? <IconMissed /> : cdr.direction === 'inbound' ? <IconInbound /> : <IconOutbound />}
@@ -157,30 +157,32 @@ export function CallHistory() {
 
                   {/* Details */}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: isMissed ? '#f87171' : '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: isMissed ? 'var(--t-danger-fg)' : 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {remoteName !== remoteParty ? remoteName : remoteParty}
                     </div>
-                    <div style={{ fontSize: '0.68rem', color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--t-text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {remoteParty} · {formatDuration(cdr.billable_seconds)}
                     </div>
                   </div>
 
                   {/* Date + call back */}
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-                    <div style={{ fontSize: '0.65rem', color: '#334155' }}>
+                    <div style={{ fontSize: '0.65rem', color: 'var(--t-text-faint)' }}>
                       {formatDate(cdr.start_time)}
                     </div>
                     {canCallBack && (
                       <button
                         type="button"
+                        // makeCall never rejects: a failed start is rolled back
+                        // and toasted inside the softphone context.
                         onClick={() => void makeCall(remoteParty)}
                         aria-label={`Call back ${remoteParty}`}
                         className="sp-callback-btn"
                         style={{
-                          background: 'rgba(34,197,94,0.10)',
-                          border: '1px solid rgba(34,197,94,0.20)',
+                          background: 'color-mix(in srgb, var(--t-ok-solid) 10%, transparent)',
+                          border: '1px solid color-mix(in srgb, var(--t-ok-solid) 20%, transparent)',
                           borderRadius: 5,
-                          color: '#22c55e',
+                          color: 'var(--t-ok-fg)',
                           fontSize: '0.6rem',
                           fontWeight: 600,
                           padding: '2px 6px',

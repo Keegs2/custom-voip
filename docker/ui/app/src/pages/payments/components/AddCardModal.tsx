@@ -14,15 +14,21 @@ import { useState } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { GLASS, hexToRgba } from '../../../components/glass/glass';
 import { DemoBadge } from '../../../components/payments/DemoBadge';
+import { T } from '../../../styles/theme';
 import { fieldLabel, primaryBtn, ghostBtn } from '../styles';
 import { IconCard } from './icons';
 
-/** Realistic test-card presets (Stripe's public test numbers — last4 only). */
+/**
+ * SIMULATED cards for the payments demo — nothing here is a real card. Only a
+ * last-4 is ever shown; no card number exists or is sent anywhere. The
+ * swatches are theme tokens (they tell the four options apart; they are not
+ * the card networks' brand colours).
+ */
 const TEST_CARDS = [
-  { brand: 'Visa', last4: '4242', color: '#1a4bdb' },
-  { brand: 'Mastercard', last4: '4444', color: '#eb6c1c' },
-  { brand: 'Amex', last4: '0005', color: '#1d8ecb' },
-  { brand: 'Discover', last4: '1117', color: '#e6772e' },
+  { brand: 'Visa', last4: '4242', color: T.accent },
+  { brand: 'Mastercard', last4: '4444', color: T.warnSolid },
+  { brand: 'Amex', last4: '0005', color: T.teal },
+  { brand: 'Discover', last4: '1117', color: T.violet },
 ] as const;
 
 interface AddCardModalProps {
@@ -84,7 +90,7 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
         >
           <DemoBadge size="xs" label="Demo" />
           <span style={{ fontSize: '0.76rem', color: GLASS.textMuted, lineHeight: 1.5 }}>
-            No real card number is entered. In production this is a Stripe-hosted element — we only ever receive a <code style={{ fontFamily: 'ui-monospace, monospace', color: GLASS.accentSecondary }}>pm_…</code> token. Pick a test card to simulate.
+            No real card number is entered. In production this is a Stripe-hosted element — we only ever receive a <code style={{ fontFamily: 'ui-monospace, monospace', color: GLASS.accentText }}>pm_…</code> token. Pick a test card to simulate.
           </span>
         </div>
 
@@ -103,9 +109,9 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
                   gap: 7,
                   padding: '8px 12px',
                   borderRadius: 10,
-                  border: `1px solid ${cardIdx === i ? hexToRgba(c.color, 0.6) : 'rgba(255,255,255,0.12)'}`,
-                  background: cardIdx === i ? hexToRgba(c.color, 0.14) : 'rgba(255,255,255,0.03)',
-                  color: cardIdx === i ? '#fff' : GLASS.textMuted,
+                  border: `1px solid ${cardIdx === i ? hexToRgba(c.color, 0.6) : 'var(--t-pressed)'}`,
+                  background: cardIdx === i ? hexToRgba(c.color, 0.14) : 'var(--t-line-soft)',
+                  color: cardIdx === i ? 'var(--t-line-strong)' : GLASS.textMuted,
                   fontSize: '0.76rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -126,8 +132,8 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
           <div
             style={{
               borderRadius: 12,
-              border: '1px solid rgba(255,255,255,0.12)',
-              background: 'rgba(8,10,15,0.55)',
+              border: '1px solid var(--t-line)',
+              background: 'var(--t-surface-sunken)',
               overflow: 'hidden',
             }}
           >
@@ -137,7 +143,7 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
                 alignItems: 'center',
                 gap: 10,
                 padding: '12px 14px',
-                borderBottom: '1px solid rgba(255,255,255,0.07)',
+                borderBottom: '1px solid var(--t-line-soft)',
               }}
             >
               <span style={{ color: GLASS.textMuted }}><IconCard /></span>
@@ -147,7 +153,7 @@ export function AddCardModal({ open, onClose, onSubmit, submitting, firstCard }:
               <span style={{ width: 10, height: 10, borderRadius: 2, background: card.color }} />
             </div>
             <div style={{ display: 'flex' }}>
-              <div style={{ flex: 1, padding: '12px 14px', borderRight: '1px solid rgba(255,255,255,0.07)', fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem', color: GLASS.textMuted }}>
+              <div style={{ flex: 1, padding: '12px 14px', borderRight: '1px solid var(--t-line-soft)', fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem', color: GLASS.textMuted }}>
                 12 / {String(nextYear).slice(-2)}
               </div>
               <div style={{ flex: 1, padding: '12px 14px', fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem', color: GLASS.textMuted }}>

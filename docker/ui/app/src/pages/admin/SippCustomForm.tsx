@@ -11,30 +11,29 @@ interface SippCustomFormProps {
 export function SippCustomForm({ isRunning, onRun }: SippCustomFormProps) {
   const [open, setOpen] = useState(false);
 
-  const [target, setTarget] = useState('9196');
   const [rate, setRate] = useState('100');
   const [calls, setCalls] = useState('1000');
   const [timeout, setTimeout_] = useState('60');
-  const [duration, setDuration] = useState('0');
 
+  // Rate, call count and timeout are the only things a custom run controls.
+  // There is no target field: the runner dials the target it was deployed
+  // with, and the API forwards nothing else.
   function handleRun() {
     onRun({
-      remote_host: target.trim() || '9196',
       call_rate: parseInt(rate, 10) || 100,
       call_limit: parseInt(calls, 10) || 1000,
       duration_seconds: parseInt(timeout, 10) || 60,
-      // duration here is the call duration in ms — passed as extra_args or scenario-specific
     });
   }
 
   return (
     <div
       style={{
-        border: '1px solid rgba(42,47,69,0.6)',
+        border: '1px solid var(--t-line)',
         borderRadius: 16,
         overflow: 'hidden',
-        background: 'linear-gradient(135deg, rgba(30,33,48,0.9) 0%, rgba(19,21,29,0.95) 100%)',
-        boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+        background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface) 100%)',
+        boxShadow: '0 4px 20px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
       }}
     >
       {/* Collapsible header */}
@@ -47,25 +46,25 @@ export function SippCustomForm({ isRunning, onRun }: SippCustomFormProps) {
           alignItems: 'center',
           justifyContent: 'space-between',
           padding: '16px 24px',
-          background: 'rgba(19,21,29,0.5)',
+          background: 'var(--t-tint)',
           fontSize: '0.9rem',
           fontWeight: 600,
-          color: '#e2e8f0',
+          color: 'var(--t-text)',
           cursor: 'pointer',
           border: 'none',
           transition: 'background 0.15s',
         }}
         onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.03)';
+          (e.currentTarget as HTMLButtonElement).style.background = 'var(--t-hover)';
         }}
         onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.background = 'rgba(19,21,29,0.5)';
+          (e.currentTarget as HTMLButtonElement).style.background = 'var(--t-tint)';
         }}
       >
         <span>Custom Test</span>
         <span
           style={{
-            color: '#718096',
+            color: 'var(--t-text-dim)',
             fontSize: '0.875rem',
             transform: open ? 'rotate(180deg)' : 'none',
             transition: 'transform 0.2s',
@@ -80,16 +79,10 @@ export function SippCustomForm({ isRunning, onRun }: SippCustomFormProps) {
         <div
           style={{
             padding: '20px 24px',
-            borderTop: '1px solid rgba(42,47,69,0.6)',
+            borderTop: '1px solid var(--t-line)',
           }}
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-5">
-            <FormField
-              label="Target (host:port or extension)"
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              placeholder="9196 or sip.example.com:5060"
-            />
             <FormField
               label="CPS Rate"
               type="number"
@@ -110,19 +103,15 @@ export function SippCustomForm({ isRunning, onRun }: SippCustomFormProps) {
               label="Timeout (s)"
               type="number"
               min="5"
-              max="120"
+              max="600"
               value={timeout}
               onChange={(e) => setTimeout_(e.target.value)}
             />
-            <FormField
-              label="Call Duration (ms)"
-              type="number"
-              min="0"
-              max="30000"
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-            />
           </div>
+
+          <p style={{ fontSize: '0.76rem', color: 'var(--t-text-dim)', margin: '0 0 16px', lineHeight: 1.5 }}>
+            The test target is fixed on the load-test runner and cannot be chosen here.
+          </p>
 
           <Button
             disabled={isRunning}

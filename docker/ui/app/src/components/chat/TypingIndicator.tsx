@@ -56,7 +56,7 @@ export function TypingIndicator({ typingUserIds, participants }: TypingIndicator
               width: 5,
               height: 5,
               borderRadius: '50%',
-              background: '#3b82f6',
+              background: 'var(--t-accent)',
               display: 'inline-block',
               opacity: dotPhase === i ? 1 : 0.3,
               transition: 'opacity 0.2s',
@@ -67,7 +67,7 @@ export function TypingIndicator({ typingUserIds, participants }: TypingIndicator
       <span
         style={{
           fontSize: '0.75rem',
-          color: '#64748b',
+          color: 'var(--t-text-dim)',
           fontStyle: 'italic',
           letterSpacing: '-0.01em',
           userSelect: 'none',

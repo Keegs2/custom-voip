@@ -22,6 +22,16 @@ tests/lua/
     inbound_router_spec.lua   -- RCF dial strings, CID/Diversion/RPID headers,
                                  session-timer exports, 4-attempt failover ORDER
     trunk_outbound_spec.lua   -- trunk dial string, X-Carrier failover, CID, timers
+    sanitize_spec.lua         -- lib/sanitize: the customer-text sanitizer (contract C4)
+    internal_url_spec.lua     -- lib/internal_url: the internal-URL rule (contract C3)
+    outbound_policy_spec.lua  -- lib/outbound_policy: destination policy, caller-ID rule
+                                 (contract C1), default_outbound decision helper, meeting-room
+                                 join decision; plus default_outbound.lua end to end
+    remediation_spec.lua      -- script-level: api_voice.lua driven with canned TwiML (Say /
+                                 Play / Gather / Dial / Sip / Client / Stream, callerId
+                                 ownership, X-Ingest-Secret scope), ucaas.lua (no proxy_media,
+                                 ring-plan targets), lookup_user_did.lua, conference_join.lua,
+                                 emergency.lua (SANDBOX_BLOCK_911), A-leg session timer
   busted_shim.lua         -- minimal busted API so specs run under plain `lua`
   run.lua                 -- standalone runner (used when busted isn't installed)
   .busted                 -- config for real busted
@@ -55,6 +65,13 @@ injects the `freeswitch` and `session` mocks, a controlled `os.getenv`, and a
 deterministically (all bridge attempts run). The script executes top-to-bottom;
 tests then assert on the recorder (`rec.bridges`, `rec.set_map`, `rec.exports`,
 `rec.hangups`).
+
+`opts.globals` adds or replaces globals for one run. `remediation_spec.lua` uses
+it to swap `io.popen`, so the TwiML engine's `curl` call returns a canned
+document and the command line it built can be inspected (no network involved).
+
+A new spec file must be added to the list in `run.lua` (the fallback runner
+does not glob).
 
 `helpers.extract(path, marker, names, opts)` loads the script **truncated** just
 before the routing logic and returns the named local functions — byte-for-byte

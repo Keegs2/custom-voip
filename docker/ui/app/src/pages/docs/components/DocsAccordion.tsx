@@ -47,7 +47,7 @@ export function DocsAccordion({
     <div
       style={{
         ...surface,
-        border: `1px solid ${open ? hexToRgba(accent, 0.34) : 'rgba(255,255,255,0.10)'}`,
+        border: `1px solid ${open ? hexToRgba(accent, 0.34) : 'var(--t-pressed)'}`,
       }}
     >
       <GlassSheen accent={accent} />

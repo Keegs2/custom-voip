@@ -49,7 +49,7 @@ export const statValue: CSSProperties = {
   fontWeight: 700,
   color: GLASS.text,
   fontVariantNumeric: 'tabular-nums',
-  textShadow: '0 1px 10px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 /**
@@ -105,7 +105,7 @@ export const headerTitle: CSSProperties = {
   letterSpacing: '-0.025em',
   margin: 0,
   lineHeight: 1.15,
-  textShadow: '0 2px 18px rgba(0,0,0,0.55)',
+  textShadow: '0 2px 18px color-mix(in srgb, var(--u-shadow) 55%, transparent)',
 };
 
 export const headerId: CSSProperties = {
@@ -122,8 +122,8 @@ export function backBtn(hovered: boolean): CSSProperties {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 7,
-    background: hovered ? hexToRgba(GLASS.accent, 0.08) : 'rgba(255,255,255,0.03)',
-    border: `1px solid ${hovered ? hexToRgba(GLASS.accent, 0.4) : 'rgba(255,255,255,0.10)'}`,
+    background: hovered ? hexToRgba(GLASS.accent, 0.08) : 'var(--t-hover)',
+    border: `1px solid ${hovered ? hexToRgba(GLASS.accent, 0.4) : 'var(--t-pressed)'}`,
     borderRadius: 10,
     color: hovered ? GLASS.text : GLASS.textMuted,
     fontSize: '0.82rem',
@@ -159,14 +159,14 @@ export function creditInput(focused: boolean): CSSProperties {
     padding: '8px 12px',
     borderRadius: 10,
     width: 132,
-    border: `1px solid ${focused ? hexToRgba(GLASS.success, 0.5) : 'rgba(255,255,255,0.12)'}`,
-    background: 'rgba(8,10,15,0.55)',
+    border: `1px solid ${focused ? hexToRgba(GLASS.success, 0.5) : 'var(--t-pressed)'}`,
+    background: 'var(--t-surface-sunken)',
     color: GLASS.text,
     outline: 'none',
     fontFamily: MONO,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(GLASS.success, 0.14)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+      ? `0 0 0 3px ${hexToRgba(GLASS.success, 0.14)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(8px)',
     WebkitBackdropFilter: 'blur(8px)',
     transition: 'border-color 0.15s, box-shadow 0.15s',
@@ -187,12 +187,12 @@ export function toggleBtn(enabled: boolean, accent: string, pending: boolean, ho
     padding: '7px 14px',
     borderRadius: 10,
     cursor: pending ? 'wait' : 'pointer',
-    border: `1px solid ${enabled || hovered ? hexToRgba(activeAccent, 0.38) : 'rgba(255,255,255,0.12)'}`,
+    border: `1px solid ${enabled || hovered ? hexToRgba(activeAccent, 0.38) : 'var(--t-pressed)'}`,
     background: enabled
       ? hexToRgba(activeAccent, 0.12)
       : hovered
         ? hexToRgba(accent, 0.1)
-        : 'rgba(255,255,255,0.03)',
+        : 'var(--t-hover)',
     color: enabled ? activeAccent : hovered ? accent : GLASS.textMuted,
     transition: 'background 0.15s, border-color 0.15s, color 0.15s',
     opacity: pending ? 0.6 : 1,
@@ -209,7 +209,7 @@ export function toggleTrack(enabled: boolean, accent: string): CSSProperties {
     width: 28,
     height: 16,
     borderRadius: 8,
-    background: enabled ? accent : 'rgba(148,163,184,0.35)',
+    background: enabled ? accent : 'var(--t-neutral-bg)',
     transition: 'background 0.2s',
     flexShrink: 0,
   };
@@ -225,7 +225,7 @@ export function toggleKnob(enabled: boolean): CSSProperties {
     borderRadius: '50%',
     background: '#fff',
     transition: 'left 0.2s',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+    boxShadow: '0 1px 3px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
   };
 }
 
@@ -242,8 +242,8 @@ export function addonPill(enabled: boolean, accent: string): CSSProperties {
     letterSpacing: '0.07em',
     padding: '4px 9px',
     borderRadius: 999,
-    background: enabled ? hexToRgba(accent, 0.12) : 'rgba(148,163,184,0.1)',
-    border: `1px solid ${enabled ? hexToRgba(accent, 0.3) : 'rgba(148,163,184,0.2)'}`,
+    background: enabled ? hexToRgba(accent, 0.12) : 'var(--t-neutral-bg)',
+    border: `1px solid ${enabled ? hexToRgba(accent, 0.3) : 'var(--t-neutral-bg)'}`,
     color: enabled ? accent : GLASS.textFaint,
   };
 }
@@ -251,15 +251,15 @@ export function addonPill(enabled: boolean, accent: string): CSSProperties {
 // ── Usage analytics inner surfaces ───────────────────────────────────────────
 
 export const chartShell: CSSProperties = {
-  background: 'rgba(8,10,15,0.45)',
-  border: '1px solid rgba(255,255,255,0.06)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line-soft)',
   borderRadius: 14,
   padding: '16px 16px 6px',
 };
 
 export const tableShell: CSSProperties = {
-  background: 'rgba(8,10,15,0.35)',
-  border: '1px solid rgba(255,255,255,0.06)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line-soft)',
   borderRadius: 14,
   overflow: 'hidden',
 };
@@ -277,7 +277,7 @@ export function errorNote(): CSSProperties {
     borderRadius: 12,
     background: hexToRgba(GLASS.danger, 0.08),
     border: `1px solid ${hexToRgba(GLASS.danger, 0.2)}`,
-    color: '#f87171',
+    color: 'var(--t-danger-fg)',
     fontSize: '0.82rem',
   };
 }
@@ -292,12 +292,12 @@ export const tableHead: CSSProperties = {
   textTransform: 'uppercase',
   letterSpacing: '0.08em',
   color: GLASS.textMuted,
-  borderBottom: '1px solid rgba(255,255,255,0.08)',
+  borderBottom: '1px solid var(--t-line)',
   whiteSpace: 'nowrap',
 };
 
 export function dirBadge(inbound: boolean): CSSProperties {
-  const c = inbound ? '#60a5fa' : '#c084fc';
+  const c = inbound ? 'var(--t-accent-line)' : 'var(--t-violet)';
   return {
     display: 'inline-block',
     fontSize: '0.6rem',
@@ -306,14 +306,14 @@ export function dirBadge(inbound: boolean): CSSProperties {
     letterSpacing: '0.06em',
     padding: '2px 7px',
     borderRadius: 5,
-    background: hexToRgba(inbound ? '#3b82f6' : '#a855f7', 0.15),
+    background: hexToRgba(inbound ? 'var(--t-accent)' : 'var(--t-violet)', 0.15),
     color: c,
-    border: `1px solid ${hexToRgba(inbound ? '#3b82f6' : '#a855f7', 0.25)}`,
+    border: `1px solid ${hexToRgba(inbound ? 'var(--t-accent-line)' : 'var(--t-violet)', 0.25)}`,
   };
 }
 
 export function statusBadge(answered: boolean): CSSProperties {
-  const c = answered ? '#4ade80' : '#f87171';
+  const c = answered ? 'var(--t-ok-solid)' : 'var(--t-danger-solid)';
   const base = answered ? GLASS.success : GLASS.danger;
   return {
     display: 'inline-block',
@@ -390,8 +390,8 @@ export function manageLink(accent = GLASS.accent): CSSProperties {
 
 /** Translucent inner row/card surface used inside a glass SectionPanel. */
 export const glassRow: CSSProperties = {
-  background: 'rgba(255,255,255,0.03)',
-  border: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   borderRadius: 12,
 };
 
@@ -420,8 +420,8 @@ export function glassFieldInput(focused: boolean, accent = GLASS.accent): CSSPro
     fontSize: '0.82rem',
     padding: '7px 11px',
     borderRadius: 9,
-    border: `1px solid ${focused ? hexToRgba(accent, 0.5) : 'rgba(255,255,255,0.12)'}`,
-    background: 'rgba(8,10,15,0.55)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.5) : 'var(--t-pressed)'}`,
+    background: 'var(--t-surface-sunken)',
     color: GLASS.text,
     outline: 'none',
     fontFamily: 'inherit',
@@ -443,8 +443,8 @@ export function glassStatChip(accent = GLASS.accent, tinted = false): CSSPropert
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
-    background: tinted ? hexToRgba(accent, 0.08) : 'rgba(255,255,255,0.03)',
-    border: `1px solid ${tinted ? hexToRgba(accent, 0.28) : 'rgba(255,255,255,0.08)'}`,
+    background: tinted ? hexToRgba(accent, 0.08) : 'var(--t-hover)',
+    border: `1px solid ${tinted ? hexToRgba(accent, 0.28) : 'var(--t-pressed)'}`,
     borderRadius: 8,
     padding: '4px 11px',
     fontSize: '0.78rem',

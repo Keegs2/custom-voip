@@ -79,7 +79,7 @@ export function PolicyTab({ customers, carriers }: PolicyTabProps) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <GlassPanel padding="20px 24px">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-          <ShieldCheck size={17} style={{ color: GLASS.accent }} />
+          <ShieldCheck size={17} style={{ color: GLASS.accentText }} />
           <h2 style={sectionTitle}>Carrier Policy</h2>
         </div>
         <p style={{ ...sectionSubtitle, marginBottom: 16 }}>

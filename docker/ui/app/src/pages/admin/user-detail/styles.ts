@@ -53,13 +53,13 @@ export const tableTd: CSSProperties = {
   padding: '11px 14px',
   fontSize: '0.82rem',
   color: GLASS.text,
-  borderTop: '1px solid rgba(255,255,255,0.05)',
+  borderTop: '1px solid var(--t-line-soft)',
   verticalAlign: 'middle',
 };
 
 export const tableHeadRow: CSSProperties = {
-  background: 'rgba(255,255,255,0.03)',
-  borderBottom: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--t-hover)',
+  borderBottom: '1px solid var(--t-line)',
 };
 
 /** Generic status pill (Active / Disabled, pass-thru, etc.). */
@@ -84,8 +84,8 @@ export function statusPill(color: string): CSSProperties {
 export const fieldTile: CSSProperties = {
   padding: '12px 16px',
   borderRadius: 12,
-  background: 'rgba(255,255,255,0.03)',
-  border: '1px solid rgba(255,255,255,0.06)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line-soft)',
 };
 
 export const fieldTileLabel: CSSProperties = {
@@ -104,8 +104,8 @@ export const editInput: CSSProperties = {
   boxSizing: 'border-box',
   padding: '9px 12px',
   fontSize: '0.875rem',
-  background: 'rgba(255,255,255,0.05)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   borderRadius: 8,
   color: GLASS.text,
   outline: 'none',
@@ -131,7 +131,7 @@ export const editLabel: CSSProperties = {
   marginBottom: 6,
 };
 
-export const optionStyle: CSSProperties = { background: '#1a1d2e', color: GLASS.text };
+export const optionStyle: CSSProperties = { background: 'var(--t-surface)', color: GLASS.text };
 
 export function editFocus(e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>): void {
   e.currentTarget.style.borderColor = hexToRgba(GLASS.accent, 0.5);
@@ -139,7 +139,7 @@ export function editFocus(e: React.FocusEvent<HTMLInputElement | HTMLSelectEleme
 }
 
 export function editBlur(e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>): void {
-  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.10)';
+  e.currentTarget.style.borderColor = 'var(--t-line)';
   e.currentTarget.style.boxShadow = 'none';
 }
 
@@ -156,7 +156,7 @@ export function primaryBtn(pending: boolean): CSSProperties {
       ? hexToRgba(GLASS.accent, 0.5)
       : `linear-gradient(135deg, ${GLASS.accent} 0%, ${hexToRgba(GLASS.accent, 0.8)} 100%)`,
     border: `1px solid ${hexToRgba(GLASS.accent, 0.5)}`,
-    color: '#fff',
+    color: 'var(--t-text-strong)',
     fontSize: '0.85rem',
     fontWeight: 700,
     cursor: pending ? 'not-allowed' : 'pointer',
@@ -173,8 +173,8 @@ export function ghostBtn(pending = false): CSSProperties {
     gap: 6,
     padding: '9px 16px',
     borderRadius: 10,
-    background: 'rgba(255,255,255,0.04)',
-    border: '1px solid rgba(255,255,255,0.10)',
+    background: 'var(--t-hover)',
+    border: '1px solid var(--t-line)',
     color: GLASS.textMuted,
     fontSize: '0.85rem',
     fontWeight: 600,
@@ -190,7 +190,7 @@ export const backButton: CSSProperties = {
   gap: 6,
   background: 'transparent',
   border: 'none',
-  color: GLASS.accent,
+  color: GLASS.accentText,
   fontSize: '0.8rem',
   fontWeight: 600,
   cursor: 'pointer',
@@ -249,11 +249,11 @@ export function searchWrap(focused: boolean): CSSProperties {
     gap: 8,
     padding: '8px 12px',
     borderRadius: 10,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(GLASS.accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(GLASS.accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(GLASS.accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+      ? `0 0 0 3px ${hexToRgba(GLASS.accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -281,7 +281,7 @@ export function banner(type: 'success' | 'error'): CSSProperties {
     marginBottom: 20,
     background: hexToRgba(color, 0.1),
     border: `1px solid ${hexToRgba(color, 0.3)}`,
-    color: type === 'success' ? '#4ade80' : '#f87171',
+    color: type === 'success' ? 'var(--t-ok-solid)' : 'var(--t-danger-solid)',
     fontSize: '0.82rem',
     fontWeight: 500,
   };

@@ -12,11 +12,35 @@ import {
   sendTypingIndicator,
   getUnreadCount,
 } from '../api/chat';
-import type { ChatEvent, Conversation, Message } from '../types/chat';
+import { getWsTicket } from '../api/auth';
+import { ApiError } from '../api/client';
+import { ucaasEntitled } from '../components/auth/entitlements';
+import {
+  CHAT_WINDOW_EVENTS,
+  type ChatEvent,
+  type ChatMessageDeletedDetail,
+  type ChatMessageEditedDetail,
+  type Conversation,
+  type Message,
+} from '../types/chat';
 import { useAuth } from './useAuth';
 // Context object + ChatContextValue + useChat live in ./useChat so this file
 // exports only a component (react-refresh/only-export-components).
 import { ChatContext, type ChatContextValue } from './useChat';
+
+/* ─── Socket tunables ────────────────────────────────────── */
+
+/** Reconnect backoff: 1 s, 2 s, 4 s … capped at 30 s. */
+const RECONNECT_BASE_MS = 1_000;
+const RECONNECT_MAX_MS = 30_000;
+/** A connection that survives this long resets the backoff. */
+const STABLE_AFTER_MS = 5_000;
+/** Several events in a burst trigger ONE conversation-list reload. */
+const RELOAD_COALESCE_MS = 250;
+
+/** Close codes of `/ws/chat` (contract C5). */
+const WS_CLOSE_BAD_TICKET = 4001;
+const WS_CLOSE_NOT_ENTITLED = 4003;
 
 /* ─── Helpers ────────────────────────────────────────────── */
 
@@ -27,19 +51,23 @@ function byUpdatedAt(a: Conversation, b: Conversation): number {
 /* ─── Provider ───────────────────────────────────────────── */
 
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, isActualAdmin } = useAuth();
+  // Chat is a UCaaS surface. For an account without it this provider does
+  // NOTHING — no fetch, no socket — exactly as the server would refuse it
+  // (403 product_not_enabled / close 4003). The socket belongs to the person
+  // signed in, so the REAL identity decides (not a customer-view preview).
+  const enabled = isAuthenticated && ucaasEntitled(user, isActualAdmin);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
   const [typingUsers, setTypingUsers] = useState<Map<number, Set<number>>>(new Map());
   const [isLoading, setIsLoading] = useState(false);
 
-  // WebSocket ref — not state so mutations don't cause re-renders
-  const wsRef = useRef<WebSocket | null>(null);
-  // Reconnect timer
-  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Track whether the component is mounted to prevent state updates after unmount
+  // True while the provider is enabled for the current user — guards state
+  // updates from requests that resolve after sign-out / unmount.
   const mountedRef = useRef(false);
+  // Coalesces conversation-list reloads requested by socket events.
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Typing indicator throttle: track last-sent time per conversation
   const lastTypingSentRef = useRef<Map<number, number>>(new Map());
   // Typing clear timers: clear a user's typing state after inactivity
@@ -78,6 +106,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     void loadConversations();
   }, [loadConversations]);
 
+  /** Reload the list soon; a burst of events causes a single request. */
+  const scheduleReload = useCallback(() => {
+    if (reloadTimerRef.current !== null) return;
+    reloadTimerRef.current = setTimeout(() => {
+      reloadTimerRef.current = null;
+      void loadConversations();
+    }, RELOAD_COALESCE_MS);
+  }, [loadConversations]);
+
+  // Current conversations, readable from the socket handler without making
+  // it depend on (and be recreated for) every list change.
+  const conversationsRef = useRef<Conversation[]>([]);
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  });
+
   /* ─── WebSocket event handler (kept up-to-date via ref) ──── */
 
   // We define this inline so it always has access to current state setters.
@@ -92,10 +136,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
           // Broadcast to any mounted MessageThread listening on this window event.
           window.dispatchEvent(
-            new CustomEvent('chat:new_message', {
+            new CustomEvent(CHAT_WINDOW_EVENTS.newMessage, {
               detail: { conversation_id: event.conversation_id, message: msg },
             }),
           );
+
+          // A message for a conversation that is not in the list yet (someone
+          // just started it, or added this user): there is no row to update,
+          // so fetch the list — it brings the row, its preview and the right
+          // unread counts.
+          if (!conversationsRef.current.some((c) => c.id === event.conversation_id)) {
+            scheduleReload();
+            break;
+          }
 
           setConversations((prev) => {
             const next = prev.map((c) => {
@@ -174,95 +227,208 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           break;
         }
 
-        case 'message_edited':
-        case 'message_deleted':
-          // MessageThread manages its own message list and handles these
-          // by also listening on the window event bus if needed in the future.
+        case 'message_edited': {
+          // The open thread owns its message list: hand it the change.
+          const edited = event.message as ChatMessageEditedDetail['message'] | undefined;
+          if (edited && typeof edited.id === 'number') {
+            window.dispatchEvent(
+              new CustomEvent<ChatMessageEditedDetail>(CHAT_WINDOW_EVENTS.messageEdited, {
+                detail: { conversation_id: event.conversation_id, message: edited },
+              }),
+            );
+          }
+          // The edited message may be the list's preview line.
+          scheduleReload();
+          break;
+        }
+
+        case 'message_deleted': {
+          const messageId = event.message_id;
+          if (typeof messageId === 'number') {
+            window.dispatchEvent(
+              new CustomEvent<ChatMessageDeletedDetail>(CHAT_WINDOW_EVENTS.messageDeleted, {
+                detail: { conversation_id: event.conversation_id, message_id: messageId },
+              }),
+            );
+          }
+          // A deleted message must not linger as the preview line.
+          scheduleReload();
+          break;
+        }
+
+        case 'conversation_created':
+        case 'conversation_deleted':
+          scheduleReload();
           break;
       }
     };
   });
 
-  /* ─── WebSocket connection ───────────────────────────────── */
-
-  const connectWs = useCallback(() => {
-    if (!mountedRef.current) return;
-
-    const token = localStorage.getItem('auth_token');
-    if (!token) return;
-
-    // Build the WebSocket URL — nginx upgrades /api/ws/ connections
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/api/ws/chat?token=${encodeURIComponent(token)}`;
-
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      // Clear any pending reconnect timer
-      if (reconnectTimerRef.current !== null) {
-        clearTimeout(reconnectTimerRef.current);
-        reconnectTimerRef.current = null;
-      }
-    };
-
-    ws.onmessage = (event: MessageEvent<string>) => {
-      if (!mountedRef.current) return;
-      let parsed: ChatEvent;
-      try {
-        parsed = JSON.parse(event.data) as ChatEvent;
-      } catch {
-        return;
-      }
-      // Always call the latest handler via ref — never a stale closure
-      handleWsEventRef.current?.(parsed);
-    };
-
-    ws.onclose = () => {
-      wsRef.current = null;
-      if (!mountedRef.current) return;
-      // Auto-reconnect after 3 seconds (same pattern as SoftphoneContext)
-      reconnectTimerRef.current = setTimeout(() => {
-        if (mountedRef.current) connectWs();
-      }, 3000);
-    };
-
-    ws.onerror = () => {
-      // onclose fires immediately after — let it handle the reconnect
-      ws.close();
-    };
-  }, []);
-
-  /* ─── Main effect — init on auth ────────────────────────── */
+  /* ─── Main effect — conversations + socket ──────────────────
+   *
+   * Everything about ONE connection lifetime lives in this effect's closure
+   * (`disposed`, `socket`, the timers, the attempt counter), not in refs
+   * shared across runs. That is what makes it safe under StrictMode's
+   * mount → unmount → mount and across sign-out / sign-in: a socket created
+   * by an earlier run can still fire `onclose` later, but it finds
+   * `disposed === true` (or `socket !== ws`) and does nothing — it can never
+   * null out, or schedule a reconnect over, the socket the current run owns.
+   */
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!enabled) return;
 
     mountedRef.current = true;
     // Snapshot the timer map for the cleanup below — the ref's `.current`
     // could point elsewhere by the time cleanup runs (react-hooks/exhaustive-deps).
     const typingClearTimers = typingClearTimersRef.current;
+
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let connecting = false;
+    let attempt = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let stableTimer: ReturnType<typeof setTimeout> | null = null;
+    let everConnected = false;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const scheduleReconnect = (immediately = false) => {
+      if (disposed || reconnectTimer !== null) return;
+      const delay = immediately ? 0 : Math.min(RECONNECT_BASE_MS * 2 ** attempt, RECONNECT_MAX_MS);
+      attempt += 1;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        void connect();
+      }, delay);
+    };
+
+    const connect = async (): Promise<void> => {
+      if (disposed || connecting || socket !== null) return;
+      connecting = true;
+
+      // A FRESH ticket for every attempt (they live 60 s and are single-purpose).
+      let ticket: string;
+      try {
+        ticket = (await getWsTicket()).ticket;
+      } catch (err) {
+        connecting = false;
+        if (disposed) return;
+        // 401: the session is gone — client.ts has cleared it and is
+        // navigating to sign-in. 403: this account may not use chat. Either
+        // way there is nothing to reconnect for.
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) return;
+        scheduleReconnect();
+        return;
+      }
+      connecting = false;
+      if (disposed) return;
+
+      // nginx upgrades /api/ws/ and forwards to the API's /ws/chat.
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(
+        `${protocol}//${window.location.host}/api/ws/chat?ticket=${encodeURIComponent(ticket)}`,
+      );
+      socket = ws;
+
+      ws.onopen = () => {
+        if (disposed || socket !== ws) return;
+        // Only a connection that STAYS up resets the backoff — otherwise a
+        // server that accepts and immediately closes would be retried at
+        // full speed forever.
+        stableTimer = setTimeout(() => {
+          stableTimer = null;
+          attempt = 0;
+        }, STABLE_AFTER_MS);
+
+        if (everConnected) {
+          // Events were missed while disconnected: refresh the list and let
+          // the open thread refetch.
+          void loadConversations();
+          window.dispatchEvent(new CustomEvent(CHAT_WINDOW_EVENTS.resync));
+        }
+        everConnected = true;
+      };
+
+      ws.onmessage = (event: MessageEvent<string>) => {
+        if (disposed || socket !== ws) return;
+        let parsed: ChatEvent;
+        try {
+          parsed = JSON.parse(event.data) as ChatEvent;
+        } catch {
+          return;
+        }
+        // Always call the latest handler via ref — never a stale closure
+        handleWsEventRef.current?.(parsed);
+      };
+
+      ws.onclose = (event: CloseEvent) => {
+        // A superseded or disposed socket closing late: not ours to act on.
+        if (socket !== ws) return;
+        socket = null;
+        if (stableTimer !== null) {
+          clearTimeout(stableTimer);
+          stableTimer = null;
+        }
+        if (disposed) return;
+
+        // Not entitled: stop for good (until the next sign-in).
+        if (event.code === WS_CLOSE_NOT_ENTITLED) return;
+
+        // Ticket rejected/expired: get a new one straight away — once. If
+        // that keeps happening, fall back to the normal backoff.
+        scheduleReconnect(event.code === WS_CLOSE_BAD_TICKET && attempt === 0);
+      };
+
+      // `onclose` always follows an error; it does the reconnecting.
+      ws.onerror = () => undefined;
+    };
+
+    // The network came back: don't sit out the rest of a long backoff.
+    const handleOnline = () => {
+      if (disposed || socket !== null) return;
+      clearReconnectTimer();
+      attempt = 0;
+      void connect();
+    };
+    window.addEventListener('online', handleOnline);
+
     void loadConversations();
-    connectWs();
+    void connect();
 
     return () => {
+      disposed = true;
       mountedRef.current = false;
+      window.removeEventListener('online', handleOnline);
 
-      if (reconnectTimerRef.current !== null) {
-        clearTimeout(reconnectTimerRef.current);
-        reconnectTimerRef.current = null;
+      clearReconnectTimer();
+      if (stableTimer !== null) clearTimeout(stableTimer);
+      if (reloadTimerRef.current !== null) {
+        clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = null;
       }
 
       // Clear all typing timers
       typingClearTimers.forEach((t) => clearTimeout(t));
       typingClearTimers.clear();
 
-      wsRef.current?.close();
-      wsRef.current = null;
+      const ws = socket;
+      socket = null;
+      ws?.close(1000, 'Chat provider closed');
+
+      // Nothing of this user's chat may outlive the session.
+      setConversations([]);
+      setTotalUnread(0);
+      setTypingUsers(new Map());
+      setIsLoading(false);
     };
-  // Depend only on stable identifiers — re-run when auth state or user changes
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, user?.id]);
+  // Re-run only when the session (or its entitlement) changes.
+  }, [enabled, user?.id, loadConversations]);
 
   /* ─── Actions ────────────────────────────────────────────── */
 
@@ -287,14 +453,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return msg;
   }, []);
 
-  // Keep a ref to conversations so markRead can read the current unread count
-  // without depending on `conversations` in its deps array (which would cause
-  // it to be recreated every time the list changes).
-  const conversationsRef = useRef<Conversation[]>([]);
-  useEffect(() => {
-    conversationsRef.current = conversations;
-  });
-
+  // markRead reads the current unread count from `conversationsRef` (declared
+  // above), so it does not depend on `conversations` and is not recreated
+  // every time the list changes.
   const markRead = useCallback(async (conversationId: number): Promise<void> => {
     const conv = conversationsRef.current.find((c) => c.id === conversationId);
     const prevUnread = conv?.unread_count ?? 0;
@@ -324,6 +485,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sendTyping = useCallback((conversationId: number): void => {
+    if (!mountedRef.current) return;
     const now = Date.now();
     const last = lastTypingSentRef.current.get(conversationId) ?? 0;
     // Throttle to once per 3 seconds

@@ -33,6 +33,7 @@ end
 --   opts.session  : the session mock object
 --   opts.freeswitch : the freeswitch mock table
 --   opts.modules  : map of lib-module-name -> mock module (for load_module)
+--   opts.globals  : extra globals for this run (e.g. a mock `io`)
 local function make_env(opts)
     local env = {}
 
@@ -41,6 +42,14 @@ local function make_env(opts)
 
     env.freeswitch = opts.freeswitch
     env.session = opts.session
+
+    -- Optional extra globals for one run (e.g. an `io` proxy whose popen returns
+    -- a canned webhook response, so the TwiML engine can be driven end to end
+    -- without a network). Applied before the os/package/loadfile overrides
+    -- below, which therefore always win.
+    for k, v in pairs(opts.globals or {}) do
+        env[k] = v
+    end
 
     -- os proxy: real os with a controlled getenv.
     local envmap = opts.env or {}

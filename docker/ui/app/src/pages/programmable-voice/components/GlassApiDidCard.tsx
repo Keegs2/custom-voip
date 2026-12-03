@@ -49,7 +49,7 @@ export function GlassApiDidCard({ did, isAdmin, canManage, showCustomer, onDelet
           </div>
           <GlassChip
             label={did.enabled ? 'Active' : 'Disabled'}
-            color={did.enabled ? GLASS.accent : GLASS.danger}
+            color={did.enabled ? GLASS.accentText : GLASS.danger}
             dot
           />
         </div>

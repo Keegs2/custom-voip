@@ -14,8 +14,13 @@ import logging
 from decimal import Decimal
 from db import database as db
 from db import redis_client as cache
-from auth.dependencies import get_customer_filter
+from auth.dependencies import (
+    get_customer_filter, require_api_product, require_ucaas,
+)
 from services import ledger
+from services import hosted_flows
+from services import number_ownership
+from services.validators import UnsafeValueError, validate_callback_url
 from services.esl_client import (
     originate_call,
     get_call_status,
@@ -108,18 +113,15 @@ def _validate_transfer_target(value: str) -> str:
 
 def _validate_redirect_target(value: str) -> str:
     """Validate a redirect ``target`` (new voice_url). It flows into
-    ``uuid_setvar <uuid> voice_url <url>``, so it must be a clean http(s) URL with
-    no whitespace/control chars (MEDIUM-7). Raises 400."""
+    ``uuid_setvar <uuid> voice_url <url>``, so it must be a clean http(s) URL
+    (C4: no whitespace/control characters, none of ``, { } ' " ` |``). Raises 400."""
     v = (value or "").strip()
     if not v:
         raise HTTPException(status_code=400, detail="Redirect requires target (new TwiML URL)")
-    if _CONTROL_RE.search(v) or any(ch.isspace() for ch in v):
-        raise HTTPException(
-            status_code=400, detail="target URL contains illegal whitespace/control characters"
-        )
-    if not (v.startswith("http://") or v.startswith("https://")):
-        raise HTTPException(status_code=400, detail="redirect target must be an http(s) URL")
-    return v
+    try:
+        return validate_callback_url(v, "target", required=True)
+    except UnsafeValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 def _normalize_e164(value: str, field: str) -> str:
@@ -148,18 +150,12 @@ def _normalize_e164(value: str, field: str) -> str:
 def _validate_callback_url(value: Optional[str], field: str) -> Optional[str]:
     """Validate an optional webhook/callback URL destined for the ESL vars.
 
-    Must be an http(s) URL with no control characters (the value is embedded in
-    the originate channel-vars string; a CR/LF would be an injection vector)."""
-    if value is None:
-        return None
-    v = value.strip()
-    if v == "":
-        return None
-    if _CONTROL_RE.search(v):
-        raise ValueError(f"{field} contains illegal control characters")
-    if not (v.startswith("http://") or v.startswith("https://")):
-        raise ValueError(f"{field} must be an http(s) URL")
-    return v
+    C4 (write time): a clean http(s) URL with no whitespace/control characters
+    and none of ``, { } ' " ` |`` — the value is embedded in the originate
+    channel-variable block, where each of those is an injection vector. The
+    same check runs again in ``esl_client.originate_call`` immediately before
+    interpolation."""
+    return validate_callback_url(value, field)
 
 
 class CallCreate(BaseModel):
@@ -179,8 +175,9 @@ class CallCreate(BaseModel):
     @field_validator("caller_id")
     @classmethod
     def _validate_caller_id(cls, v: Optional[str]) -> Optional[str]:
-        """Optional presented caller ID must be E.164 if provided (anti-spoof +
-        anti-injection)."""
+        """Optional presented caller ID must be E.164 if provided. It is only
+        HONOURED when it is a number assigned to the calling customer (checked
+        in create_call); otherwise the request is refused."""
         if v is None or v.strip() == "":
             return None
         return _normalize_e164(v, "caller_id")
@@ -234,7 +231,7 @@ class CallUpdate(BaseModel):
         return v
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_api_product)])
 async def create_call(
     call: CallCreate,
     background_tasks: BackgroundTasks,
@@ -259,6 +256,9 @@ async def create_call(
             a.voice_url,
             c.status,
             c.traffic_grade,
+            c.balance,
+            c.credit_limit,
+            c.international_calling_enabled,
             c.api_tier_id,
             t.name AS api_tier_name,
             t.cps_limit AS api_cps_limit,
@@ -266,7 +266,7 @@ async def create_call(
         FROM api_dids a
         JOIN customers c ON a.customer_id = c.id
         LEFT JOIN cps_tiers t ON c.api_tier_id = t.id
-        WHERE a.did = $1 AND a.enabled = true
+        WHERE a.did = $1::text AND a.enabled = true
         """,
         call.from_did
     )
@@ -282,11 +282,56 @@ async def create_call(
         raise HTTPException(status_code=400, detail="Customer is not active")
 
     customer_id = did_info["customer_id"]
+    is_admin = customer_filter is None
 
     # Get CPS limit from tier (use default if no tier configured)
     api_tier_name = did_info.get("api_tier_name") or DEFAULT_API_TIER
     api_cps_limit = did_info.get("api_cps_limit") or DEFAULT_API_CPS_LIMIT
     per_call_fee = float(did_info.get("per_call_fee") or 0.01)
+
+    # ---- Pre-originate fraud / spend gates (BEFORE any ESL command) --------
+    # International: a non-NANP destination needs the customer's explicit
+    # international flag (the same flag RCF provisioning and the telephony
+    # layer enforce).
+    if _is_international(call.to) and not did_info.get("international_calling_enabled"):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "International destinations are not enabled for this account. "
+                "Contact support to enable international calling."
+            ),
+        )
+
+    # Balance: the account must be able to pay at least the per-call fee out of
+    # balance + credit limit. Checked before originating, not after.
+    available = Decimal(str(did_info.get("balance") or 0)) + Decimal(
+        str(did_info.get("credit_limit") or 0)
+    )
+    if available <= 0 or available < Decimal(str(per_call_fee)):
+        raise HTTPException(status_code=402, detail="Insufficient balance to place this call")
+
+    # Presented caller ID: honoured only when it is a number ASSIGNED to this
+    # customer (never an arbitrary number). Default is the from DID.
+    presented_number = call.from_did
+    if call.caller_id and call.caller_id != call.from_did:
+        if not await number_ownership.customer_owns_number(customer_id, call.caller_id):
+            raise HTTPException(
+                status_code=403,
+                detail="caller_id must be a number assigned to this account",
+            )
+        presented_number = call.caller_id
+
+    # C4: the URL FreeSWITCH will fetch for this call. A tenant-supplied
+    # webhook_url may not address the platform's internal API or a private
+    # host; the stored voice_url is re-validated because it may predate
+    # write-time validation.
+    target_url = call.webhook_url or did_info["voice_url"]
+    try:
+        target_url = validate_callback_url(target_url, "webhook_url", required=True)
+        if call.webhook_url and not is_admin:
+            hosted_flows.assert_public_customer_url(call.webhook_url, "webhook_url")
+    except UnsafeValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
     # Check CPS limit using sliding window
     cps_allowed, current_cps = await cache.check_cps_limit(
@@ -329,28 +374,29 @@ async def create_call(
         INSERT INTO active_calls (uuid, customer_id, product_type, direction, caller_id, destination)
         VALUES ($1, $2, 'api', 'outbound', $3, $4)
         """,
-        call_uuid, customer_id, call.from_did, call.to
+        call_uuid, customer_id, presented_number, call.to
     )
 
     # Originate call via FreeSWITCH ESL
     try:
         success = await originate_call(
             uuid=call_uuid,
-            from_did=call.from_did,
+            from_did=presented_number,
             to=call.to,
             customer_id=customer_id,
             traffic_grade=did_info["traffic_grade"],
-            webhook_url=call.webhook_url or did_info["voice_url"],
+            webhook_url=target_url,
             timeout=call.timeout
         )
-
-        if not success:
-            raise HTTPException(status_code=500, detail="Failed to originate call")
-
-    except Exception as e:
-        # Clean up active call record
+    except Exception:
+        # Clean up active call record; never echo internals to the caller.
+        logger.exception("Call origination raised for call %s", call_uuid)
         await db.execute("DELETE FROM active_calls WHERE uuid = $1", call_uuid)
-        raise HTTPException(status_code=500, detail=f"Call failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to originate call")
+
+    if not success:
+        await db.execute("DELETE FROM active_calls WHERE uuid = $1", call_uuid)
+        raise HTTPException(status_code=500, detail="Failed to originate call")
 
     # Increment velocity counter
     await cache.incr_with_ttl(f"vel:{customer_id}:cpm", 60)
@@ -367,14 +413,14 @@ async def create_call(
     return {
         "call_id": call_uuid,
         "status": "initiated",
-        "from": call.from_did,
+        "from": presented_number,
         "to": call.to,
         "tier": api_tier_name,
         "per_call_fee": per_call_fee
     }
 
 
-@router.get("/live")
+@router.get("/live", dependencies=[Depends(require_ucaas)])
 async def list_live_calls(
     customer_filter: int | None = Depends(get_customer_filter),
 ):
@@ -455,7 +501,7 @@ def _deny_cross_tenant(owner: Optional[int], customer_filter: Optional[int]) -> 
         raise HTTPException(status_code=404, detail="Call not found")
 
 
-@router.get("/{call_id}")
+@router.get("/{call_id}", dependencies=[Depends(require_api_product)])
 async def get_call(
     call_id: str,
     customer_filter: Optional[int] = Depends(get_customer_filter),
@@ -516,7 +562,7 @@ async def get_call(
     raise HTTPException(status_code=404, detail="Call not found")
 
 
-@router.post("/{call_id}/update")
+@router.post("/{call_id}/update", dependencies=[Depends(require_api_product)])
 async def update_call(
     call_id: str,
     update: CallUpdate,
@@ -603,6 +649,13 @@ async def update_call(
 
 
 # Helper Functions
+
+def _is_international(e164: str) -> bool:
+    """True when a normalized E.164 destination is NOT NANP (+1 + 10 digits)."""
+    if not e164 or not e164.startswith("+"):
+        return False
+    return not (e164.startswith("+1") and len(e164) == 12)
+
 
 def _get_upgrade_message(tier_name: str, current_cps: int, cps_limit: int) -> str:
     """Generate upgrade recommendation message based on current tier.

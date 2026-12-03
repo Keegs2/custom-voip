@@ -1,19 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Public Dialplan - RCF-V1 Production Build
-  Stripped to Remote Call Forwarding only.
+  Dialplan
 
-  Design Philosophy:
-  - Fast path: Set variables, call Lua, let Lua handle routing
-  - Security: Reject obviously invalid/malicious requests early
-  - Logging: Capture key variables for debugging without overhead
-  - Failsafe: Always have a final catch-all that rejects properly
+  Three contexts:
+    default   calls from signed-in softphones (mod_verto). Every extension here
+              that reaches another party requires the channel variables the
+              directory (mod_xml_curl -> API) sets for an authenticated
+              extension: customer_id and customer_domain. A channel without
+              them cannot dial an extension, join a room or reach the carrier.
+    public    SIP from the Kamailio SBC only (both sofia profiles admit the SBC
+              address and nothing else): carrier inbound and customer-trunk
+              outbound.
+    features  transfers; hands the call back to `public`.
 
-  RCF-V1: No UCaaS extensions, voicemail, conferencing, or valet parking.
-  RCF customers never see those features.
-
-  DYNAMIC ROUTING via Lua Scripts:
-  - inbound_router.lua: RCF and API DID routing with Redis caching
+  Design:
+    - The XML matches a shape and runs a Lua script; decisions live in Lua
+      (docker/freeswitch/scripts), where they are unit tested.
+    - Variables are plain channel variables. FreeSWITCH has no default operator
+      for channel variables, so a fallback is written as a condition, never as
+      a colon-dash form inside the braces.
+    - Reject early, and always end a context with a catch-all.
 -->
 <include>
 
@@ -26,30 +32,18 @@
   -->
   <context name="default">
 
-    <!-- ============================================ -->
-    <!-- UCaaS local features (unified graft).        -->
-    <!-- These extensions only fire for REGISTERED     -->
-    <!-- UCaaS/Verto users dialing short codes / star  -->
-    <!-- codes. Carrier RCF traffic uses E.164 in the  -->
-    <!-- public context and never matches these, so    -->
-    <!-- RCF customers see zero UCaaS surface. Account- -->
-    <!-- type gating is enforced at the UI/provisioning -->
-    <!-- layer, not the dialplan.                       -->
-    <!-- ============================================ -->
-
     <!-- ============================================================= -->
-    <!-- EMERGENCY 911 / 933  (LIFE SAFETY — MUST BE FIRST)            -->
+    <!-- EMERGENCY 911 / 933  (LIFE SAFETY - MUST BE FIRST)             -->
     <!-- ============================================================= -->
     <!--
       MUST be the FIRST matchable extension in the `default` context. It is
       placed ABOVE `local_extension` (the 2-6 digit matcher) because a 3-digit
-      "911"/"933" would otherwise be treated as an extension dial, fail, and drop
-      to voicemail — 911 would NEVER reach a PSAP for a registered softphone.
+      "911"/"933" would otherwise be treated as an extension dial.
 
-      Carrier-grade routing, dispatchable location (RAY BAUM's Act), the Kari's
-      Law notification, and the 933 SHAKEN/E911 test echo are all handled in
-      scripts/emergency.lua. Keep this block first — do not move it below any
-      digit-matching extension.
+      Routing, dispatchable location (RAY BAUM's Act), the Kari's Law
+      notification and the 933 test echo are all in scripts/emergency.lua.
+      On a sandbox (SANDBOX_BLOCK_911=true) the script answers 911 locally with
+      an announcement and never bridges; 933 is unchanged.
     -->
     <extension name="emergency_911">
       <condition field="destination_number" expression="^(911|933)$">
@@ -69,201 +63,117 @@
     </extension>
 
     <!-- ============================================ -->
-    <!-- MULTI-TENANT LOCAL EXTENSION DIALING         -->
+    <!-- EXTENSION TO EXTENSION (same customer)       -->
     <!-- ============================================ -->
     <!--
-      When a registered UCaaS user dials another extension, we must route
-      within their customer namespace.  The variable ${customer_domain} is
-      set during registration by mod_xml_curl (e.g., customer_5.voiceplatform.local).
-      If not set, we fall back to $${domain} for legacy test extensions.
-    -->
+      A signed-in extension dials another extension of ITS OWN customer.
+      customer_domain (customer_<id>.voiceplatform.local) is a directory
+      variable; the first condition requires it, so a channel that did not
+      authenticate through the directory never matches and falls to the
+      catch-all. The dialed digits are resolved inside that domain only.
 
-    <!-- Local extension dialing: short codes 2-6 digits (multi-tenant) -->
-    <!-- Matches any 2-6 digit extension within the caller's customer domain -->
-    <!--
-      IMPORTANT: Bridge order is verto.rtc/ THEN user/ (pipe failover).
-      Verto/WebRTC clients register via mod_verto's WebSocket, NOT via sofia SIP.
-      "user/" does a sofia registration lookup and fails instantly for Verto-only
-      users, causing immediate voicemail. "verto.rtc/" reaches the Verto endpoint
-      directly. The pipe "|" provides sequential failover: try Verto first, then
-      SIP, so both Verto and SIP clients are reachable.
+      The bridge target is verto.rtc/<ext>@<customer_domain>: a softphone is a
+      mod_verto endpoint (it is found by its authenticated login, no directory
+      dial-string is involved). There is no user/ leg: this stack has no
+      SIP-registered extensions (FreeSWITCH accepts SIP from the SBC only).
     -->
     <extension name="local_extension">
+      <condition field="${customer_domain}" expression="^customer_\d+\.voiceplatform\.local$"/>
       <condition field="destination_number" expression="^(\d{2,6})$">
-        <!-- Debug: log all domain-related variables to find the right one -->
-        <action application="log" data="INFO EXT-DIAL: caller=${caller_id_number} dest=$1 customer_domain=${customer_domain} domain_name=${domain_name} sip_from_host=${sip_from_host} verto_profile_domain=${verto_profile_domain} domain=${domain}"/>
+        <action application="log" data="INFO EXT-DIAL: ext=${effective_caller_id_number} dest=$1 domain=${customer_domain}"/>
         <action application="set" data="hangup_after_bridge=true"/>
         <action application="set" data="call_timeout=30"/>
         <action application="set" data="continue_on_fail=true"/>
-        <!-- Set the dialed extension for voicemail fallback -->
         <action application="set" data="dialed_extension=$1"/>
-        <!-- Resolve the target domain: try multiple variable names.
-             mod_verto sets domain_name from the user's login domain.
-             customer_domain may be set by mod_xml_curl directory handler.
-             Fall back to global domain as last resort. -->
-        <action application="set" data="target_domain=${customer_domain:-${domain_name:-${sip_from_host:-$${domain}}}}"/>
-        <action application="log" data="INFO EXT-DIAL: resolved target_domain=${target_domain}"/>
-        <!-- Ring via Verto first (WebRTC), then SIP fallback -->
-        <action application="bridge" data="{ignore_early_media=false,call_timeout=30}verto.rtc/$1@${target_domain}|user/$1@${target_domain}"/>
-        <!-- If no answer, busy, or not registered: send to voicemail -->
+        <action application="bridge" data="{ignore_early_media=false,call_timeout=30}verto.rtc/$1@${customer_domain}"/>
+        <!-- No answer, busy or not signed in: voicemail of the dialed extension -->
         <action application="log" data="INFO Extension $1 unavailable, sending to voicemail"/>
         <action application="answer"/>
         <action application="sleep" data="1000"/>
-        <action application="voicemail" data="default ${target_domain} ${dialed_extension}"/>
+        <action application="voicemail" data="default ${customer_domain} ${dialed_extension}"/>
       </condition>
     </extension>
 
     <!-- ============================================ -->
     <!-- VOICEMAIL CHECK (*97)                       -->
     <!-- ============================================ -->
-    <!-- Registered users dial *97 to check their own voicemail -->
+    <!-- The mailbox is the caller's OWN extension as the directory states it
+         (effective_caller_id_number), in the caller's own customer domain. The
+         caller_id_number a client sends is not used. mod_voicemail still asks
+         for the mailbox PIN (vm-password from the directory). -->
     <extension name="voicemail_check">
+      <condition field="${customer_domain}" expression="^customer_\d+\.voiceplatform\.local$"/>
+      <condition field="${effective_caller_id_number}" expression="^\d{2,6}$"/>
       <condition field="destination_number" expression="^\*97$">
-        <action application="log" data="INFO Voicemail check: ${caller_id_number} (domain=${customer_domain:-$${domain}})"/>
-        <action application="set" data="target_domain=${customer_domain:-$${domain}}"/>
+        <action application="log" data="INFO Voicemail check: ext=${effective_caller_id_number} domain=${customer_domain}"/>
         <action application="answer"/>
         <action application="sleep" data="1000"/>
-        <action application="voicemail" data="check default ${target_domain} ${caller_id_number}"/>
+        <action application="voicemail" data="check default ${customer_domain} ${effective_caller_id_number}"/>
       </condition>
     </extension>
 
     <!-- ============================================ -->
-    <!-- CONFERENCE ROOMS (*88XX)                    -->
+    <!-- MEETING ROOMS  *88<room>  /  *88<room>*<pin> -->
     <!-- ============================================ -->
     <!--
-      Multi-tenant, PIN-protected, video-enabled conference rooms.
+      Dial patterns (room = 2-4 digits):
+        *88100         join room 100
+        *88100*4321    join room 100 with PIN 4321 (the room PIN, or the
+                       moderator PIN to join as moderator)
+      The separator is "*", so the code can be typed on a dial pad.
 
-      Dial patterns:
-        *8801     - Join conference room 01 (video, no PIN)
-        *880199   - Join conference room 01 with PIN 99
-        *88XXYYYY - Room XX with PIN YYYY (2-4 digit PIN)
+      scripts/conference_join.lua looks the room up for THIS customer
+      (customer_id from the directory + room number), checks the PIN the API
+      stored, and joins
 
-      Multi-tenant isolation:
-        Each customer's conferences are namespaced by customer_id extracted
-        from ${customer_domain} (set by mod_xml_curl during Verto registration).
-        Customer A's *8801 -> room_5_01@video
-        Customer B's *8801 -> room_3_01@video
-        These are completely separate conferences.
+          room_<customer_id>_<room>@video+flags{speak[|moderator]}
 
-      Video:
-        Using the "video" profile with VP8 mux compositing. The conference
-        app handles answering the Verto channel internally. Do NOT add an
-        explicit answer app before the conference app, as it blocks forever
-        on Verto/WebRTC channels waiting for ICE that never completes.
+      which is mod_conference syntax: name@profile+flags{...}. The PIN is not
+      passed to mod_conference as "+<pin>" (in that position a caller-supplied
+      value becomes the room PIN on creation and is otherwise compared with
+      itself). A room that does not exist for the customer, a wrong or missing
+      PIN, or an unreadable database ends the call.
 
-      PIN protection:
-        If a PIN is provided in the dial string, the conference application's
-        built-in PIN check is used via the +flags{pin} syntax.
-        The PIN is passed inline: conference room_X_XX+PIN@video
+      The conference application answers the channel itself. Do NOT add an
+      explicit answer before it: on a WebRTC channel that blocks.
     -->
-    <!-- Conference with PIN: *88{room}{pin} where room=2-4 digits, pin=2-4 digits -->
-    <!-- PIN variant must be before the no-PIN variant so it matches first -->
-    <extension name="conference_room_pin">
-      <condition field="destination_number" expression="^\*88(\d{2,4})P(\d{2,4})$">
-        <action application="log" data="INFO Conference join with PIN: ${caller_id_number} -> room $1 (pin provided, domain=${customer_domain})"/>
-
-        <!-- Multi-tenant: namespace conference by customer -->
-        <!-- ${customer_domain} is set by mod_xml_curl during registration -->
-        <!-- Extract customer_id: customer_5.voiceplatform.local -> 5 -->
-        <!-- Use sip_from_host as fallback if customer_domain is not set -->
-        <action application="set" data="conf_domain=${customer_domain:-${sip_from_host}}"/>
-        <action application="set" data="conf_customer_id=${regex(${conf_domain}|customer_(\d+)|%1)}"/>
-        <!-- Fallback to 0 if regex didn't match (legacy/test extensions) -->
-        <action application="set" data="conf_customer_id=${conf_customer_id:-0}"/>
-        <action application="log" data="INFO Conference tenant: conf_domain=${conf_domain} conf_customer_id=${conf_customer_id}"/>
-
-        <!--
-          Verto/WebRTC video conference — DO NOT use explicit answer before conference.
-
-          The conference application handles answering the channel internally. For
-          Verto/WebRTC channels, the explicit answer app sends verto.media with an
-          SDP answer and then BLOCKS waiting for ICE completion. If the conference
-          video canvas is not yet initialized (first participant), the SDP answer
-          may be incomplete or the video negotiation may fail, causing answer to
-          block forever (channel stuck in EARLY state).
-
-          The conference app answers the channel as part of adding the member. It
-          handles the full SDP negotiation including video m-lines correctly because
-          it knows the conference's codec requirements at answer time. This avoids
-          the blocking answer problem entirely.
-
-          video-mode=mux in the @video profile composites all participant video
-          streams into a single canvas using VP8. Requires:
-          - mod_av loaded (VP8 decode/encode for canvas compositing)
-          - conference_layouts.conf.xml properly formatted and loaded
-          - VP8 in the Verto profile codec string (already configured)
-        -->
-
-        <!-- Join video conference with PIN protection -->
-        <!-- +flags{speak} ensures all members get the speak flag on join.
-             Without this, passthrough video mode can strip speak from non-floor
-             members, causing one-way audio (they hear but are not heard). -->
-        <action application="conference" data="room_${conf_customer_id}_$1+$2@video+flags{speak}"/>
-      </condition>
-    </extension>
-
-    <!-- Conference without PIN: *88{room} where room=2-4 digits -->
     <extension name="conference_room">
-      <condition field="destination_number" expression="^\*88(\d{2,4})$">
-        <action application="log" data="INFO Conference join: ${caller_id_number} -> room $1 (domain=${customer_domain})"/>
-
-        <!-- Multi-tenant: namespace conference by customer -->
-        <action application="set" data="conf_domain=${customer_domain:-${sip_from_host}}"/>
-        <action application="set" data="conf_customer_id=${regex(${conf_domain}|customer_(\d+)|%1)}"/>
-        <action application="set" data="conf_customer_id=${conf_customer_id:-0}"/>
-        <action application="log" data="INFO Conference tenant: conf_domain=${conf_domain} conf_customer_id=${conf_customer_id}"/>
-
-        <!--
-          Verto/WebRTC video conference — see conference_room_pin for full explanation.
-          DO NOT use explicit answer before conference. The conference app handles
-          answering internally, which avoids the Verto answer blocking issue.
-        -->
-
-        <!-- Join video conference (no PIN) -->
-        <!-- Force speak flag via channel variable — +flags{speak} in the data
-             string is not reliable in passthrough video mode because mod_conference
-             strips speak from non-floor members after join. Setting the channel
-             variable before entering ensures the member keeps speak. -->
-        <action application="set" data="conference_member_flags=speak"/>
-        <action application="conference" data="room_${conf_customer_id}_$1@video+flags{speak}"/>
+      <condition field="${customer_id}" expression="^\d+$"/>
+      <condition field="destination_number" expression="^\*88(\d{2,4})(?:\*(\d{1,10}))?$">
+        <action application="set" data="conf_room_number=$1"/>
+        <action application="set" data="conf_supplied_pin=$2"/>
+        <action application="lua" data="conference_join.lua"/>
+        <!-- Reached when the script refused the join or the member left. -->
+        <action application="hangup" data="NORMAL_CLEARING"/>
       </condition>
     </extension>
 
     <!-- ============================================ -->
-    <!-- VALET PARKING (*58XX park, *59XX retrieve)  -->
+    <!-- CALL PARKING (*58XX park, *59XX retrieve)   -->
     <!-- ============================================ -->
-    <!-- Dial *5801 to park a call in slot 01, *5901 to retrieve it -->
+    <!-- One lot per customer (valet_<customer_id>): a call parked by one
+         customer cannot be retrieved by another. -->
     <extension name="valet_park">
+      <condition field="${customer_id}" expression="^\d+$"/>
       <condition field="destination_number" expression="^\*58(\d{2})$">
-        <action application="log" data="INFO Valet park: ${caller_id_number} -> slot $1"/>
+        <action application="log" data="INFO Valet park: customer=${customer_id} slot $1"/>
         <action application="answer"/>
-        <action application="valet_park" data="valet_lot $1"/>
+        <action application="valet_park" data="valet_${customer_id} $1"/>
       </condition>
     </extension>
 
     <extension name="valet_unpark">
+      <condition field="${customer_id}" expression="^\d+$"/>
       <condition field="destination_number" expression="^\*59(\d{2})$">
-        <action application="log" data="INFO Valet retrieve: ${caller_id_number} -> slot $1"/>
+        <action application="log" data="INFO Valet retrieve: customer=${customer_id} slot $1"/>
         <action application="answer"/>
-        <action application="valet_park" data="valet_lot $1"/>
+        <action application="valet_park" data="valet_${customer_id} $1"/>
       </condition>
     </extension>
 
-    <!-- Test RCF DIDs: 555XXXX pattern -->
-    <!-- Routes through Lua for dynamic RCF lookup -->
-    <extension name="test_rcf_did">
-      <condition field="destination_number" expression="^(555\d{4})$">
-        <action application="log" data="INFO Test RCF call: ${caller_id_number} -> $1"/>
-        <action application="set" data="direction=inbound"/>
-        <action application="set" data="call_start_time=${strftime(%Y-%m-%d %H:%M:%S)}"/>
-        <action application="set" data="is_local_test=true"/>
-        <!-- Transfer to public context for Lua-based RCF routing -->
-        <action application="transfer" data="$1 XML public"/>
-      </condition>
-    </extension>
-
-    <!-- Echo test for registered users -->
+    <!-- Echo test for signed-in softphones -->
     <extension name="echo_test_default">
+      <condition field="${customer_id}" expression="^\d+$"/>
       <condition field="destination_number" expression="^9196$">
         <action application="answer"/>
         <action application="echo"/>
@@ -271,64 +181,57 @@
     </extension>
 
     <!-- ============================================ -->
-    <!-- OUTBOUND PSTN via Kamailio SBC / Bandwidth  -->
+    <!-- API TEST-MODE LOOPBACK LEG                  -->
+    <!-- ============================================ -->
+    <!-- With TEST_MODE=true the API originates loopback/<dest>/default instead
+         of a carrier leg. The loopback B-leg lands here and is answered with a
+         tone. It must be matched BEFORE default_outbound so a test-mode
+         originate can never become a carrier call. Only a loopback channel the
+         API marked outbound_api=true matches; a softphone cannot set that
+         variable. -->
+    <extension name="api_test_loopback">
+      <condition field="source" expression="^mod_loopback$"/>
+      <condition field="${outbound_api}" expression="^true$"/>
+      <condition field="destination_number" expression="^\+?\d{7,15}$">
+        <action application="answer"/>
+        <action application="playback" data="tone_stream://%(1000,0,440)"/>
+        <action application="sleep" data="2000"/>
+        <action application="hangup" data="NORMAL_CLEARING"/>
+      </condition>
+    </extension>
+
+    <!-- ============================================ -->
+    <!-- SOFTPHONE CALL TO THE PSTN                  -->
     <!-- ============================================ -->
     <!--
-      Verto/WebRTC users dial PSTN numbers. We normalize to E.164,
-      bridge through the external profile (public IP in SDP/Via/Contact)
-      to Kamailio SBC on 127.0.0.1:5060. X-Carrier header selects
-      the Bandwidth trunk: primary (Dallas) or secondary (LA) failover.
+      Matches a North American number only: 10 digits, 1 + 10 digits or
+      +1 + 10 digits, area code and exchange starting 2-9. Everything else in
+      this context ends at the catch-all (no route).
+
+      scripts/default_outbound.lua is the toll-fraud gate and the bridge. It
+      rejects the call (CALL_REJECTED) unless ALL of these hold:
+        - the channel has a numeric customer_id (set by the directory for an
+          authenticated extension). No customer_id: 403, nothing is bridged;
+        - the customer is active;
+        - the number is not premium rate (area code 900, exchange 976) and,
+          unless the customer has international calling enabled, is in the
+          United States or Canada;
+        - the extension has an assigned number to present as caller ID. There
+          is no default caller ID;
+        - the customer is under its calls-per-minute cap (limit on
+          customer_<id>_out) and its concurrent-call cap.
+      The decision logic is lib/outbound_policy.lua (tests/lua/spec).
     -->
     <extension name="default_outbound">
-      <!-- Match 10-digit, 11-digit (1+10), or +1 prefixed numbers -->
-      <condition field="destination_number" expression="^(\+?1?)(\d{10})$">
-        <action application="log" data="INFO PSTN outbound: ${caller_id_number} -> +1$2 (raw: $0)"/>
-
-        <!-- Normalize destination to E.164 -->
-        <action application="set" data="e164_dest=+1$2"/>
-
-        <!-- Call control settings -->
-        <action application="set" data="hangup_after_bridge=true"/>
-        <action application="set" data="continue_on_fail=true"/>
+      <condition field="destination_number" expression="^\+?1?[2-9]\d{2}[2-9]\d{6}$">
         <action application="set" data="direction=outbound"/>
         <action application="set" data="call_start_time=${strftime(%Y-%m-%d %H:%M:%S)}"/>
-
-        <!-- RFC 4028 session timers: force FS to include Session-Expires and Min-SE
-             in the outbound INVITE. Without these, Bandwidth sends Session-Expires:30
-             in 200 OK and tears down the call when FS doesn't send refresh re-INVITEs.
-
-             CRITICAL: Must use "export" not "set". "set" puts the variable on the
-             A-leg only. "export" copies it to the B-leg, where mod_sofia reads it
-             when constructing the outbound INVITE. Without export, the B-leg sees
-             no session timer channel variables and relies solely on the sofia profile
-             defaults, which may not produce the headers in all code paths. -->
-        <action application="export" data="sip_session_timeout=1800"/>
-        <action application="export" data="sip_minimum_session_expires=90"/>
-        <action application="export" data="enable_timer=true"/>
-
-        <!-- Look up the user's assigned DID for outbound caller ID.
-             Extension numbers like "1001" are rejected by the carrier because
-             they are not provisioned DIDs. The Lua script queries the extensions
-             table for the user's assigned_did and falls back to the platform
-             default DID (+17743260301) if none is assigned. -->
-        <action application="lua" data="lookup_user_did.lua"/>
-
-        <!-- Primary: Bandwidth Dallas via Kamailio -->
-        <!-- Session timer vars in {} block ensure B-leg has them even if export fails -->
-        <!-- sip_enable_soa=false: bypass FS SDP offer/answer engine on B-leg so carrier
-             183 (early media) + 200 OK (answered) SDP both pass through correctly -->
-        <action application="set" data="sip_h_X-Carrier=primary"/>
-        <action application="bridge" data="{sip_enable_soa=false,sip_session_timeout=1800,sip_minimum_session_expires=90,enable_timer=true}sofia/external/${e164_dest}@${sbc_proxy_ip}:5060"/>
-
-        <!-- Failover: Bandwidth LA via Kamailio -->
-        <action application="log" data="WARNING PSTN primary failed (${bridge_hangup_cause}), trying secondary carrier"/>
-        <action application="set" data="sip_h_X-Carrier=secondary"/>
-        <action application="bridge" data="{sip_enable_soa=false,sip_session_timeout=1800,sip_minimum_session_expires=90,enable_timer=true}sofia/external/${e164_dest}@${sbc_proxy_ip}:5060"/>
-
-        <!-- Both carriers failed -->
-        <action application="log" data="ERR PSTN outbound failed on all carriers: ${caller_id_number} -> ${e164_dest} cause=${bridge_hangup_cause}"/>
-        <action application="playback" data="ivr/ivr-call_cannot_be_completed_as_dialed.wav"/>
-        <action application="hangup" data="NORMAL_TEMPORARY_FAILURE"/>
+        <action application="lua" data="default_outbound.lua"/>
+        <!-- Failsafe: the script always ends the call. If it ever returns with
+             the channel still up (for example it failed to load), reject. Never
+             bridge from here. -->
+        <action application="log" data="ERR default_outbound.lua returned without ending the call for ${destination_number}"/>
+        <action application="hangup" data="CALL_REJECTED"/>
       </condition>
     </extension>
 
@@ -455,38 +358,15 @@
       </condition>
     </extension>
 
-    <!-- ============================================ -->
-    <!-- LOCAL EXTENSION DIALING (Registered Users) -->
-    <!-- ============================================ -->
     <!--
-      Allows registered users to call each other by extension.
-      Multi-tenant: uses the caller's customer_domain so extensions
-      are resolved within the correct customer namespace.
-      Falls back to $${domain} for legacy test extensions (1001-1003).
-
-      SECURITY: This only works for registered users because:
-      - External carriers don't send short-digit numbers
-      - The bridge uses user/ which requires registration lookup
+      There is NO extension-dialing extension in this context. Calls here come
+      from the SBC (carriers and customer PBXs); none of them is a directory
+      user, so there is no customer domain to resolve a short number in. A
+      2-6 digit request from the SBC falls through to the trunk extensions
+      (when the SBC stamped X-Trunk-ID) or to the final 404. Extension dialing
+      lives in the `default` context, where the directory supplies
+      customer_domain.
     -->
-    <extension name="local_extension_public">
-      <condition field="destination_number" expression="^(\d{2,6})$">
-        <action application="log" data="INFO EXT-DIAL (public): caller=${caller_id_number} dest=$1 customer_domain=${customer_domain} domain_name=${domain_name}"/>
-        <action application="set" data="hangup_after_bridge=true"/>
-        <action application="set" data="call_timeout=30"/>
-        <action application="set" data="continue_on_fail=true"/>
-        <action application="set" data="dialed_extension=$1"/>
-        <action application="set" data="target_domain=${customer_domain:-${domain_name:-${sip_from_host:-$${domain}}}}"/>
-        <action application="log" data="INFO EXT-DIAL (public): resolved target_domain=${target_domain}"/>
-        <!-- Ring via Verto first (WebRTC), then SIP fallback.
-             See local_extension in default context for full explanation. -->
-        <action application="bridge" data="{ignore_early_media=false,call_timeout=30}verto.rtc/$1@${target_domain}|user/$1@${target_domain}"/>
-        <!-- If no answer, busy, or not registered: send to voicemail -->
-        <action application="log" data="INFO Extension $1 unavailable, sending to voicemail"/>
-        <action application="answer"/>
-        <action application="sleep" data="1000"/>
-        <action application="voicemail" data="default ${target_domain} ${dialed_extension}"/>
-      </condition>
-    </extension>
 
     <!--
       NOTE: The former `outbound_api` and `api_product_type` dialplan extensions
@@ -512,14 +392,20 @@
       This extension fires BEFORE the inbound handler so trunk
       outbound calls don't accidentally match as inbound DIDs.
     -->
-    <!-- Debug: Log all X-Trunk header variants to find the right variable name -->
-    <extension name="trunk_header_debug" continue="true">
-      <condition field="destination_number" expression="^(.*)$">
-        <action application="log" data="DEBUG TRUNK-HEADER-CHECK: X-Trunk-ID=[${sip_h_X-Trunk-ID}] X_Trunk_ID=[${sip_h_X_Trunk_ID}] X-Trunk-Id=[${sip_h_X-Trunk-Id}]"/>
-      </condition>
-    </extension>
-
+    <!--
+      X-Trunk-ID / X-Customer-ID / X-Max-Channels are honoured ONLY when the
+      request came from the SBC. Two independent checks:
+        1. Both sofia profiles admit the SBC address(es) only
+           (apply-inbound-acl=trusted, acl.conf.xml), so any other source is
+           answered 403 before the dialplan runs.
+        2. The first condition below repeats that test in the dialplan
+           (acl <source address> trusted), so this extension stays closed even
+           if a profile ACL is ever loosened.
+      The SBC removes any client-supplied copy of these headers and stamps its
+      own after it authenticated the PBX by source IP (route[TRUNK_AUTH]).
+    -->
     <extension name="trunk_outbound_from_kamailio">
+      <condition field="${acl(${network_addr} trusted)}" expression="^true$"/>
       <condition field="${sip_h_X-Trunk-ID}" expression="^\s*\d+\s*$">
         <action application="log" data="INFO Trunk Outbound (Kamailio-auth): trunk=${sip_h_X-Trunk-ID} customer=${sip_h_X-Customer-ID} to ${destination_number}"/>
 
@@ -540,22 +426,10 @@
       </condition>
     </extension>
 
-    <!-- Legacy trunk outbound: trunk_id set by prior dialplan logic (not Kamailio) -->
-    <extension name="trunk_outbound">
-      <condition field="${trunk_id}" expression="^\d+$">
-        <action application="log" data="INFO Trunk Outbound (legacy): trunk=${trunk_id} to ${destination_number}"/>
-        <action application="set" data="direction=outbound"/>
-        <action application="set" data="product_type=trunk"/>
-        <action application="set" data="call_start_time=${strftime(%Y-%m-%d %H:%M:%S)}"/>
-
-        <!-- Execute Lua script for trunk call handling -->
-        <action application="lua" data="trunk_outbound.lua"/>
-
-        <!-- Fallback if Lua doesn't handle -->
-        <action application="log" data="ERR Trunk script did not complete call"/>
-        <action application="hangup" data="NORMAL_TEMPORARY_FAILURE"/>
-      </condition>
-    </extension>
+    <!-- (The former legacy `trunk_outbound` extension, which matched on a
+         pre-set trunk_id channel variable with no check of where the call came
+         from, is removed: the SBC header path above is the only way a call is
+         treated as a customer trunk call.) -->
 
     <!-- ============================================================= -->
     <!-- TEAMS -> PSTN OUTBOUND (Microsoft Teams Direct Routing)        -->
@@ -632,14 +506,10 @@
     <!-- INBOUND CALLS (Main Lua-based routing)     -->
     <!-- ============================================ -->
     <!--
-      All inbound calls to DIDs (RCF, API, Trunk)
-      Routes through inbound_router.lua for dynamic lookup:
-      1. Check Redis cache for RCF routes
-      2. Query PostgreSQL for RCF/API/Trunk DID mappings
-      3. Apply velocity limits and fraud checks
-      4. Route to destination or webhook
-
-      This is the primary routing mechanism for the platform.
+      Every inbound call to a platform number. scripts/inbound_router.lua
+      resolves the number in PostgreSQL (call forwarding, programmable voice,
+      trunk DID, extension DID, voicemail - first match wins) and hands the
+      call to the matching handler in scripts/handlers/.
     -->
     <extension name="inbound_handler">
       <condition field="destination_number" expression="^(\+?1?\d{10,15})$">
@@ -650,9 +520,7 @@
         <action application="set" data="call_start_time=${strftime(%Y-%m-%d %H:%M:%S)}"/>
         <action application="set" data="sip_source_ip=${network_addr}"/>
 
-        <!-- Execute Lua routing script -->
-        <!-- inbound_router.lua handles: RCF lookup, API DID lookup, Trunk DID lookup -->
-        <!-- It also handles caching, velocity limits, and fraud prevention -->
+        <!-- Execute the Lua routing script -->
         <action application="lua" data="inbound_router.lua"/>
 
         <!-- Fallback if Lua script doesn't handle the call -->

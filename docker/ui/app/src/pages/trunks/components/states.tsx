@@ -48,7 +48,7 @@ export function StateCard({ icon, title, body }: { icon: ReactNode; title: strin
 export function ErrorState({ message }: { message: string }) {
   return (
     <GlassPanel padding="20px 24px" accent={GLASS.danger}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: GLASS.danger }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: GLASS.dangerText }}>
         <IconError />
         <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>{message}</span>
       </div>

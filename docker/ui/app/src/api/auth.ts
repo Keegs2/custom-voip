@@ -44,3 +44,23 @@ export async function updateUser(id: number, data: UserUpdate): Promise<User> {
 export async function deleteUser(id: number): Promise<void> {
   return apiRequest<void>('DELETE', `/auth/users/${id}`);
 }
+
+/** `POST /auth/ws-ticket` response (contract C5). */
+export interface WsTicket {
+  /** Single-purpose token (`typ: "ws"`), valid for `expires_in` seconds. */
+  ticket: string;
+  expires_in: number;
+}
+
+/**
+ * Mint a WebSocket ticket for the signed-in session. `/ws/chat` and
+ * `/ws/presence` accept ONLY `?ticket=` — the session JWT is never put in a
+ * URL. A ticket lives 60 s, so request a fresh one for EVERY connection
+ * attempt (never cache or reuse one).
+ *
+ * Throws ApiError; a 401 has already gone through the normal session-expired
+ * handling in `client.ts`.
+ */
+export async function getWsTicket(): Promise<WsTicket> {
+  return apiRequest<WsTicket>('POST', '/auth/ws-ticket');
+}

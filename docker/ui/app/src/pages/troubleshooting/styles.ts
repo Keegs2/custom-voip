@@ -13,7 +13,7 @@ import { GLASS, hexToRgba } from '../../components/glass/glass';
 export const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 
 /** Status purple used for call duration (no GLASS token — kept local). */
-export const DURATION_COLOR = '#c084fc';
+export const DURATION_COLOR = 'var(--t-violet)';
 
 // ── Page shell / spacing standard (full-screen, outside AppLayout) ───────────
 // Mirrors AppLayout's PAGE_PADDING_* clamps so this page breathes identically
@@ -87,7 +87,7 @@ export const heroBadgeText = (accent = GLASS.accent): CSSProperties => ({
   color: accent,
 });
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(2rem, 4vw, 2.9rem)',
     fontWeight: 800,
@@ -95,7 +95,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -127,7 +127,7 @@ export function dashboardLink(accent = GLASS.accent): CSSProperties {
     flexShrink: 0,
     backdropFilter: 'blur(10px)',
     WebkitBackdropFilter: 'blur(10px)',
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.08)`,
+    boxShadow: `inset 0 1px 0 var(--t-line-soft)`,
     transition: 'background 0.18s, border-color 0.18s',
   };
 }
@@ -162,8 +162,8 @@ export function inputStyle(focused: boolean, accent = GLASS.accent): CSSProperti
   return {
     width: '100%',
     padding: '10px 13px',
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     borderRadius: 12,
     color: GLASS.text,
     fontSize: '0.875rem',
@@ -171,8 +171,8 @@ export function inputStyle(focused: boolean, accent = GLASS.accent): CSSProperti
     outline: 'none',
     boxSizing: 'border-box',
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(10px)',
     WebkitBackdropFilter: 'blur(10px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -182,7 +182,7 @@ export function inputStyle(focused: boolean, accent = GLASS.accent): CSSProperti
 export const validationError: CSSProperties = {
   margin: '0 0 14px',
   fontSize: '0.8rem',
-  color: GLASS.danger,
+  color: GLASS.dangerText,
   display: 'flex',
   alignItems: 'center',
   gap: 7,
@@ -201,7 +201,7 @@ export function primaryBtn(disabled: boolean, accent = GLASS.accent): CSSPropert
     background: disabled
       ? hexToRgba(accent, 0.18)
       : `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-strong)',
     fontSize: '0.875rem',
     fontWeight: 700,
     fontFamily: 'inherit',
@@ -219,8 +219,8 @@ export function ghostBtn(disabled: boolean, hovered: boolean): CSSProperties {
     gap: 7,
     padding: '10px 18px',
     borderRadius: 12,
-    border: `1px solid ${hovered ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.10)'}`,
-    background: hovered ? 'rgba(255,255,255,0.05)' : 'transparent',
+    border: `1px solid ${hovered ? 'var(--t-line-strong)' : 'var(--t-pressed)'}`,
+    background: hovered ? 'var(--t-hover)' : 'transparent',
     color: hovered ? GLASS.text : GLASS.textMuted,
     fontSize: '0.875rem',
     fontWeight: 600,
@@ -234,7 +234,7 @@ export function ghostBtn(disabled: boolean, hovered: boolean): CSSProperties {
 
 export const resultsHeader: CSSProperties = {
   padding: '16px 22px',
-  borderBottom: '1px solid rgba(255,255,255,0.07)',
+  borderBottom: '1px solid var(--t-line-soft)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -265,15 +265,15 @@ export const th: CSSProperties = {
   color: GLASS.textMuted,
   textTransform: 'uppercase',
   whiteSpace: 'nowrap',
-  borderBottom: '1px solid rgba(255,255,255,0.07)',
-  background: 'rgba(255,255,255,0.025)',
+  borderBottom: '1px solid var(--t-line-soft)',
+  background: 'var(--t-hover)',
 };
 
 export const td: CSSProperties = {
   padding: '12px 16px',
   fontSize: '0.82rem',
   color: GLASS.text,
-  borderTop: '1px solid rgba(255,255,255,0.05)',
+  borderTop: '1px solid var(--t-line-soft)',
   verticalAlign: 'middle',
 };
 
@@ -322,7 +322,7 @@ export function badge(color: string): CSSProperties {
     color,
     border: `1px solid ${hexToRgba(color, 0.3)}`,
     whiteSpace: 'nowrap',
-    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)',
+    boxShadow: 'inset 0 1px 0 var(--t-line-soft)',
   };
 }
 

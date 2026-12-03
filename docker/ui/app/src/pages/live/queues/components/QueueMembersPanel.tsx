@@ -16,7 +16,7 @@ export function QueueMembersPanel({ name }: { name: string }) {
 
   if (isLoading) return <GlassSpinnerRow label="Loading members…" />;
   if (isError || !data) {
-    return <div style={{ padding: '16px 4px', fontSize: '0.85rem', color: GLASS.danger }}>Failed to load queue members.</div>;
+    return <div style={{ padding: '16px 4px', fontSize: '0.85rem', color: GLASS.dangerText }}>Failed to load queue members.</div>;
   }
   if (data.members.length === 0) {
     return <div style={{ padding: '16px 4px', fontSize: '0.85rem', color: GLASS.textFaint }}>No callers waiting in this queue.</div>;

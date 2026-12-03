@@ -61,7 +61,7 @@ export function ScheduleModal({ conferenceId, onClose, onCreated }: ScheduleModa
       <div
         style={{
           padding: '18px 20px 14px',
-          borderBottom: '1px solid rgba(255,255,255,0.07)',
+          borderBottom: '1px solid var(--t-line-soft)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',

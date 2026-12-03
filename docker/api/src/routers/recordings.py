@@ -40,12 +40,12 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends, Request, Query
 from fastapi.responses import Response
-from jose import jwt, JWTError
+from jose import JWTError
 from pydantic import BaseModel
 
 from db import database as db
 from auth.dependencies import get_current_user, get_customer_filter
-from auth.security import JWT_SECRET, JWT_ALGORITHM
+from auth.security import create_typed_token, decode_typed_token, TOKEN_TYPE_REC_PLAY
 from auth.ingest import ingest_secret_ok, ingest_auth_error
 from services import storage
 from services import envelope_crypto as ec
@@ -220,32 +220,51 @@ async def _admin_audit(action: str, *, actor: dict, target_id, detail: Optional[
 
 
 # --- scoped playback tokens (mirror the voicemail vm_play model) ------------
-def _mint_playback_token(recording_id: int, user: dict) -> str:
-    """Mint a short-lived scoped HS256 token for one recording's decrypt-stream."""
-    now = datetime.now(timezone.utc)
-    claims = {
-        "typ": "rec_play",
-        "id": recording_id,
-        "sub": str(user.get("sub")),
-        "customer_id": user.get("customer_id"),
-        "role": user.get("role"),
-        "iat": now,
-        "exp": now + timedelta(seconds=RECORDING_PLAYBACK_TTL),
-    }
-    return jwt.encode(claims, JWT_SECRET, algorithm=JWT_ALGORITHM)
+def _mint_playback_token(recording_id: int, recording_customer_id: int, user: dict) -> str:
+    """Mint a short-lived scoped token (``typ: "rec_play"``) for ONE
+    recording's stream (contract C5).
+
+    It is bound to the recording id and to the RECORDING's customer, carries no
+    role, and is rejected as a Bearer session (decode_access_token accepts
+    ``typ: "session"`` only)."""
+    return create_typed_token(
+        TOKEN_TYPE_REC_PLAY,
+        {
+            "id": int(recording_id),
+            "customer_id": int(recording_customer_id),
+            "sub": str(user.get("sub")),
+        },
+        RECORDING_PLAYBACK_TTL,
+    )
 
 
 def _verify_playback_token(token: str, recording_id: int) -> dict:
-    """Validate a rec_play token for ``recording_id``. Raises 401 on any fault."""
+    """Validate a rec_play token for ``recording_id``. Raises 401 on any fault
+    (a session token or another token family is refused)."""
     try:
-        claims = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        claims = decode_typed_token(token, TOKEN_TYPE_REC_PLAY)
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired playback token")
-    if claims.get("typ") != "rec_play":
-        raise HTTPException(status_code=401, detail="Invalid playback token type")
-    if int(claims.get("id", -1)) != int(recording_id):
+    try:
+        id_ok = int(claims.get("id", -1)) == int(recording_id)
+    except (TypeError, ValueError):
+        id_ok = False
+    if not id_ok:
         raise HTTPException(status_code=401, detail="Playback token does not match resource")
     return claims
+
+
+_AUDIO_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg"}
+
+
+def _media_type_for(key: str) -> str:
+    lower = str(key or "").lower()
+    if lower.endswith(".enc"):
+        lower = lower[:-4]
+    for ext, media in _AUDIO_TYPES.items():
+        if lower.endswith(ext):
+            return media
+    return "audio/wav"
 
 
 # --- Range / 206 (small in-memory buffers; mirrors voicemail _audio_response) --
@@ -279,8 +298,9 @@ def _compute_range(size: int, range_header: Optional[str]):
 
 
 def _audio_response(data: bytes, range_header: Optional[str],
-                    download_name: Optional[str] = None) -> Response:
-    """Serve a decrypted WAV buffer with Range/206 + no-store."""
+                    download_name: Optional[str] = None,
+                    media_type: str = "audio/wav") -> Response:
+    """Serve an audio buffer with Range/206 + no-store."""
     size = len(data)
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
     if download_name:
@@ -291,12 +311,12 @@ def _audio_response(data: bytes, range_header: Optional[str],
         return Response(status_code=416, headers=headers)
     if rng is None:
         headers["Content-Length"] = str(size)
-        return Response(content=data, media_type="audio/wav", headers=headers)
+        return Response(content=data, media_type=media_type, headers=headers)
     start, end = rng
     chunk = data[start:end + 1]
     headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     headers["Content-Length"] = str(len(chunk))
-    return Response(content=chunk, status_code=206, media_type="audio/wav", headers=headers)
+    return Response(content=chunk, status_code=206, media_type=media_type, headers=headers)
 
 
 # --- ingest storage helpers -------------------------------------------------
@@ -652,12 +672,16 @@ async def recording_playback_token(
     user: dict = Depends(get_current_user),
     customer_filter: Optional[int] = Depends(get_customer_filter),
 ):
-    """Mint a short-lived scoped stream token for an owned recording (encrypted
-    playback). Mirrors the voicemail message playback-token model."""
-    await _verify_recording_access(recording_id, customer_filter)
-    token = _mint_playback_token(recording_id, user)
+    """Mint a short-lived scoped stream token for an owned recording.
+
+    Contract C5: the UI calls this with its Bearer session and uses
+    ``/api`` + ``stream_url`` as the ``<audio src>`` / download href. The
+    token is valid for one recording for ``expires_in`` seconds; the session
+    token itself never appears in a URL."""
+    rec = await _verify_recording_access(recording_id, customer_filter)
+    token = _mint_playback_token(recording_id, rec["customer_id"], user)
     return {
-        "stream_url": f"/v1/recordings/{recording_id}/stream?t={token}",
+        "stream_url": f"/recordings/{recording_id}/stream?t={token}",
         "expires_in": RECORDING_PLAYBACK_TTL,
     }
 
@@ -669,38 +693,44 @@ async def stream_recording(
     t: Optional[str] = Query(default=None),
     download: int = 0,
 ):
-    """Decrypt-stream playback of an ENCRYPTED recording.
+    """Stream a recording's audio (encrypted recordings are decrypted in
+    memory; plaintext ones are read from object storage — the browser never
+    needs to reach the object store).
 
     Two accepted auth modes:
-      1. A scoped ``?t=`` playback token (for a bare ``<audio src>`` / ``<a
-         download>``; requires the media-stream middleware carve-out — see the
-         handoff notes). The token itself is the capability (minted only after an
-         authorized playback-token request), re-validated against ``recording_id``
-         and the row's customer here (defense in depth).
-      2. A normal Bearer JWT (works today; the frontend fetch()es the stream and
-         plays it from a Blob). Tenant-scoped via ``get_customer_filter``.
+      1. A scoped ``?t=`` playback token (``typ: "rec_play"``) for a bare
+         ``<audio src>`` / ``<a download>``. The middleware lets this GET
+         through without a Bearer header ONLY when ``t`` is present; the
+         handler validates the token's type, the recording id AND the customer
+         bound in the token against the row.
+      2. A normal Bearer session (tenant-scoped).
 
-    Decrypts in memory and serves the plaintext WAV with Range/206 + no-store.
+    Served with Range/206 + no-store.
     """
     if t:
         claims = _verify_playback_token(t, recording_id)
         rec = await _load_recording(recording_id)
         if not rec:
             raise HTTPException(status_code=404, detail="Recording not found")
-        tok_customer = claims.get("customer_id")
-        if tok_customer is not None and rec["customer_id"] != tok_customer:
-            raise HTTPException(status_code=401, detail="Playback token customer mismatch")
+        try:
+            customer_ok = int(claims.get("customer_id")) == int(rec["customer_id"])
+        except (TypeError, ValueError):
+            customer_ok = False
+        if not customer_ok:
+            raise HTTPException(status_code=401, detail="Playback token does not match resource")
         actor = {"sub": claims.get("sub"), "email": None}
     else:
         user = getattr(request.state, "user", None)
         if not user:
             raise HTTPException(status_code=401, detail="Not authenticated")
         customer_filter = None if user.get("role") == "admin" else user.get("customer_id")
+        if user.get("role") != "admin" and customer_filter is None:
+            raise HTTPException(status_code=403, detail="Token is missing a customer scope")
         rec = await _verify_recording_access(recording_id, customer_filter)
         actor = user
 
     if not _is_encrypted(rec):
-        raise HTTPException(status_code=409, detail="Recording is not encrypted — use GET /audio")
+        return await _stream_plaintext(rec, recording_id, request, download, actor)
 
     key = rec.get("object_key")
     if not key:
@@ -725,7 +755,31 @@ async def stream_recording(
         raise HTTPException(status_code=500, detail="Could not decrypt recording")
 
     dl_name = f"recording_{recording_id}.wav" if download else None
-    return _audio_response(plaintext, request.headers.get("range"), dl_name)
+    return _audio_response(plaintext, request.headers.get("range"), dl_name,
+                           media_type=_media_type_for(key))
+
+
+async def _stream_plaintext(rec: dict, recording_id: int, request: Request,
+                            download: int, actor: dict) -> Response:
+    """Serve a PLAINTEXT (encryption-off / legacy) recording through the API."""
+    key = rec.get("object_key")
+    if not key:
+        raise HTTPException(status_code=404, detail="No audio for this recording")
+    if str(key).startswith("/"):
+        raise HTTPException(status_code=409, detail="Recording audio is not in object storage")
+    _audit_media("download" if download else "play", recording_id=recording_id,
+                 customer_id=rec["customer_id"], actor=actor, source="ui")
+    try:
+        data = await asyncio.to_thread(
+            storage.get_bytes, rec.get("bucket") or storage.BUCKET_RECORDINGS, key
+        )
+    except storage.StorageError:
+        logger.exception("Recording stream: storage error for %s", recording_id)
+        raise HTTPException(status_code=503, detail="Storage temporarily unavailable")
+    media_type = _media_type_for(key)
+    ext = ".mp3" if media_type == "audio/mpeg" else ".wav"
+    dl_name = f"recording_{recording_id}{ext}" if download else None
+    return _audio_response(data, request.headers.get("range"), dl_name, media_type=media_type)
 
 
 @router.delete("/{recording_id}")

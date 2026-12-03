@@ -77,7 +77,7 @@ export function SavingsTab({ customers }: { customers: CustomerOption[] }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <GlassPanel padding="20px 24px">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-          <TrendingDown size={17} style={{ color: GLASS.accent }} />
+          <TrendingDown size={17} style={{ color: GLASS.accentText }} />
           <h2 style={sectionTitle}>Savings Report</h2>
         </div>
         <p style={{ ...sectionSubtitle, marginBottom: 16 }}>
@@ -126,11 +126,11 @@ export function SavingsTab({ customers }: { customers: CustomerOption[] }) {
           {/* Summary tiles */}
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
             <div style={summaryTile(positive ? GLASS.success : GLASS.danger)}>
-              <div style={{ ...summaryValue, color: positive ? GLASS.success : GLASS.danger }}>{fmtMoney(data.savings, 2)}</div>
+              <div style={{ ...summaryValue, color: positive ? GLASS.successText : GLASS.dangerText }}>{fmtMoney(data.savings, 2)}</div>
               <div style={summaryLabel}>Total saved</div>
             </div>
             <div style={summaryTile(GLASS.accent)}>
-              <div style={{ ...summaryValue, color: GLASS.accent }}>{data.savings_pct.toFixed(1)}%</div>
+              <div style={{ ...summaryValue, color: GLASS.accentText }}>{data.savings_pct.toFixed(1)}%</div>
               <div style={summaryLabel}>vs baseline</div>
             </div>
             <div style={summaryTile(GLASS.textMuted)}>
@@ -179,7 +179,7 @@ export function SavingsTab({ customers }: { customers: CustomerOption[] }) {
                         <td style={td({ right: true, muted: true })}>{fmtMoney(p.baseline_cost, 4)}</td>
                         <td style={td({ right: true })}>{fmtMoney(p.actual_cost, 4)}</td>
                         <td style={td({ right: true })}>
-                          <span style={{ color: p.savings >= 0 ? GLASS.success : GLASS.danger, fontWeight: 700 }}>{fmtMoney(p.savings, 4)}</span>
+                          <span style={{ color: p.savings >= 0 ? GLASS.success : GLASS.dangerText, fontWeight: 700 }}>{fmtMoney(p.savings, 4)}</span>
                         </td>
                       </tr>
                     ))

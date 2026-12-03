@@ -1,12 +1,20 @@
 # Dev-only seed / maintenance scripts
 
-These are NOT in `init/` and do NOT run automatically on `initdb`. Run them by
-hand against a dev database only.
+Nothing in this directory runs automatically on `initdb`.
 
-- `21_account_cleanup.sql` — DESTRUCTIVE demo reset: replaces test customers 1-5
-  and rewrites their RCF numbers. NEVER run in production. It assumes the legacy
-  demo seed (old `06_seed_data.sql` customers 1-5) exists; on the hardened RCF-V1
-  base those don't exist, so it errors mid-script. Production uses
-  `init/14_granite_accounts.sql` for the real Granite seed instead.
+`21_account_cleanup.sql` was removed. It was a destructive demo reset that
+depended on the legacy demo customers 1-5 (it failed mid-script on the current
+base) and it created demo users with a password stored in the repository. No
+script in this repository creates a user with a known password.
 
-  Manual run:  psql -U voip -d voip -f docker/postgres/dev-seed/21_account_cleanup.sql
+To create users on a sandbox database:
+
+- The first administrator is created by the API at startup when the `users`
+  table has no admin and `BOOTSTRAP_ADMIN_EMAIL` + `BOOTSTRAP_ADMIN_PASSWORD`
+  (at least 12 characters) are set.
+- The sandbox tenants and their users are created by
+  `scripts/sandbox/create_test_users.py`, which reads the password from stdin:
+
+      docker exec -i voip-api python - < scripts/sandbox/create_test_users.py
+
+  See the header of that script for the accounts it creates and its options.

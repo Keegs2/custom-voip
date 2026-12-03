@@ -137,13 +137,13 @@ function DailyBarChart({ rows, accent }: { rows: CdrSummaryRow[]; accent: string
 
         {gridLines.map(({ y, value }) => (
           <g key={value}>
-            <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="rgba(255,255,255,0.06)" strokeWidth={1} />
+            <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="var(--t-line-soft)" strokeWidth={1} />
             <text
               x={PAD_L - 8}
               y={y + 4}
               textAnchor="end"
               fontSize={10}
-              fill="#94a3b8"
+              fill="var(--t-text-dim)"
               fontFamily="system-ui, -apple-system, sans-serif"
             >
               {value}
@@ -164,7 +164,7 @@ function DailyBarChart({ rows, accent }: { rows: CdrSummaryRow[]; accent: string
 
         {points.map((p, i) => (
           <g key={slots[i].date}>
-            <circle cx={p.x} cy={p.y} r={3} fill="#0f1117" stroke={accent} strokeWidth={1.5} />
+            <circle cx={p.x} cy={p.y} r={3} fill="var(--t-canvas)" stroke={accent} strokeWidth={1.5} />
             <title>
               {slots[i].label}: {slots[i].calls} calls
             </title>
@@ -181,7 +181,7 @@ function DailyBarChart({ rows, accent }: { rows: CdrSummaryRow[]; accent: string
               y={H - 8}
               textAnchor="middle"
               fontSize={10}
-              fill="#94a3b8"
+              fill="var(--t-text-dim)"
               fontFamily="system-ui, -apple-system, sans-serif"
             >
               {slot.label}
@@ -202,7 +202,7 @@ function RecentCallsTable({ cdrs }: { cdrs: Cdr[] }) {
 
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', color: '#cbd5e0' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', color: 'var(--t-text)' }}>
         <thead>
           <tr>
             {['Date / Time', 'Dir', 'From', 'To', 'Duration', 'Status', 'Hangup Cause'].map((h) => (
@@ -228,12 +228,12 @@ function RecentCallsTable({ cdrs }: { cdrs: Cdr[] }) {
               <tr
                 key={cdr.uuid}
                 style={{
-                  borderBottom: '1px solid rgba(255,255,255,0.04)',
-                  background: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)',
+                  borderBottom: '1px solid var(--t-line-soft)',
+                  background: idx % 2 === 0 ? 'transparent' : 'var(--t-line-soft)',
                 }}
               >
                 <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>
-                  <div style={{ color: '#a0aec0', fontVariantNumeric: 'tabular-nums' }}>{dateStr}</div>
+                  <div style={{ color: 'var(--t-text-dim)', fontVariantNumeric: 'tabular-nums' }}>{dateStr}</div>
                   <div style={{ color: GLASS.textMuted, fontSize: '0.7rem', fontVariantNumeric: 'tabular-nums' }}>
                     {timeStr}
                   </div>
@@ -243,17 +243,17 @@ function RecentCallsTable({ cdrs }: { cdrs: Cdr[] }) {
                     {cdr.direction === 'inbound' ? 'In' : 'Out'}
                   </span>
                 </td>
-                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: 'var(--t-text-dim)', whiteSpace: 'nowrap' }}>
                   {cdr.caller_id || '—'}
                 </td>
-                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: 'var(--t-text-dim)', whiteSpace: 'nowrap' }}>
                   {cdr.destination}
                 </td>
                 <td
                   style={{
                     padding: '8px 12px',
                     fontVariantNumeric: 'tabular-nums',
-                    color: '#718096',
+                    color: 'var(--t-text-dim)',
                     whiteSpace: 'nowrap',
                   }}
                 >

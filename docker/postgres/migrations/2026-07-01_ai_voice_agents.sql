@@ -1,3 +1,8 @@
+-- INIT TWIN: docker/postgres/init/35_ai_voice_agents.sql
+-- A fresh database applies that file automatically (init/ runs on first
+-- initdb). This migration is kept for existing databases and for its notes;
+-- both files hold the same idempotent statements.
+--
 -- Migration: AI voice-agent runtime — config + per-call sessions
 -- ============================================================================
 -- Adds the two tables behind the in-boundary "Bring-Your-Own-AI" voice-agent

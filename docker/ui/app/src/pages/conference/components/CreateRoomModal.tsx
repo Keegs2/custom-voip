@@ -29,8 +29,9 @@ interface CreateRoomModalProps {
 }
 
 export function CreateRoomModal({ onClose, onCreate }: CreateRoomModalProps) {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  // Customer-view aware: in customer view the room is created for the
+  // previewed customer, with no customer picker (as that customer sees it).
+  const { isAdmin, isActualAdmin, effectiveUser } = useAuth();
 
   const [name, setName] = useState('');
   const [maxMembers, setMaxMembers] = useState(25);
@@ -77,9 +78,13 @@ export function CreateRoomModal({ onClose, onCreate }: CreateRoomModalProps) {
         moderator_pin: modPin.trim() || null,
         video_enabled: videoEnabled,
         recording_enabled: recordingEnabled,
+        // The server ignores `customer_id` from anyone but an admin. An admin
+        // sends the picked customer, or — in customer view — the previewed one.
         ...(isAdmin && selectedCustomerId !== ''
           ? { customer_id: selectedCustomerId as number }
-          : {}),
+          : isActualAdmin && effectiveUser?.customer_id != null
+            ? { customer_id: effectiveUser.customer_id }
+            : {}),
       };
       onCreate(await createConference(payload));
     } catch (err) {
@@ -95,7 +100,7 @@ export function CreateRoomModal({ onClose, onCreate }: CreateRoomModalProps) {
       <div
         style={{
           padding: '20px 24px 16px',
-          borderBottom: '1px solid rgba(255,255,255,0.07)',
+          borderBottom: '1px solid var(--t-line-soft)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',

@@ -49,6 +49,14 @@ return function(ctx)
 
     -- Real SIP Call-ID for Homer A/B correlation on the Teams B-leg.
     local sip_call_id = session:getVariable("sip_call_id") or uuid
+    -- The Call-ID is supplied by the far end and is placed inside a dial string
+    -- (sip_h_X-CID=...). Keep it only as a plain token: a value carrying a dial-string
+    -- metacharacter is reduced to its safe characters (Homer correlation for that
+    -- one call is lost; the call is not).
+    if sip_call_id:find("[%s,%$%{%}`|%[%]]") then
+        sip_call_id = (sip_call_id:gsub("[^%w%-%._@]", ""))
+        if sip_call_id == "" then sip_call_id = "unknown" end
+    end
 
     set_var("carrier_used", "teams")
     set_var("product_type", "teams")

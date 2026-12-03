@@ -12,7 +12,7 @@ import { SectionCard } from './SectionCard';
 import { IconCode, IconNetwork, IconPhoneForwarded } from './icons';
 
 const RCF_ACCENT = GLASS.success;
-const API_ACCENT = '#a855f7';
+const API_ACCENT = 'var(--t-violet)';
 const TRUNK_ACCENT = GLASS.warning;
 
 function enabledPill(enabled: boolean, accent: string) {
@@ -26,7 +26,7 @@ const dash = <span style={{ color: GLASS.textFaint, fontStyle: 'italic' }}>—</
 export function RcfCard({ rcf }: { rcf: RcfProduct[] }) {
   return (
     <SectionCard accent={RCF_ACCENT} title={`RCF Numbers (${rcf.length})`} icon={<IconPhoneForwarded />}>
-      <div style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+      <div style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid var(--t-line-soft)' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={tableHeadRow}>
@@ -36,7 +36,7 @@ export function RcfCard({ rcf }: { rcf: RcfProduct[] }) {
           <tbody>
             {rcf.map((r) => (
               <tr key={r.id}>
-                <td style={{ ...tableTd, fontFamily: MONO, color: '#cbd5e0', whiteSpace: 'nowrap' }}>{fmt(r.did)}</td>
+                <td style={{ ...tableTd, fontFamily: MONO, color: 'var(--t-text)', whiteSpace: 'nowrap' }}>{fmt(r.did)}</td>
                 <td style={{ ...tableTd, color: GLASS.textMuted }}>{r.name ?? dash}</td>
                 <td style={{ ...tableTd, fontFamily: MONO, whiteSpace: 'nowrap' }}>{fmt(r.forward_to)}</td>
                 <td style={{ ...tableTd, color: GLASS.textMuted, whiteSpace: 'nowrap' }}>{r.ring_timeout}s</td>
@@ -44,7 +44,7 @@ export function RcfCard({ rcf }: { rcf: RcfProduct[] }) {
                   {r.failover_to ? fmt(r.failover_to) : <span style={{ color: GLASS.textFaint, fontStyle: 'italic' }}>None</span>}
                 </td>
                 <td style={{ ...tableTd, textAlign: 'center' }}>
-                  <span style={{ fontSize: '0.72rem', color: r.pass_caller_id ? GLASS.success : GLASS.textMuted }}>
+                  <span style={{ fontSize: '0.72rem', color: r.pass_caller_id ? GLASS.successText : GLASS.textMuted }}>
                     {r.pass_caller_id ? 'Pass' : 'Strip'}
                   </span>
                 </td>
@@ -63,7 +63,7 @@ export function RcfCard({ rcf }: { rcf: RcfProduct[] }) {
 export function ApiDidCard({ api_dids }: { api_dids: ApiDidProduct[] }) {
   return (
     <SectionCard accent={API_ACCENT} title={`API DIDs (${api_dids.length})`} icon={<IconCode />}>
-      <div style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+      <div style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid var(--t-line-soft)' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={tableHeadRow}>
@@ -73,7 +73,7 @@ export function ApiDidCard({ api_dids }: { api_dids: ApiDidProduct[] }) {
           <tbody>
             {api_dids.map((d) => (
               <tr key={d.did}>
-                <td style={{ ...tableTd, fontFamily: MONO, color: '#cbd5e0', whiteSpace: 'nowrap' }}>{fmt(d.did)}</td>
+                <td style={{ ...tableTd, fontFamily: MONO, color: 'var(--t-text)', whiteSpace: 'nowrap' }}>{fmt(d.did)}</td>
                 <td style={{ ...tableTd, maxWidth: 320 }}>
                   <span
                     style={{ fontSize: '0.75rem', fontFamily: MONO, color: GLASS.textMuted, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -97,7 +97,7 @@ export function ApiDidCard({ api_dids }: { api_dids: ApiDidProduct[] }) {
 export function TrunksCard({ trunks }: { trunks: TrunkProduct[] }) {
   return (
     <SectionCard accent={TRUNK_ACCENT} title={`SIP Trunks (${trunks.length})`} icon={<IconNetwork />}>
-      <div style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+      <div style={{ overflowX: 'auto', borderRadius: 12, border: '1px solid var(--t-line-soft)' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={tableHeadRow}>

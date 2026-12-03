@@ -50,12 +50,12 @@ function MenuNodeImpl({ data, selected }: NodeProps<RFNode>) {
         width: 210,
         height,
         borderRadius: 12,
-        background: 'linear-gradient(135deg, #1a1d27 0%, #13151d 100%)',
-        border: `1px solid ${selected ? ACCENT : 'rgba(42,47,69,0.8)'}`,
+        background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface-sunken) 100%)',
+        border: `1px solid ${selected ? ACCENT : 'var(--t-tint)'}`,
         boxShadow: selected
-          ? `0 0 0 1px ${ACCENT}, 0 6px 20px -6px ${ACCENT}66`
-          : '0 4px 14px -6px rgba(0,0,0,0.6)',
-        color: '#e2e8f0',
+          ? `0 0 0 1px ${ACCENT}, 0 6px 20px -6px color-mix(in srgb, ${ACCENT} 40%, transparent)`
+          : '0 4px 14px -6px color-mix(in srgb, var(--u-shadow) 60%, transparent)',
+        color: 'var(--t-text)',
       }}
     >
       <Handle
@@ -77,7 +77,7 @@ function MenuNodeImpl({ data, selected }: NodeProps<RFNode>) {
           alignItems: 'center',
           gap: 8,
           padding: '0 12px',
-          borderBottom: '1px solid rgba(42,47,69,0.6)',
+          borderBottom: '1px solid var(--t-line)',
         }}
       >
         <span
@@ -91,7 +91,7 @@ function MenuNodeImpl({ data, selected }: NodeProps<RFNode>) {
             fontSize: '0.7rem',
             fontWeight: 800,
             color: ACCENT,
-            background: `${ACCENT}1f`,
+            background: `color-mix(in srgb, ${ACCENT} 12%, transparent)`,
           }}
         >
           #
@@ -114,7 +114,7 @@ function MenuNodeImpl({ data, selected }: NodeProps<RFNode>) {
             display: 'flex',
             alignItems: 'center',
             fontSize: '0.66rem',
-            color: '#94a3b8',
+            color: 'var(--t-text-dim)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -141,7 +141,7 @@ function MenuNodeImpl({ data, selected }: NodeProps<RFNode>) {
                 padding: '0 16px 0 12px',
                 fontSize: '0.7rem',
                 fontWeight: row.muted ? 500 : 600,
-                color: row.muted ? '#64748b' : '#cbd5e1',
+                color: row.muted ? 'var(--t-text-dim)' : 'var(--t-text)',
                 justifyContent: 'space-between',
               }}
             >
@@ -153,7 +153,7 @@ function MenuNodeImpl({ data, selected }: NodeProps<RFNode>) {
               position={Position.Right}
               style={{
                 top: top + ROW_H / 2,
-                background: row.muted ? '#64748b' : ACCENT,
+                background: row.muted ? 'var(--t-text-faint)' : ACCENT,
                 width: 9,
                 height: 9,
                 border: 'none',

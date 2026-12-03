@@ -20,7 +20,7 @@ export function GlassCustomerTable({ customers, searched }: GlassCustomerTablePr
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ background: 'rgba(255,255,255,0.025)' }}>
+            <tr style={{ background: 'var(--t-hover)' }}>
               <th style={th}>ID</th>
               <th style={th}>Name</th>
               <th style={th}>Type</th>

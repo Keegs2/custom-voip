@@ -34,27 +34,27 @@ export function ValidationPanel() {
           alignItems: 'center',
           justifyContent: 'space-between',
           padding: '10px 14px',
-          borderBottom: '1px solid rgba(42,47,69,0.6)',
+          borderBottom: '1px solid var(--t-line)',
         }}
       >
-        <span style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: '#4a5568' }}>
+        <span style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--t-text-faint)' }}>
           Validation
         </span>
         <span style={{ display: 'flex', gap: 8, fontSize: '0.7rem', fontWeight: 700 }}>
-          <span style={{ color: errors.length ? '#ef4444' : '#22c55e' }}>{errors.length} err</span>
-          <span style={{ color: warnings.length ? '#f59e0b' : '#64748b' }}>{warnings.length} warn</span>
+          <span style={{ color: errors.length ? 'var(--t-danger-fg)' : 'var(--t-ok-solid)' }}>{errors.length} err</span>
+          <span style={{ color: warnings.length ? 'var(--t-warn-fg)' : 'var(--t-text-faint)' }}>{warnings.length} warn</span>
         </span>
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: 10 }}>
         {issues.length === 0 ? (
-          <div style={{ fontSize: '0.76rem', color: '#22c55e', padding: 6 }}>
+          <div style={{ fontSize: '0.76rem', color: 'var(--t-ok-fg)', padding: 6 }}>
             ✓ No issues — ready to publish.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {issues.map((issue, i) => {
-              const color = issue.severity === 'error' ? '#ef4444' : '#f59e0b';
+              const color = issue.severity === 'error' ? 'var(--t-danger-solid)' : 'var(--t-warn-solid)';
               return (
                 <button
                   key={i}
@@ -67,9 +67,9 @@ export function ValidationPanel() {
                     padding: '7px 9px',
                     borderRadius: 8,
                     fontSize: '0.72rem',
-                    color: '#cbd5e1',
-                    background: 'rgba(26,29,39,0.9)',
-                    border: `1px solid ${color}44`,
+                    color: 'var(--t-text)',
+                    background: 'var(--t-surface)',
+                    border: `1px solid color-mix(in srgb, ${color} 27%, transparent)`,
                     cursor: issue.nodeId ? 'pointer' : 'default',
                   }}
                 >

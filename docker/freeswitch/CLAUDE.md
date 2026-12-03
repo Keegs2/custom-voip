@@ -6,6 +6,30 @@ FreeSWITCH media server for the RevUp voice platform. This is the **unified** im
 
 **RCF simplicity rule still holds at the product layer:** RCF customers never see UCaaS features — gating is enforced at the API/UI/provisioning layer, not the dialplan. Carrier RCF traffic uses E.164 in the `public` context and never matches the UCaaS short/star codes in the `default` context.
 
+## 2026-12 remediation — what changed here (read before editing)
+
+- **Secrets are required, no defaults.** `entrypoint.sh` step 2 refuses to start without
+  `ESL_PASSWORD` (not `ClueCon`), `INGEST_SHARED_SECRET` (>= 32 chars) and `DB_PASS`. The
+  `fs_esl_dev_pw` / `fs_secret` fallbacks are gone from `freeswitch.xml`, `startup.lua`
+  and `lib/db_client.lua`.
+- **SIP admission = the SBC only.** `trusted` ACL (env-driven, `acl.conf.xml`) on BOTH
+  sofia profiles; `event_socket` ACL = loopback + the API. Dead gateways removed from
+  `internal.xml`.
+- **Directory = the API.** `xml_curl.conf.xml` sends HTTP Basic `freeswitch:<ingest secret>`
+  and is bound to the `directory` section only. `directory/default.xml` has no users.
+- **Dialplan** (`public.xml`): the `default` context requires directory variables; softphone
+  PSTN calls run `default_outbound.lua`; rooms run `conference_join.lua`; the legacy
+  `trunk_outbound`, `local_extension_public`, `test_rcf_did` and header-debug extensions
+  are removed.
+- **Build is pinned.** FreeSWITCH `0a54a48` and each library at production's exact SHAs.
+  Production's RTP quality patch is NOT applied. `mod_audio_stream` is fetched at
+  `MOD_AUDIO_STREAM_REF` (a required build argument with no default; the build stops in a
+  preflight stage when it is empty). `make sounds-install` adds the stock en-us-callie
+  8 kHz prompts (`INSTALL_SOUNDS=false` skips it). `iptables` is in the runtime image.
+- **entrypoint.sh steps:** 1 hairpin loopback alias, 2 required secrets, 3 media spool,
+  4 TTS defaults, 5 E911 floor (warn-only with `SANDBOX_BLOCK_911=true`), 6 optional media
+  hairpin DNAT.
+
 ## Architecture Position
 
 ```
@@ -143,18 +167,23 @@ FreeSWITCH runs with `network_mode: host` in docker-compose.media.yml. This is r
 | `DB_PORT` | `6432` | PgBouncer port (NOT 5432) |
 | `DB_NAME` | `voip` | Database name |
 | `DB_USER` | `freeswitch` | Database user |
-| `DB_PASS` | `fs_secret` | Database password |
+| `DB_PASS` | (required, no default) | Password of the read-only `freeswitch` database role. entrypoint.sh refuses to start without it. All-in-one compose passes `DB_FS_PASSWORD` here. |
 | `REDIS_HOST` | `127.0.0.1` | Redis host (127.0.0.1 because host networking) |
 | `REDIS_PORT` | `6379` | Redis port |
-| `API_HOST` | `api` | FastAPI server host (for xml_curl and json_cdr) |
-| `API_PORT` | `8000` | FastAPI server port |
-| `ESL_PASSWORD` | `fs_esl_dev_pw` | Event Socket password. Templated into `event_socket.conf.xml` via the `esl_password` X-PRE-PROCESS global. **NEVER `ClueCon`** — entrypoint.sh refuses that literal. Must match the API's `FREESWITCH_ESL_PASSWORD`. Set a strong value in `.env` for production. |
+| `API_HOST` | `api` | Where FreeSWITCH reaches the API (xml_curl directory, json_cdr, ingest, hosted flows). All-in-one: `127.0.0.1`. |
+| `API_PORT` | `8000` | Port FreeSWITCH reaches the API on. All-in-one: the API's published port (`API_PUBLISH_PORT`, 8088). `http://API_HOST:API_PORT` is also the "internal" webhook base (lib/internal_url.lua). |
+| `ESL_PASSWORD` | (required, no default) | Event Socket password. Read into the `esl_password` global at config-parse time. entrypoint.sh refuses to start when it is unset, empty or `ClueCon`. Must match the API's `FREESWITCH_ESL_PASSWORD`. |
+| `ESL_API_IP` | `$API_HOST` | The one non-loopback address in the `event_socket` ACL (the API). All-in-one compose passes the API container's fixed address. IPv4 only. |
+| `SBC_ACL_EXTRA_IP` | `$SBC_PROXY_IP` | Third slot of the `trusted` SIP ACL (next to `SBC_PROXY_IP` and `SBC_PROXY_IP_FAILOVER`): one more address the SBC sends from. All-in-one compose passes `SBC_INTERNAL_IP`. |
+| `SANDBOX_BLOCK_911` | unset (= route 911) | Exactly `true`: scripts/emergency.lua answers 911 locally with an announcement and never bridges; the entrypoint's E911 floor only warns. All-in-one compose default `true`; media compose default `false`. 933 unchanged. |
+| `OUTBOUND_CPM_DEFAULT` | `30` | Softphone PSTN calls per minute per customer when the customer row has no `cpm_limit` (scripts/default_outbound.lua). |
+| `MEDIA_HAIRPIN_DNAT` | `false` | `true`: entrypoint step 6 adds one `nat OUTPUT` DNAT rule (local UDP to the public IP, ports 16384-49151 -> NIC IP) so a TURN relay on the same host can reach FreeSWITCH's advertised media address. All-in-one compose default `true`. |
 | `TEST_MODE` | `false` | When true, plays tone instead of bridging to carrier |
 | `BRIDGE_PROGRESS_TIMEOUT` | `10` | Per-attempt `progress_timeout` (seconds) on carrier bridges — max wait for a provisional response (180/183) before failing over. Do NOT replace with originate_timeout (caps time-to-answer incl. ring). |
-| `VERTO_TLS_PEM` | `conf/tls/wss.pem` | mod_verto WSS cert+privkey (combined PEM). Env-driven global `verto_tls_pem`. PRODUCTION: mount a CA-issued cert and set this. |
+| `VERTO_TLS_PEM` | `conf/tls/wss.pem` | mod_verto WSS (8083) cert+privkey (combined PEM). Env-driven global `verto_tls_pem`. NO certificate ships in the repo (`*.pem`/`*.crt`/`*.key` are git-ignored and the conf bind mount hides the image's self-signed pair), so 8083 is unusable unless a certificate is mounted. The softphone uses the UI's nginx (`/ws/verto/` -> plain ws 8082). |
 | `VERTO_TLS_CHAIN` | `conf/tls/wss.crt` | mod_verto WSS cert/CA chain. Env-driven global `verto_tls_chain`. |
 | `VM_NOTIFY_TIMEOUT` | `5` | curl `--max-time` (seconds) for the voicemail-deposit notify POST (lib/vm_notify.lua). |
-| `INGEST_SHARED_SECRET` | (unset) | SEC-2. Shared secret sent as `X-Ingest-Secret` on the multipart media uploads to the API ingest endpoints (lib/vm_notify.lua, lib/rec_notify.lua). MUST match the API's `INGEST_SHARED_SECRET` (the API compares it constant-time). When unset (local harness) the header is omitted and notify still no-ops cleanly. Read directly via `os.getenv` — set it in the container env on the Media VM. PRODUCTION: set a strong value. |
+| `INGEST_SHARED_SECRET` | (required, >= 32 chars, no default) | The FreeSWITCH/API shared secret: HTTP Basic password (user `freeswitch`) of the mod_xml_curl directory fetch, and `X-Ingest-Secret` on recording / voicemail uploads and hosted-flow fetches. Hex / URL-safe characters only. entrypoint.sh refuses to start without it. Must equal the API's value. Never written to a file: `freeswitch.xml` exec-sets the `ingest_shared_secret` global from the environment. |
 | `RECORDINGS_DIR` | `/media/spool/recordings` | Phase 6. Root of tenant-scoped call recordings: `<dir>/customer_<id>/<uuid>.wav`. On the shared `media_spool` volume the API uploads to object storage. |
 | `RECORD_DEFAULT_MAXLEN` | `3600` | Phase 6. Default `<Record>` maxLength (seconds) when the verb omits it. |
 | `REC_NOTIFY_TIMEOUT` | `5` | Phase 6. curl `--max-time` (seconds) for the recordings-ingest notify POST (lib/rec_notify.lua). |
@@ -192,7 +221,7 @@ Also needs `SYS_NICE` capability for real-time scheduling.
 
    **Storage handoff (Phase 4)**: Voicemail and recordings write to the shared `/media/spool` volume (also mounted in the API container), which the API uploads to object storage. `mod_voicemail` `storage-dir=/media/spool/voicemail/`; `$${recordings_dir}=/media/spool/recordings`. `entrypoint.sh` also symlinks the in-image `/var/lib/freeswitch/{voicemail,recordings}` onto the spool so legacy/self-recorded paths land there too. handlers/ucaas.lua POSTs deposit metadata to the API `POST /v1/voicemail/ingest` via lib/vm_notify.lua (fail-open).
 
-   **WebRTC needs TURN**: STUN-only fails behind symmetric NAT. The sibling `coturn` service (`docker/coturn/turnserver.conf`) provides the TURN relay; the API mints time-limited credentials from the shared `TURN_SECRET`. Verto WSS TLS cert paths are env-driven (`VERTO_TLS_PEM`/`VERTO_TLS_CHAIN`, dev self-signed under `conf/tls/`).
+   **WebRTC and TURN**: the sibling `coturn` service provides the TURN relay; the API mints time-limited credentials from the shared `TURN_SECRET`. The relay's only legitimate peer is FreeSWITCH's advertised media address; when coturn shares the host with FreeSWITCH that address is a loopback alias no RTP socket is bound to, hence `MEDIA_HAIRPIN_DNAT` (entrypoint step 6). Verto WSS TLS cert paths are env-driven (`VERTO_TLS_PEM`/`VERTO_TLS_CHAIN`); no certificate ships.
 
    **PRODUCTION WebRTC TLS (PROD-5 — drop-in cert, no code change):** browsers require a CA-trusted cert on BOTH the Verto WSS listener (8083) and the coturn `turns:` listener (5349). The wiring is already env/path-driven — production only provisions the cert:
    - **Verto WSS (mod_verto):** obtain a CA-issued cert for the platform FQDN (a combined cert+privkey PEM, e.g. Let's Encrypt `fullchain.pem`+`privkey.pem` concatenated), mount it into the FS container, and point `VERTO_TLS_PEM` (combined PEM) and `VERTO_TLS_CHAIN` (cert/CA chain) at the mounted paths. `freeswitch.xml` exec-sets `$${verto_tls_pem}`/`$${verto_tls_chain}` from those env vars; `verto.conf.xml` reads them as `secure-combined`/`secure-chain`. No file edit — just set the env + mount. The committed `conf/tls/wss.pem`/`wss.crt` are dev self-signed only.
@@ -249,8 +278,8 @@ Also needs `SYS_NICE` capability for real-time scheduling.
 | 5081 | TCP | Internal TLS (disabled) |
 | 5090 | UDP/TCP | External SIP profile (outbound to Kamailio/carriers) |
 | 8021 | TCP | Event Socket (ESL) |
-| 8082 | TCP | mod_verto WebSocket (ws) — UCaaS softphone/conference signaling |
-| 8083 | TCP | mod_verto secure WebSocket (wss) — TLS via `$${verto_tls_pem}` |
+| 8082 | TCP | mod_verto plain WebSocket, on the NIC address — the upstream of the UI's nginx `/ws/verto/` proxy only. Never opened to the internet. |
+| 8083 | TCP | mod_verto WSS — only with a mounted certificate; not a client path by default |
 | 16384-49151 | UDP | RTP media (32K ports for ~10K concurrent B2BUA calls) |
 
 ## File Layout

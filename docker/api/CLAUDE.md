@@ -54,7 +54,15 @@ CMD: `uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4 --loop uvloop --ht
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://api:api_secret@postgres:6432/voip` | PgBouncer connection string (production `.env` overrides host to `host.docker.internal`) |
+| `DATABASE_URL` | _(required — no default)_ | PgBouncer connection string, `postgresql://api:<DB_API_PASSWORD>@host:6432/voip`. User/password may be percent-encoded. |
+| `INGEST_SHARED_SECRET` | _(required, ≥ 32 chars)_ | Shared secret FreeSWITCH presents (`X-Ingest-Secret`; HTTP Basic password of user `freeswitch` on `/freeswitch/directory`). Unset/short ⇒ every FS-facing route answers 503 (the directory answers 200 "not found"). Never returned in a REST body. |
+| `FS_API_BASE_URL` | `http://127.0.0.1:8088` | Base FreeSWITCH uses to reach this API; written into `api_dids.voice_url` for hosted flows (`<base>/ivr/webhook/<id>`). |
+| `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | _(unset)_ | First admin, created at startup only when no admin exists (password ≥ 12 chars). |
+| `AI_AGENTS_ENABLED` | `false` | AI voice agents run only when exactly `true`. |
+| `PAYMENTS_DEMO_MODE` | `false` | Simulated payment rails; mutations are admin / `customers.is_demo` only. |
+| `SIPP_SERVICE_URL` | _(empty)_ | SIPp runner base URL; empty ⇒ `GET /sipp/status` → `{configured:false}`, `POST /sipp/run` → 501. |
+| `PLATFORM_IP_RANGES` | _(empty)_ | Comma list of the platform's own addresses/CIDRs; refused as trunk auth IPs (in addition to the SBC/media/TURN addresses already in the environment). |
+| `VOICEMAIL_GREETING_MAX_BYTES` / `FS_UPLOAD_MAX_BYTES` | 10 MB / 50 MB | Upload caps enforced before the body is read. |
 | `REDIS_URL` | `redis://redis:6379` | Redis connection |
 | `FREESWITCH_ESL_HOST` | _(empty, required)_ | FreeSWITCH ESL IP (VPC IP of FS VM) |
 | `FREESWITCH_ESL_PORT` | `8021` | FreeSWITCH ESL port |
@@ -97,13 +105,23 @@ Redis is used for:
 - Middleware (`JWTAuthMiddleware`) runs on every request after CORS
 - Extracts `Bearer` token from `Authorization` header
 - Decodes JWT claims and stores them on `request.state.user`
+- Only a token with `typ: "session"` is a session. Tokens without `typ` and the auxiliary families (`vm_play`, `rec_play`, `cal_state`, `ws`) are rejected as Bearer tokens; each auxiliary family is accepted only by its own endpoint (`auth/security.py`)
 - Exempt paths: `/auth/login`, `/v1/auth/login`, `/health`, `/health/detailed`, `/docs`, `/redoc`, `/openapi.json`, `/`
+- `GET /recordings/{id}/stream` passes without a Bearer header only when `?t=` (a `rec_play` token) is present
 - FreeSWITCH paths exempt: anything starting with `/freeswitch/`, or ending with `/cdrs/ingest` or `/cdrs/ingest/bulk`
 - Public onboarding exempt: `POST /v1/onboarding` and `POST /onboarding` (unauthenticated intake form submission). Only the POST method is exempt — GET/approve/reject still require admin.
-- WebSocket paths exempt: anything starting with `/ws/`
+- WebSocket paths exempt: anything starting with `/ws/`. `/ws/chat` and `/ws/presence` take `?ticket=` from `POST /auth/ws-ticket` (60 s); they accept the socket, then close 4001 (bad ticket) or 4003 (not entitled)
 - CORS preflight (`OPTIONS`) always passes through
 
-JWT claims contain: `sub` (user ID), `email`, `role`, `customer_id`.
+JWT claims contain: `sub` (user ID), `email`, `role`, `customer_id`, `typ` (`session`).
+
+### Roles and gates (`auth/dependencies.py`, wired in `main.py`)
+
+- Roles: `admin`, `user`, `readonly`. Every router is mounted behind `mutations_require_writer`: a `readonly` login gets 403 on any POST/PUT/PATCH/DELETE except the short read-like allowlist (`READONLY_ALLOWED`). `tests/test_remediation_unit.py` sweeps every mutating route.
+- Product gates (403 `{"detail":"product_not_enabled"}`, admins exempt): `require_ucaas` (extensions, webrtc, conferences, chat, presence, documents, calendar, recordings, queues, media, `/calls/live`), `require_api_product` (api-dids, calls, ivr, ai-agents), `require_trunk_product`, `require_rcf_product`, `require_voicemail` (voicemail_enabled or UCaaS).
+- Tenant responses never carry `carrier_cost`, `margin`, `rate_per_min`, `total_cost`, `carrier_used`, `network_addr`, `freeswitch_node`, `fraud_score` (`services/tenant_redaction.py`).
+- A number may be used by a product only when `did_inventory.status = 'assigned'` for that customer (`services/number_ownership.py`); a customer's own request makes it `reserved`.
+- Customer URLs and anything interpolated into an ESL command are validated at write time and again at use (`services/validators.py`, `services/hosted_flows.py`).
 
 ## CORS Configuration
 

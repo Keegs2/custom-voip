@@ -269,8 +269,8 @@ export function FlowToolbar() {
         flexDirection: 'column',
         gap: 10,
         padding: '10px 16px',
-        background: 'linear-gradient(180deg, #161922 0%, #13151d 100%)',
-        borderBottom: '1px solid rgba(42,47,69,0.6)',
+        background: 'linear-gradient(180deg, var(--t-surface-sunken) 0%, var(--t-surface-sunken) 100%)',
+        borderBottom: '1px solid var(--t-line)',
       }}
     >
       {/* ── Row 1 — brand + the live selection summary ─────────────────────── */}
@@ -282,15 +282,15 @@ export function FlowToolbar() {
               width: 3,
               height: 22,
               borderRadius: 2,
-              background: 'linear-gradient(180deg, #22d3ee 0%, #0891b2 100%)',
-              boxShadow: '0 0 10px rgba(34,211,238,0.45)',
+              background: 'linear-gradient(180deg, var(--t-accent-line) 0%, #0891b2 100%)',
+              boxShadow: '0 0 10px color-mix(in srgb, var(--t-accent-line) 45%, transparent)',
             }}
           />
           <span
             style={{
               fontSize: '0.95rem',
               fontWeight: 800,
-              color: '#e2e8f0',
+              color: 'var(--t-text)',
               letterSpacing: '-0.01em',
               whiteSpace: 'nowrap',
             }}
@@ -325,9 +325,9 @@ export function FlowToolbar() {
             fontWeight: 800,
             textTransform: 'uppercase',
             lineHeight: 1.2,
-            color: status === 'published' ? '#22c55e' : '#f59e0b',
-            background: status === 'published' ? 'rgba(34,197,94,0.12)' : 'rgba(245,158,11,0.12)',
-            border: `1px solid ${status === 'published' ? 'rgba(34,197,94,0.4)' : 'rgba(245,158,11,0.4)'}`,
+            color: status === 'published' ? 'var(--t-ok-solid)' : 'var(--t-warn-solid)',
+            background: status === 'published' ? 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)' : 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)',
+            border: `1px solid ${status === 'published' ? 'color-mix(in srgb, var(--t-ok-solid) 40%, transparent)' : 'color-mix(in srgb, var(--t-warn-solid) 40%, transparent)'}`,
           }}
         >
           {status}
@@ -419,7 +419,7 @@ export function FlowToolbar() {
           </>
         }
       >
-        <p style={{ margin: 0, fontSize: '0.82rem', color: '#94a3b8', lineHeight: 1.6 }}>
+        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--t-text-dim)', lineHeight: 1.6 }}>
           {publishConflict}
         </p>
       </Modal>
@@ -431,10 +431,10 @@ export function FlowToolbar() {
             padding: 14,
             fontSize: '0.72rem',
             lineHeight: 1.5,
-            color: '#a5d6a7',
-            background: '#0f1117',
+            color: 'var(--t-ok-fg)',
+            background: 'var(--t-canvas)',
             borderRadius: 10,
-            border: '1px solid rgba(42,47,69,0.6)',
+            border: '1px solid var(--t-line)',
             overflow: 'auto',
             maxHeight: '60vh',
           }}
@@ -446,7 +446,7 @@ export function FlowToolbar() {
       {/* New-flow product selector — picks palette + compiler + tag. */}
       <Modal open={newOpen} onClose={() => setNewOpen(false)} title="New call flow — choose a product">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8', lineHeight: 1.5 }}>
+          <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
             The product sets the node palette, the compiler, and how this flow publishes.
             (This clears the current canvas — you'll then pick a customer + line to start building.)
           </p>
@@ -463,20 +463,20 @@ export function FlowToolbar() {
                 padding: '12px 14px',
                 borderRadius: 10,
                 cursor: 'pointer',
-                color: '#e2e8f0',
-                background: 'rgba(26,29,39,0.9)',
-                border: '1px solid rgba(42,47,69,0.8)',
+                color: 'var(--t-text)',
+                background: 'var(--t-surface)',
+                border: '1px solid var(--t-line)',
                 transition: 'border-color 0.15s',
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = 'rgba(34,211,238,0.6)';
+                e.currentTarget.style.borderColor = 'color-mix(in srgb, var(--t-accent-line) 60%, transparent)';
               }}
               onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = 'rgba(42,47,69,0.8)';
+                e.currentTarget.style.borderColor = 'var(--t-line)';
               }}
             >
               <span style={{ fontSize: '0.86rem', fontWeight: 700 }}>{PRODUCT_LABELS[p]}</span>
-              <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{PRODUCT_BLURBS[p]}</span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--t-text-dim)' }}>{PRODUCT_BLURBS[p]}</span>
             </button>
           ))}
         </div>
@@ -486,20 +486,20 @@ export function FlowToolbar() {
           flow_config into a CallFlowDoc draft on the canvas. */}
       <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Import a legacy IVR flow">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8', lineHeight: 1.5 }}>
+          <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
             Pick an existing IVR flow to rebuild on the canvas. It loads as a new
             unsaved draft — Save to create a Call Flow (the original IVR is left
             untouched).
           </p>
 
           {legacyIvrQuery.isLoading && (
-            <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Loading IVR flows…</span>
+            <span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)' }}>Loading IVR flows…</span>
           )}
           {legacyIvrQuery.isError && (
-            <span style={{ fontSize: '0.78rem', color: '#ef4444' }}>Failed to load IVR flows.</span>
+            <span style={{ fontSize: '0.78rem', color: 'var(--t-danger-fg)' }}>Failed to load IVR flows.</span>
           )}
           {legacyIvrQuery.data?.length === 0 && (
-            <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>No legacy IVR flows found.</span>
+            <span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)' }}>No legacy IVR flows found.</span>
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '50vh', overflow: 'auto' }}>
@@ -518,23 +518,23 @@ export function FlowToolbar() {
                     padding: '12px 14px',
                     borderRadius: 10,
                     cursor: 'pointer',
-                    color: '#e2e8f0',
-                    background: 'rgba(26,29,39,0.9)',
-                    border: '1px solid rgba(42,47,69,0.8)',
+                    color: 'var(--t-text)',
+                    background: 'var(--t-surface)',
+                    border: '1px solid var(--t-line)',
                     transition: 'border-color 0.15s',
                   }}
                   onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = 'rgba(34,211,238,0.6)';
+                    e.currentTarget.style.borderColor = 'color-mix(in srgb, var(--t-accent-line) 60%, transparent)';
                   }}
                   onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = 'rgba(42,47,69,0.8)';
+                    e.currentTarget.style.borderColor = 'var(--t-line)';
                   }}
                 >
                   <span style={{ fontSize: '0.86rem', fontWeight: 700 }}>
                     {row.name}
                     {!row.is_active ? ' (inactive)' : ''}
                   </span>
-                  <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--t-text-dim)' }}>
                     {row.did ? `DID ${row.did} · ` : ''}
                     {nodeCount} node{nodeCount === 1 ? '' : 's'} · #{row.id}
                   </span>
@@ -595,11 +595,11 @@ function SetupSummary() {
         borderRadius: 9,
         whiteSpace: 'nowrap',
         overflow: 'hidden',
-        background: configured ? 'rgba(34,211,238,0.08)' : 'rgba(26,29,39,0.7)',
-        border: `1px solid ${configured ? 'rgba(34,211,238,0.3)' : 'rgba(42,47,69,0.6)'}`,
+        background: configured ? 'color-mix(in srgb, var(--t-accent-line) 8%, transparent)' : 'var(--t-tint)',
+        border: `1px solid ${configured ? 'color-mix(in srgb, var(--t-accent-line) 30%, transparent)' : 'var(--t-tint)'}`,
       }}
     >
-      <span style={{ fontSize: '0.7rem', color: configured ? '#22d3ee' : '#475569', flexShrink: 0 }}>●</span>
+      <span style={{ fontSize: '0.7rem', color: configured ? 'var(--t-accent-text)' : 'var(--t-line-strong)', flexShrink: 0 }}>●</span>
       <Seg value={customerName} placeholder="Customer" />
       <Sep />
       <Seg value={productName} placeholder="Product" />
@@ -616,7 +616,7 @@ function Seg({ value, placeholder, accent = false }: { value: string | null; pla
       style={{
         fontSize: '0.78rem',
         fontWeight: filled ? 700 : 600,
-        color: filled ? (accent ? '#22d3ee' : '#e2e8f0') : '#475569',
+        color: filled ? (accent ? 'var(--t-accent-text)' : 'var(--t-text)') : 'var(--t-line-strong)',
         overflow: 'hidden',
         textOverflow: 'ellipsis',
         minWidth: 0,
@@ -628,7 +628,7 @@ function Seg({ value, placeholder, accent = false }: { value: string | null; pla
 }
 
 function Sep() {
-  return <span aria-hidden="true" style={{ fontSize: '0.72rem', color: '#475569', flexShrink: 0 }}>·</span>;
+  return <span aria-hidden="true" style={{ fontSize: '0.72rem', color: 'var(--t-text-faint)', flexShrink: 0 }}>·</span>;
 }
 
 /* ─── Actions overflow menu ────────────────────────────────────────────────── */
@@ -684,8 +684,8 @@ function MoreMenu({ items }: { items: MoreItem[] }) {
             gap: 2,
             borderRadius: 12,
             background: 'linear-gradient(180deg, #1c1f2b 0%, #15171f 100%)',
-            border: '1px solid rgba(34,211,238,0.22)',
-            boxShadow: '0 18px 48px -12px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,0,0,0.4)',
+            border: '1px solid color-mix(in srgb, var(--t-accent-line) 22%, transparent)',
+            boxShadow: '0 18px 48px -12px color-mix(in srgb, var(--u-shadow) 70%, transparent), 0 0 0 1px color-mix(in srgb, var(--u-shadow) 40%, transparent)',
           }}
         >
           {items.map((it) => (
@@ -707,13 +707,13 @@ function MoreMenu({ items }: { items: MoreItem[] }) {
                 cursor: it.disabled ? 'not-allowed' : 'pointer',
                 fontSize: '0.8rem',
                 fontWeight: 600,
-                color: it.disabled ? '#475569' : '#e2e8f0',
+                color: it.disabled ? 'var(--t-text-faint)' : 'var(--t-text)',
                 background: 'transparent',
                 border: '1px solid transparent',
                 transition: 'background 0.12s',
               }}
               onMouseEnter={(e) => {
-                if (!it.disabled) e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
+                if (!it.disabled) e.currentTarget.style.background = 'var(--t-hover)';
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = 'transparent';
@@ -740,7 +740,7 @@ function InlineField({ label, children }: { label: string; children: React.React
           fontWeight: 800,
           letterSpacing: '0.06em',
           textTransform: 'uppercase',
-          color: '#4a5568',
+          color: 'var(--t-text-faint)',
           whiteSpace: 'nowrap',
         }}
       >
@@ -756,8 +756,8 @@ const inputStyle: React.CSSProperties = {
   padding: '0 10px',
   borderRadius: 8,
   fontSize: '0.8rem',
-  color: '#e2e8f0',
-  background: '#1e2130',
-  border: '1px solid #2a2f45',
+  color: 'var(--t-text)',
+  background: 'var(--t-surface-raised)',
+  border: '1px solid var(--t-line)',
   outline: 'none',
 };

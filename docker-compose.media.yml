@@ -1,4 +1,4 @@
-# RCF-V1 Production — Media Server VM (FreeSWITCH + Redis)
+# Granite CRAG — Media Server VM (FreeSWITCH + Redis + coturn), multi-VM layout
 # Deploy: docker compose -f docker-compose.media.yml up -d
 #
 # Runs on: VM2 (FreeSWITCH media server)
@@ -13,7 +13,12 @@
 
 services:
   freeswitch:
-    build: ./docker/freeswitch
+    build:
+      context: ./docker/freeswitch
+      args:
+        # Commit of the mod_audio_stream source to build. The image build stops
+        # with instructions when it is empty (docker/freeswitch/Dockerfile).
+        MOD_AUDIO_STREAM_REF: ${MOD_AUDIO_STREAM_REF:-}
     container_name: voip-freeswitch
     network_mode: host
     environment:
@@ -26,6 +31,11 @@ services:
       - DB_PASS=${DB_PASS}
       - REDIS_HOST=${REDIS_HOST:-127.0.0.1}
       - REDIS_PORT=${REDIS_PORT:-6379}
+      # API_HOST / API_PORT = where FreeSWITCH reaches the API (contract C3): the
+      # Services VM address and the port the API is published on there
+      # (API_PUBLISH_PORT on the Services VM, 8088 by default). The same base,
+      # http://API_HOST:API_PORT, is the "internal" webhook base — set the
+      # Services VM's FS_API_BASE_URL to exactly that.
       - API_HOST=${API_HOST}
       - API_PORT=${API_PORT:-8000}
       - HOMER_IP=${HOMER_IP}
@@ -33,13 +43,24 @@ services:
       - HEP_CAPTURE_ID=${HEP_CAPTURE_ID:-200}
       - SBC_PROXY_IP=${SBC_PROXY_IP}
       - SBC_PROXY_IP_FAILOVER=${SBC_PROXY_IP_FAILOVER:-${SBC_PROXY_IP}}
+      # FreeSWITCH accepts SIP from the SBC address(es) ONLY: SBC_PROXY_IP,
+      # SBC_PROXY_IP_FAILOVER and, optionally, one more address the SBC sends
+      # from (for a deployment where SBC_PROXY_IP is a virtual IP). These must
+      # be the addresses the SBCs SEND from (each SBC's SBC_INTERNAL_IP).
+      - SBC_ACL_EXTRA_IP=${SBC_ACL_EXTRA_IP:-}
+      # Required, no default: the entrypoint refuses to start without it.
       - ESL_PASSWORD=${ESL_PASSWORD}
+      # The one non-loopback address allowed to open the Event Socket (the
+      # API). Empty = API_HOST. Must be an IPv4 address.
+      - ESL_API_IP=${ESL_API_IP:-}
       - TEST_MODE=${TEST_MODE:-false}
       # --- UCaaS / unified image (Phase 1-8) ---------------------------------
       # SEC-2: shared secret FS sends as X-Ingest-Secret on the multipart
       # recording/voicemail uploads (lib/rec_notify.lua, lib/vm_notify.lua).
       # MUST match the Services VM API's INGEST_SHARED_SECRET.
-      - INGEST_SHARED_SECRET=${INGEST_SHARED_SECRET}
+      # Also the HTTP Basic password of the directory fetch (softphone sign-in).
+      # Required, >= 32 characters, no default (contract C2).
+      - INGEST_SHARED_SECRET=${INGEST_SHARED_SECRET:?set INGEST_SHARED_SECRET}
       # <Say> TTS engine. Default = Piper (mod_tts_commandline); set TTS_ENGINE=flite
       # to use the built-in flite fallback. Pluggable with no code change.
       - TTS_ENGINE=${TTS_ENGINE:-tts_commandline}
@@ -59,6 +80,18 @@ services:
       # N seconds (bounds PDD); once ringing starts the call may ring to call_timeout.
       # Default 10 per CLAUDE.md — tune after live testing.
       - BRIDGE_PROGRESS_TIMEOUT=${BRIDGE_PROGRESS_TIMEOUT:-10}
+      - RECORDINGS_DIR=${RECORDINGS_DIR:-/media/spool/recordings}
+      # Calls per minute a customer's softphones may place to the PSTN when the
+      # customer row has no cpm_limit.
+      - OUTBOUND_CPM_DEFAULT=${OUTBOUND_CPM_DEFAULT:-30}
+      # true = a 911 dial is answered locally and NEVER routed (sandbox /
+      # staging). Default false here: a deployment that does not set it keeps
+      # full 911 service, and the EMERGENCY_DEFAULT_* floor below applies.
+      - SANDBOX_BLOCK_911=${SANDBOX_BLOCK_911:-false}
+      # true = add the local media hairpin NAT rule (needed only when a TURN
+      # relay on THIS host must reach FreeSWITCH's public media address). See
+      # docker/freeswitch/entrypoint.sh, step 6.
+      - MEDIA_HAIRPIN_DNAT=${MEDIA_HAIRPIN_DNAT:-false}
       # --- E911 / Kari's Law / RAY BAUM's Act (scripts/emergency.lua) --------
       # os.getenv() inside mod_lua reads these from the container env, so they
       # MUST be listed here to reach emergency.lua. All are OPTIONAL with safe
@@ -190,6 +223,11 @@ services:
       - TURN_EXTERNAL_IP=${TURN_EXTERNAL_IP:-${EXTERNAL_SIP_IP}}
       # Deny relaying to RFC1918/loopback/link-local (metadata server included).
       - TURN_DENY_PRIVATE=${TURN_DENY_PRIVATE:-true}
+      # Optional: limit the relay to FreeSWITCH's media address. Set
+      # TURN_RESTRICT_PEERS=true and TURN_ALLOWED_PEER_IPS=<EXTERNAL_RTP_IP> to
+      # stop a holder of TURN credentials from relaying to arbitrary hosts.
+      - TURN_RESTRICT_PEERS=${TURN_RESTRICT_PEERS:-false}
+      - TURN_ALLOWED_PEER_IPS=${TURN_ALLOWED_PEER_IPS:-}
     restart: unless-stopped
 
 networks:

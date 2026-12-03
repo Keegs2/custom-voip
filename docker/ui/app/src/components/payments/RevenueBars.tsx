@@ -65,8 +65,8 @@ export function RevenueBars({ data }: { data: RevenueByRail[] }) {
 
       {grid.map(({ y, value }) => (
         <g key={value}>
-          <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="rgba(255,255,255,0.06)" strokeWidth={1} />
-          <text x={PAD_L - 8} y={y + 4} textAnchor="end" fontSize={9.5} fill="#94a3b8" fontFamily="ui-monospace, monospace">
+          <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="var(--t-line-soft)" strokeWidth={1} />
+          <text x={PAD_L - 8} y={y + 4} textAnchor="end" fontSize={9.5} fill="var(--t-text-dim)" fontFamily="ui-monospace, monospace">
             {value >= 1000 ? `$${Math.round(value / 1000)}k` : fmtDollars(value, 0)}
           </text>
         </g>
@@ -91,7 +91,7 @@ export function RevenueBars({ data }: { data: RevenueByRail[] }) {
             <text x={cx} y={H - 26} textAnchor="middle" fontSize={11} fontWeight={600} fill={meta.color} fontFamily="inherit">
               {meta.short}
             </text>
-            <text x={cx} y={H - 12} textAnchor="middle" fontSize={9} fill="#94a3b8" fontFamily="inherit">
+            <text x={cx} y={H - 12} textAnchor="middle" fontSize={9} fill="var(--t-text-dim)" fontFamily="inherit">
               {r.count} txns
             </text>
           </g>

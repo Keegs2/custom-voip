@@ -16,43 +16,16 @@
  */
 
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { glassSurface, hexToRgba, GLASS } from './glass';
+import { glassSurface, hexToRgba, textTone, GLASS } from './glass';
 
 // ── GlassSheen ─────────────────────────────────────────────────────────────
 // The specular sheen: a soft top gradient + a thin bright edge line. The edge
 // line is white by default; pass `accent` to tint it faintly toward the hue.
 
-export function GlassSheen({ accent }: { accent?: string }) {
-  const edge = accent ? hexToRgba(accent, 0.5) : 'rgba(255,255,255,0.55)';
-  return (
-    <>
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: '46%',
-          background: 'linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0) 100%)',
-          pointerEvents: 'none',
-        }}
-      />
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: '8%',
-          right: '8%',
-          height: 1,
-          background: `linear-gradient(90deg, transparent, ${edge}, transparent)`,
-          opacity: 0.45,
-          pointerEvents: 'none',
-        }}
-      />
-    </>
-  );
+export function GlassSheen(_props: { accent?: string }) {
+  // Production panels carry no specular sheen (the dark panel's soft top
+  // highlight is part of --t-panel-bg / --t-shadow-card). Kept for call sites.
+  return null;
 }
 
 // ── GlassPanel ─────────────────────────────────────────────────────────────
@@ -100,27 +73,12 @@ export function GlassCard({ children, style, accent = GLASS.accent, index = 0, r
       onMouseLeave={() => setHovered(false)}
       style={{
         ...glassSurface({ interactive: true, hovered, accent, radius, blur }),
-        animation: 'glass-rise 0.55s cubic-bezier(0.2,0.7,0.3,1) both',
+        animation: 'glass-rise 0.4s cubic-bezier(0.2,0.7,0.3,1) both',
         animationDelay: `${Math.min(index, 12) * 45}ms`,
         ...style,
       }}
     >
       <GlassSheen accent={accent} />
-      {/* Corner accent glow that warms on hover */}
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          top: -40,
-          left: -40,
-          width: 180,
-          height: 180,
-          borderRadius: '50%',
-          background: `radial-gradient(circle, ${hexToRgba(accent, hovered ? 0.16 : 0.07)} 0%, transparent 70%)`,
-          transition: 'background 0.4s ease',
-          pointerEvents: 'none',
-        }}
-      />
       <div style={{ position: 'relative', zIndex: 1 }}>{children}</div>
     </div>
   );
@@ -147,17 +105,14 @@ export function GlassChip({ label, color = GLASS.textMuted, icon, dot, style }: 
         gap: 6,
         fontSize: '0.62rem',
         fontWeight: 700,
-        color,
+        color: textTone(color),
         background: hexToRgba(color, 0.1),
         border: `1px solid ${hexToRgba(color, 0.28)}`,
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
         borderRadius: 999,
         padding: '4px 10px',
         letterSpacing: '0.06em',
         textTransform: 'uppercase',
         whiteSpace: 'nowrap',
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.10)',
         ...style,
       }}
     >
@@ -168,7 +123,6 @@ export function GlassChip({ label, color = GLASS.textMuted, icon, dot, style }: 
             height: 6,
             borderRadius: '50%',
             background: color,
-            boxShadow: `0 0 6px ${color}`,
             flexShrink: 0,
           }}
         />

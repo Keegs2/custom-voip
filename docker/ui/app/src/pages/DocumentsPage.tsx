@@ -109,7 +109,7 @@ export function DocumentsPage() {
           <div style={{ ...glassColumn(), height: 'auto', alignItems: 'center', padding: '28px 48px', gap: 12, borderRadius: 20 }}>
             <GlassSheen />
             <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-              <Upload size={36} color={GLASS.accent} strokeWidth={1.5} />
+              <Upload size={36} color={GLASS.accentText} strokeWidth={1.5} />
               <div style={{ fontSize: '1rem', fontWeight: 700, color: GLASS.text }}>Drop files to upload</div>
               {doc.selectedFolderId !== null && (
                 <div style={{ fontSize: '0.8rem', color: GLASS.textMuted }}>

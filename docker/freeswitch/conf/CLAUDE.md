@@ -41,11 +41,17 @@ Every configurable value follows the same pattern -- set a default, then overrid
 **API Server:**
 - `api_host`, `api_port` (8000) -- From `API_HOST`/`API_PORT` env vars
 
-**ESL (Phase 4 — no ClueCon):**
-- `esl_password` -- exec-set from `ESL_PASSWORD`; dev fallback `fs_esl_dev_pw` (NEVER `ClueCon`). Consumed by `event_socket.conf.xml` as `$${esl_password}`. entrypoint.sh hard-fails on a literal `ClueCon`. CHANGE IN PRODUCTION.
+**ESL:**
+- `esl_password` -- exec-set from `ESL_PASSWORD`, NO fallback (entrypoint.sh refuses to start when it is unset, empty or `ClueCon`). Consumed by `event_socket.conf.xml`.
+- `esl_api_ip` -- exec-set from `ESL_API_IP`, else `API_HOST`: the one non-loopback address in the `event_socket` ACL.
+
+**Trust / secrets:**
+- `sbc_acl_ip_1..3` -- exec-set from `SBC_PROXY_IP`, `SBC_PROXY_IP_FAILOVER`, `SBC_ACL_EXTRA_IP`: the nodes of the `trusted` ACL.
+- `ingest_shared_secret` -- exec-set from `INGEST_SHARED_SECRET` (no default): HTTP Basic password of the xml_curl directory binding.
+- `pg_pass` -- exec-set from `DB_PASS`, no default.
 
 **WebRTC TLS (mod_verto):**
-- `verto_tls_pem` / `verto_tls_chain` -- exec-set from `VERTO_TLS_PEM`/`VERTO_TLS_CHAIN`; dev defaults are the self-signed `conf/tls/wss.pem` / `conf/tls/wss.crt`. Referenced by `verto.conf.xml` `secure-combined`/`secure-chain`.
+- `verto_tls_pem` / `verto_tls_chain` -- exec-set from `VERTO_TLS_PEM`/`VERTO_TLS_CHAIN`; the default paths are `conf/tls/wss.pem` / `conf/tls/wss.crt`, but NO certificate ships in the repository (git-ignored, and the conf bind mount hides the image's self-signed pair). Referenced by `verto.conf.xml` `secure-combined`/`secure-chain` for the 8083 listener only; the softphone uses nginx `/ws/verto/` -> plain ws 8082. `verto.conf.xml` also sets `detach-timeout-sec=15` (an answered call whose WebSocket dropped is hung up after 15 s; the client does not implement `verto.attach`).
 
 **TTS (Phase 7 — `<Say>` engine):**
 - `tts_engine` / `tts_default_voice` -- exec-set from `TTS_ENGINE`/`TTS_DEFAULT_VOICE`; defaults `tts_commandline` (Piper) / `slt`. NOTE: `handlers/api_voice.lua` reads the **env var** `TTS_ENGINE` directly (os.getenv), not this global — entrypoint.sh exports the same default so they agree. These globals are for parity/visibility. Set `TTS_ENGINE=flite` to fall back to flite. The engine config lives in `autoload_configs/tts_commandline.conf.xml` (`command` → `scripts/bin/piper_tts.sh ${file} ${rate} ${voice} ${text}`; mod_tts_commandline shell-quotes every token, so `${text}` is injection-safe). Piper renders 22050 Hz WAVs; mod_sndfile resamples to the call rate. See docker/freeswitch/CLAUDE.md "Piper neural TTS".
@@ -103,8 +109,8 @@ Context: public (all calls enter public dialplan context)
 - `inbound-late-negotiation=false` -- Disabled for B2BUA/RCF. Late negotiation delays SDP answer and prevents early media/ringback.
 
 **Authentication:**
-- `auth-calls=false` -- Kamailio handles auth. Traffic is trusted via ACL.
-- `apply-inbound-acl=trusted` -- Only accepts traffic from trusted ACL (RFC1918 ranges)
+- `auth-calls=false` -- Kamailio authenticated the caller.
+- `apply-inbound-acl=trusted` -- the `trusted` ACL holds the SBC address(es) ONLY. With `auth-calls=false`, mod_sofia answers 403 to an INVITE from any other source. The external profile has the same ACL. Never widen it.
 
 **High Volume Optimizations:**
 - `inbound-use-callid-as-uuid=true` -- Reduces lookup overhead
@@ -133,11 +139,7 @@ Context: public (all calls enter public dialplan context)
   enable/disable capture, not the ID.)
 - Capture ID 200 distinguishes FreeSWITCH from Kamailio (100) in Homer ladder diagrams.
 
-**Gateways:**
-All carrier gateways are DISABLED (commented out). Outbound calls use `sofia/external/dest@proxy` with `X-Carrier` header instead. The deprecated gateway definitions are kept as documentation of Bandwidth trunk configurations:
-- `carrier_primary` -> Dallas 67.231.2.12 (primary carrier for all products)
-- `carrier_secondary` -> LA 216.82.238.134 (secondary/failover carrier)
-- `test_echo` -> Loopback (still active, for testing)
+**Gateways:** none. Outbound calls use `sofia/external/dest@proxy` with the `X-Carrier` header; the SBC picks the carrier address. (The commented-out gateway definitions and the `test_echo` gateway were removed.)
 
 **Multi-Tenant Domain Handling:**
 `force-register-domain` is NOT set. Each customer registers under `customer_{id}.voiceplatform.local`. FreeSWITCH resolves users via mod_xml_curl. Overlapping extension numbers are supported (Customer A ext 100 != Customer B ext 100).
@@ -192,15 +194,15 @@ Seven ACL lists:
 
 | ACL Name | Default | Purpose |
 |---|---|---|
-| `trusted` | deny | Kamailio SBC, API server, internal services. Allows all RFC1918 + loopback. |
-| `carriers` | deny | Bandwidth signaling IPs: 67.231.2.12, 216.82.238.134. Also Docker 172.28.0.0/16. |
-| `sip_trunks` | deny | Direct customer PBX connections (currently empty; all traffic through Kamailio). |
-| `event_socket` | deny | ESL access control. Allows loopback + all RFC1918 ranges. |
+| `trusted` | deny | The Kamailio SBC address(es) ONLY: `sbc_acl_ip_1..3` (env-driven). `apply-inbound-acl` on both sofia profiles. No loopback, no subnets. |
+| `carriers` | deny | Empty; not referenced (carriers never talk to FreeSWITCH directly). |
+| `sip_trunks` | deny | Empty; not referenced (customer PBXs authenticate at the SBC). |
+| `event_socket` | deny | Loopback (fs_cli, healthcheck) + `esl_api_ip` (the API). |
 | `loopback.auto` | deny | 127.0.0.0/8 and ::1/128 only. Used as `local-network-acl` on both profiles. |
 | `blocked` | allow | Known bad actors (default-allow, deny specific CIDRs). |
 | `domains` | deny | Legacy compatibility. Internal ranges only. |
 
-**Production TODO:** Replace broad RFC1918 ranges with specific VM IPs.
+The addresses come from the environment through `freeswitch.xml` globals; there is no subnet in any list.
 
 ---
 
@@ -209,22 +211,24 @@ Seven ACL lists:
 Dynamic directory provisioning via HTTP POST to the API server.
 
 ```xml
-gateway-url: http://$${api_host}:$${api_port}/freeswitch/directory
-bindings: directory
+gateway-url: http://$${api_host}:$${api_port}/freeswitch/directory   (bindings="directory" ATTRIBUTE)
+gateway-credentials: freeswitch:$${ingest_shared_secret}             (auth-scheme basic)
 method: POST
 timeout: 3 seconds
 ```
+
+The section mask is the `bindings` attribute of the `gateway-url` param. A separate param named `bindings` is ignored by mod_xml_curl, and a binding with no mask is consulted for EVERY section (configuration, dialplan, phrases).
 
 **How it works:**
 1. FreeSWITCH needs to authenticate a user (REGISTER, INVITE) or resolve a `user/` dial string
 2. POSTs to API with SIP request details (domain, user, etc.)
 3. API extracts customer_id from domain (`customer_{id}.voiceplatform.local`)
 4. API returns FreeSWITCH-compatible XML with user params/variables
-5. If user not found, returns empty `<section/>` and FS falls back to static directory
+5. Unknown user/domain, disabled extension, suspended customer or a request without the Basic credentials: HTTP 200 with a "not found" result. There is NO static user to fall back to.
 
 **Performance:** API caches directory lookups in Redis (30s TTL) to avoid hitting PostgreSQL on every REGISTER refresh.
 
-**Failure mode:** If API unreachable (3s timeout), FS falls back to static directory XML (default.xml with test extensions 1001-1003).
+**Failure mode:** If the API is unreachable (3s timeout) the lookup fails and the softphone login / extension dial is refused. The static directory has no users.
 
 ---
 
@@ -234,6 +238,8 @@ Posts JSON CDR data to FastAPI after every completed call.
 
 ```
 URL: http://$${api_host}:$${api_port}/v1/cdrs/ingest
+Auth: HTTP Basic, user "freeswitch", password = the ingest shared secret
+      (cred + auth-scheme=basic; mod_json_cdr cannot send X-Ingest-Secret)
 Timeout: 5 seconds
 Retries: 2 (with 2s delay)
 ```
@@ -253,17 +259,16 @@ Single file containing three contexts:
 
 ### Context: `default` (registered users + UCaaS local features)
 
-For registered UCaaS/Verto users and local testing. UCaaS local features (unified
-graft) fire ONLY for registered users dialing short/star codes — carrier RCF
-traffic uses E.164 in the `public` context and never matches them. Contains:
-- **local_extension** -- 2-6 digit dialing, multi-tenant (`verto.rtc/...|user/...`), voicemail on no-answer
-- **voicemail_check** -- `*97` (mod_voicemail check, storage on `/media/spool/voicemail`)
-- **conference_room / conference_room_pin** -- `*88<room>[P<pin>]` (mod_conference, `@video` profile, customer-namespaced rooms)
-- **valet_park / valet_unpark** -- `*58XX` / `*59XX` (mod_valet_parking)
-1. **test_rcf_did** -- `555XXXX` pattern transfers to public context for Lua routing
-2. **echo_test_default** -- `9196` echo test
-3. **default_outbound** -- PSTN calls from registered users. Normalizes to E.164, runs `lookup_user_did.lua` for caller ID, bridges via `sofia/external/dest@sbc_proxy_ip:5060` with X-Carrier header. Primary=primary (Dallas), failover=secondary (LA).
-4. **default_catchall** -- `.*` final fallback in the default context: logs the unmatched number, plays a reorder tone, and hangs up NO_ROUTE_DESTINATION.
+Calls from signed-in softphones (mod_verto). Every extension that reaches another party is gated on the channel variables the DIRECTORY sets (`customer_id`, `customer_domain`); a channel without them falls to the catch-all. FreeSWITCH has no default operator for channel variables: a fallback is a condition, never a colon-dash form. Contains, in order:
+- **emergency_911** -- 911 / 933 -> `emergency.lua` (first; no gate)
+- **local_extension** -- 2-6 digits -> `verto.rtc/$1@${customer_domain}` (no `user/` leg: there are no SIP-registered extensions), voicemail on no-answer
+- **voicemail_check** -- `*97` -> the caller's own mailbox (`effective_caller_id_number` from the directory)
+- **conference_room** -- `*88<room>` or `*88<room>*<pin>` -> `conference_join.lua` (room looked up per customer, PIN checked against the API-stored value, joins `room_<cid>_<room>@video+flags{...}`)
+- **valet_park / valet_unpark** -- `*58XX` / `*59XX`, one lot per customer (`valet_<customer_id>`)
+- **echo_test_default** -- `9196`
+- **api_test_loopback** -- the loopback B-leg of an API TEST_MODE originate: answered with a tone, never bridged
+- **default_outbound** -- NANP numbers only -> `default_outbound.lua` (the toll-fraud gate + carrier bridge)
+- **default_catchall** -- reorder tone, NO_ROUTE_DESTINATION
 
 ### Context: `public` (carrier/external traffic)
 
@@ -285,11 +290,7 @@ Primary context. Processing order:
    `outbound_api.lua` directly to the A-leg. See
    `scripts/CLAUDE.md` → "outbound_api.lua".
 
-3. **Trunk header debug** (`continue=true`): Non-terminating `^(.*)$` extension that logs the inbound X-Trunk-ID header variants (debugging header casing). Falls through to the next extension.
-
-4. **Trunk outbound from Kamailio**: Matches `sip_h_X-Trunk-ID` regex `^\s*\d+\s*$`. Copies X-Trunk-ID, X-Customer-ID, X-Max-Channels headers to channel variables. Runs `trunk_outbound.lua`.
-
-5. **Trunk outbound legacy**: Matches `trunk_id` channel variable (set by earlier dialplan logic).
+3. **Trunk outbound from Kamailio**: first condition `${acl(${network_addr} trusted)}` must be `true` (the request came from the SBC), then `sip_h_X-Trunk-ID` regex `^\s*\d+\s*$`. Copies X-Trunk-ID, X-Customer-ID, X-Max-Channels to channel variables. Runs `trunk_outbound.lua`. (The header-debug extension, the legacy `trunk_id`-variable extension and `local_extension_public` were removed.)
 
 6. **Inbound handler** (main routing): Matches `^(\+?1?\d{10,15})$`. Sets direction=inbound, runs `inbound_router.lua`. If Lua returns without completing, responds 503 (not 404 -- DID may exist but service unavailable).
 
@@ -297,9 +298,9 @@ Primary context. Processing order:
 
 8. **Star codes**: `*XX` to `*XXXX` -> 404 (placeholder)
 
-9. **Emergency 911**: Routes 911/933 through Kamailio via external profile with failover.
+9. **Catchall**: Everything unmatched -> 404
 
-10. **Catchall**: Everything unmatched -> 404
+(Emergency 911/933 is the FIRST extension of this context, see `emergency.lua`.)
 
 ### Context: `features`
 
@@ -311,16 +312,7 @@ Transfers all calls back to public context. Used for attended transfer parking.
 
 ## Directory Structure (`conf/directory/default.xml`)
 
-Static directory for local testing. Domain: `$${domain}` (voiceplatform.local).
-
-Three test extensions pre-configured:
-- 1001, 1002, 1003 -- password `test1234`
-- Context: `default`
-- Voicemail enabled (mod_voicemail IS loaded on the unified image)
-
-The dial-string template uses `${sofia_contact(*/${dialed_user}@${dialed_domain})}` for reaching registered users.
-
-Dynamic directory (production UCaaS extensions) is served by mod_xml_curl from the API server. Static directory is fallback only.
+Intentionally EMPTY of users: it only keeps the directory section well formed and defines the dial-string for the base domain. Every extension is served by mod_xml_curl from the API (domain `customer_<id>.voiceplatform.local`, user id = extension, password = `extensions.sip_password`). The static test users 1001-1003 and their shared password were deleted. Do not add users here.
 
 ---
 

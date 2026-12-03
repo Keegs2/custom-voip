@@ -29,7 +29,7 @@ export const programmableVoiceGuide: ProductGuideData = {
 
   plainEnglish: (
     <>
-      Programmable Voice lets you control phone calls with code. When someone calls your number, Shale asks{' '}
+      Programmable Voice lets you control phone calls with code. When someone calls your number, CRAG asks{' '}
       <B>your</B> server what to do — say something, play audio, gather digits, connect the call, record it, run a
       menu — and does it. It's how you build phone apps: appointment reminders, IVRs, click-to-call,
       notifications, surveys.
@@ -77,8 +77,8 @@ export const programmableVoiceGuide: ProductGuideData = {
 
   howItWorks: (
     <>
-      You point a number's <B>voice URL</B> at your server. When a call comes in, Shale POSTs the call details to
-      your URL; you respond with XML instructions; Shale executes them and calls back for the next step. Outbound
+      You point a number's <B>voice URL</B> at your server. When a call comes in, CRAG POSTs the call details to
+      your URL; you respond with XML instructions; CRAG executes them and calls back for the next step. Outbound
       is the mirror image: you originate a call via the REST API and drive it the same way.
     </>
   ),
@@ -127,8 +127,8 @@ export const programmableVoiceGuide: ProductGuideData = {
                 fontSize: '0.74rem',
                 fontWeight: 700,
                 color: ACCENT,
-                background: 'rgba(192,132,252,0.1)',
-                border: '1px solid rgba(192,132,252,0.28)',
+                background: 'color-mix(in srgb, var(--t-violet) 10%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--t-violet) 28%, transparent)',
                 borderRadius: 6,
                 padding: '4px 9px',
               }}
@@ -139,7 +139,7 @@ export const programmableVoiceGuide: ProductGuideData = {
         </div>
 
         <H3>Answer an inbound call</H3>
-        <P>Shale POSTs the call to your voice URL; respond with XML instructions.</P>
+        <P>CRAG POSTs the call to your voice URL; respond with XML instructions.</P>
         <CodeBlock
           label="your server → xml response"
           code={`<?xml version="1.0" encoding="UTF-8"?>

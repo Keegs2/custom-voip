@@ -20,9 +20,9 @@ const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 // Shared frosted column fill — translucent so the ambient blobs read through,
 // with a subtle vertical sheen + a darkening scrim at the base for contrast.
 const COLUMN_FILL =
-  'linear-gradient(180deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.012) 45%, rgba(8,10,16,0.32) 100%)';
+  'linear-gradient(180deg, var(--t-hover) 0%, var(--t-hover) 45%, var(--t-surface-sunken) 100%)';
 const COLUMN_BLUR = 'blur(22px) saturate(155%)';
-const HAIRLINE = '1px solid rgba(255,255,255,0.08)';
+const HAIRLINE = '1px solid var(--t-pressed)';
 
 // ── Layout shell ─────────────────────────────────────────────────────────────
 
@@ -61,7 +61,7 @@ export const railColumn: CSSProperties = {
 
 export const railHeader: CSSProperties = {
   padding: '20px 18px 14px',
-  borderBottom: '1px solid rgba(255,255,255,0.06)',
+  borderBottom: '1px solid var(--t-line-soft)',
 };
 
 export const railTitle: CSSProperties = {
@@ -95,7 +95,7 @@ export const railFolders: CSSProperties = {
 
 export const railAdmin: CSSProperties = {
   padding: '12px',
-  borderTop: '1px solid rgba(255,255,255,0.06)',
+  borderTop: '1px solid var(--t-line-soft)',
 };
 
 // ── Mailbox switcher ────────────────────────────────────────────────────────
@@ -129,10 +129,10 @@ export const switcherMenu: CSSProperties = {
   left: 0,
   right: 0,
   zIndex: 30,
-  background: 'rgba(18,21,30,0.92)',
-  border: '1px solid rgba(255,255,255,0.12)',
+  background: 'var(--t-surface)',
+  border: '1px solid var(--t-line)',
   borderRadius: 12,
-  boxShadow: '0 18px 48px -12px rgba(0,0,0,0.7)',
+  boxShadow: '0 18px 48px -12px color-mix(in srgb, var(--u-shadow) 70%, transparent)',
   overflow: 'hidden',
   maxHeight: 280,
   overflowY: 'auto',
@@ -183,7 +183,7 @@ export function folderCount(active: boolean): CSSProperties {
     fontWeight: 700,
     padding: '1px 7px',
     borderRadius: 6,
-    background: active ? hexToRgba(ACCENT, 0.26) : 'rgba(255,255,255,0.06)',
+    background: active ? hexToRgba(ACCENT, 0.26) : 'var(--t-pressed)',
     color: active ? ACCENT : GLASS.textFaint,
   };
 }
@@ -204,7 +204,7 @@ export const listColumn: CSSProperties = {
 
 export const listSearchWrap: CSSProperties = {
   padding: '16px 16px',
-  borderBottom: '1px solid rgba(255,255,255,0.06)',
+  borderBottom: '1px solid var(--t-line-soft)',
 };
 
 export function searchField(focused: boolean): CSSProperties {
@@ -215,11 +215,11 @@ export function searchField(focused: boolean): CSSProperties {
     gap: 8,
     padding: '9px 12px',
     borderRadius: 11,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(ACCENT, 0.45) : 'rgba(255,255,255,0.1)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(ACCENT, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(ACCENT, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+      ? `0 0 0 3px ${hexToRgba(ACCENT, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     transition: 'border-color 0.16s, box-shadow 0.16s',
   };
 }
@@ -249,7 +249,7 @@ export function messageRow(selected: boolean, read: boolean): CSSProperties {
     width: '100%',
     textAlign: 'left',
     padding: '13px 16px',
-    borderBottom: '1px solid rgba(255,255,255,0.045)',
+    borderBottom: '1px solid var(--t-line-soft)',
     borderLeft: `2px solid ${selected ? ACCENT : 'transparent'}`,
     background: selected
       ? hexToRgba(ACCENT, 0.14)
@@ -334,14 +334,14 @@ export const readingColumn: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   background:
-    'linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(8,10,16,0.18) 60%, rgba(8,10,16,0.36) 100%)',
+    'linear-gradient(180deg, var(--t-hover) 0%, var(--t-surface-sunken) 60%, var(--t-surface-sunken) 100%)',
   backdropFilter: 'blur(14px) saturate(140%)',
   WebkitBackdropFilter: 'blur(14px) saturate(140%)',
 };
 
 export const readingHeader: CSSProperties = {
   padding: '22px 28px',
-  borderBottom: '1px solid rgba(255,255,255,0.07)',
+  borderBottom: '1px solid var(--t-line-soft)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -352,11 +352,11 @@ export const readingHeader: CSSProperties = {
 export const readingTitle: CSSProperties = {
   fontSize: '1.05rem',
   fontWeight: 700,
-  color: '#f1f5f9',
+  color: 'var(--t-text)',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  textShadow: '0 1px 10px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const readingSub: CSSProperties = {
@@ -380,7 +380,7 @@ export const readingBody: CSSProperties = {
 
 export const readingActions: CSSProperties = {
   padding: '16px 28px',
-  borderTop: '1px solid rgba(255,255,255,0.07)',
+  borderTop: '1px solid var(--t-line-soft)',
   display: 'flex',
   gap: 10,
   flexShrink: 0,
@@ -395,12 +395,12 @@ export function actionBtn(opts: { active?: boolean; danger?: boolean; disabled?:
     ? hexToRgba(GLASS.danger, 0.28)
     : active
       ? hexToRgba(ACCENT, 0.42)
-      : 'rgba(255,255,255,0.1)';
+      : 'var(--t-pressed)';
   const bg = danger
     ? hexToRgba(GLASS.danger, 0.1)
     : active
       ? hexToRgba(ACCENT, 0.16)
-      : 'rgba(255,255,255,0.04)';
+      : 'var(--t-hover)';
   return {
     display: 'inline-flex',
     alignItems: 'center',
@@ -432,7 +432,7 @@ export const transcriptLabel: CSSProperties = {
 };
 
 export const transcriptText: CSSProperties = {
-  color: '#cbd5e0',
+  color: 'var(--t-text)',
   fontSize: '0.88rem',
   lineHeight: 1.7,
   margin: 0,
@@ -504,7 +504,7 @@ export const newMailboxCta: CSSProperties = {
   borderRadius: 11,
   border: 'none',
   background: `linear-gradient(135deg, ${ACCENT} 0%, ${hexToRgba(ACCENT, 0.78)} 100%)`,
-  color: '#fff',
+  color: 'var(--t-text-on-accent)',
   fontSize: '0.82rem',
   fontWeight: 700,
   cursor: 'pointer',

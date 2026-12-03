@@ -46,7 +46,7 @@ export function GlassTrunkCard({
             <span style={trunkName}>{trunk.trunk_name}</span>
             <GlassChip
               label={trunk.enabled ? 'Active' : 'Disabled'}
-              color={trunk.enabled ? GLASS.accent : GLASS.danger}
+              color={trunk.enabled ? GLASS.accentText : GLASS.danger}
               dot
             />
             <span style={authPill(accent)}>{trunk.auth_type} auth</span>

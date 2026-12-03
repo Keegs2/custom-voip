@@ -83,12 +83,14 @@ describe("UCaaS inbound: DID resolves to an extension", function()
         assert.are.equal("13", rec.set_map["customer_id"])
     end)
 
-    it("bridges to the extension on the customer-scoped domain (verto + user fallback)", function()
+    it("bridges to the extension's softphone on the customer-scoped domain", function()
         assert.are.equal(1, #rec.bridges)
         local b = rec.bridges[1]
-        assert.is_true(contains(b, "verto.rtc/100@customer_13.voiceplatform.local"))
-        assert.is_true(contains(b, "user/100@customer_13.voiceplatform.local"))
-        assert.is_true(contains(b, "call_timeout=30"))
+        assert.are.equal(
+            "{ignore_early_media=false,call_timeout=30}verto.rtc/100@customer_13.voiceplatform.local", b)
+        -- no user/ leg: there are no SIP-registered extensions and the
+        -- directory carries no dial-string for one
+        assert.is_false(contains(b, "user/"))
     end)
 
     it("marks the call lua_routed so the dialplan fallback won't 404", function()

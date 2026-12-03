@@ -58,8 +58,8 @@ function NavIconButton({
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.color = GLASS.textMuted;
-        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.10)';
-        e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
+        e.currentTarget.style.borderColor = 'var(--t-line)';
+        e.currentTarget.style.background = 'var(--t-hover)';
       }}
     >
       {children}

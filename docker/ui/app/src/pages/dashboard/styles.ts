@@ -39,24 +39,36 @@ export const heroWrap: CSSProperties = {
   paddingBottom: 8,
 };
 
-export const heroImageWrap: CSSProperties = {
-  position: 'relative',
-  marginBottom: 28,
-  overflow: 'hidden',
-  borderRadius: 16,
+/** The CRAG mark + wordmark lockup (transparent mark; no backing plate). */
+export const heroLockup: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 20,
+  marginBottom: 32,
 };
 
-export const heroImage: CSSProperties = {
-  width: 320,
-  height: 'auto',
+export const heroMark: CSSProperties = {
+  width: 96,
+  height: 96,
   display: 'block',
+  objectFit: 'contain',
 };
 
-export const heroScanLine: CSSProperties = {
-  position: 'absolute',
-  inset: 0,
-  background: 'linear-gradient(180deg, transparent 0%, rgba(96,165,250,0.06) 50%, transparent 100%)',
-  pointerEvents: 'none',
+/** The sidebar wordmark's face (Archivo, wide), set at hero size. */
+export const heroWordmark: CSSProperties = {
+  fontFamily: '"Archivo", "IBM Plex Sans", sans-serif',
+  fontWeight: 800,
+  fontStretch: '125%',
+  fontSize: 'clamp(1.5rem, 4.2vw, 2.4rem)',
+  letterSpacing: '0.18em',
+  lineHeight: 1,
+  color: GLASS.text,
+  whiteSpace: 'nowrap',
+};
+
+export const heroWordmarkDim: CSSProperties = {
+  fontWeight: 600,
+  color: GLASS.textMuted,
 };
 
 export const heroTitle: CSSProperties = {
@@ -66,11 +78,11 @@ export const heroTitle: CSSProperties = {
   letterSpacing: '-0.03em',
   lineHeight: 1.18,
   margin: '0 0 16px',
-  textShadow: '0 2px 24px rgba(0,0,0,0.5)',
+  textShadow: '0 2px 24px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const heroTitleAccent: CSSProperties = {
-  color: GLASS.accent,
+  color: GLASS.accentText,
 };
 
 export const heroSubtitle: CSSProperties = {
@@ -88,7 +100,7 @@ export const sectionLabel: CSSProperties = {
   fontWeight: 700,
   letterSpacing: '0.14em',
   textTransform: 'uppercase',
-  color: GLASS.accent,
+  color: GLASS.accentText,
   marginBottom: 16,
   opacity: 0.85,
 };
@@ -117,7 +129,7 @@ export function productIconBox(accent: string, hovered: boolean): CSSProperties 
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    color: hovered ? '#bfdbfe' : accent,
+    color: hovered ? 'var(--t-accent-text)' : accent,
     background: `linear-gradient(135deg, ${hexToRgba(accent, hovered ? 0.26 : 0.16)} 0%, ${hexToRgba(accent, 0.07)} 100%)`,
     border: `1px solid ${hexToRgba(accent, hovered ? 0.42 : 0.26)}`,
     transition: 'background 0.22s ease, border-color 0.22s ease, color 0.22s ease',
@@ -217,7 +229,7 @@ export function capabilityIconBox(accent: string, hovered: boolean): CSSProperti
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
-    color: hovered ? '#93c5fd' : accent,
+    color: hovered ? 'var(--t-accent-text)' : accent,
     background: `linear-gradient(135deg, ${hexToRgba(accent, hovered ? 0.22 : 0.14)} 0%, ${hexToRgba(accent, 0.06)} 100%)`,
     border: `1px solid ${hexToRgba(accent, hovered ? 0.35 : 0.2)}`,
     transition: 'background 0.25s ease, border-color 0.25s ease, color 0.25s ease',
@@ -266,17 +278,17 @@ export function ctaButton(hovered: boolean, accent = GLASS.accent): CSSPropertie
     borderRadius: 12,
     border: 'none',
     background: hovered
-      ? `linear-gradient(135deg, ${hexToRgba(accent, 1)} 0%, #2563eb 100%)`
-      : `linear-gradient(135deg, ${accent} 0%, #2563eb 100%)`,
-    color: '#fff',
+      ? `linear-gradient(135deg, ${hexToRgba(accent, 1)} 0%, var(--t-accent-hover) 100%)`
+      : `linear-gradient(135deg, ${accent} 0%, var(--t-accent-hover) 100%)`,
+    color: 'var(--t-text-strong)',
     fontSize: '0.9rem',
     fontWeight: 700,
     cursor: 'pointer',
     letterSpacing: '-0.01em',
     fontFamily: 'inherit',
     boxShadow: hovered
-      ? `0 0 30px -4px ${hexToRgba(accent, 0.6)}, 0 8px 24px -8px rgba(0,0,0,0.45)`
-      : `0 6px 22px -8px ${hexToRgba(accent, 0.45)}, 0 4px 16px -6px rgba(0,0,0,0.35)`,
+      ? `0 0 30px -4px ${hexToRgba(accent, 0.6)}, 0 8px 24px -8px color-mix(in srgb, var(--u-shadow) 45%, transparent)`
+      : `0 6px 22px -8px ${hexToRgba(accent, 0.45)}, 0 4px 16px -6px color-mix(in srgb, var(--u-shadow) 35%, transparent)`,
     transform: hovered ? 'scale(1.02)' : 'scale(1)',
     transition: 'all 0.2s ease',
   };

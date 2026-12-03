@@ -53,14 +53,20 @@ function BigMetric({ label, value, sub, color }: { label: string; value: string;
   );
 }
 
-export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => void }) {
+/**
+ * `isAdmin` decides whether the platform-internal fields are shown: carrier,
+ * traffic grade, rate and cost. The API does not send them to a customer
+ * (tenant redaction), and this panel does not render their rows for one —
+ * a customer never sees a "Carrier Used —" or a "Billing" block.
+ */
+export function CallDetailPanel({ cdr, isAdmin, onClose }: { cdr: Cdr; isAdmin: boolean; onClose: () => void }) {
   const { detail: d, isLoading } = useCdrDetail(cdr);
 
   const sipCodeStr = d.sip_code != null ? String(d.sip_code) : null;
   const billableFmt = d.billable_seconds > 0 ? fmtDuration(d.billable_seconds) : '—';
   const costFmt = d.total_cost != null ? `$${d.total_cost.toFixed(4)}` : '—';
   const rateFmt = d.rate_per_min != null ? `$${d.rate_per_min.toFixed(4)}/min` : '—';
-  const dirColor = d.direction === 'inbound' ? GLASS.accent : '#c084fc';
+  const dirColor = d.direction === 'inbound' ? GLASS.accent : 'var(--t-violet)';
 
   return (
     <div onClick={onClose} style={drawerOverlay}>
@@ -76,7 +82,7 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
 
         {/* Loading indicator */}
         {isLoading && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 26px', fontSize: '0.75rem', color: GLASS.textMuted, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 26px', fontSize: '0.75rem', color: GLASS.textMuted, borderBottom: '1px solid var(--t-line-soft)' }}>
             <span style={spinnerRing()} /> Fetching full detail…
           </div>
         )}
@@ -94,7 +100,7 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
 
           <PanelSection title="Call Info">
             <DetailRow label="UUID" value={d.uuid} mono />
-            <DetailRow label="Direction" value={<span style={{ padding: '1px 8px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 700, background: `${dirColor}26`, color: dirColor }}>{d.direction}</span>} />
+            <DetailRow label="Direction" value={<span style={{ padding: '1px 8px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 700, background: `color-mix(in srgb, ${dirColor} 15%, transparent)`, color: dirColor }}>{d.direction}</span>} />
             <DetailRow label="Product Type" value={d.product_type} />
             <DetailRow label="Trunk ID" value={d.trunk_id} mono />
             <DetailRow label="Caller ID" value={d.caller_id} mono />
@@ -106,8 +112,8 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
             <DetailRow label="Billable Duration" value={billableFmt} />
             <DetailRow label="Hangup Cause" value={d.hangup_cause} mono />
             <DetailRow label="SIP Code" value={sipCodeStr} />
-            <DetailRow label="Carrier Used" value={d.carrier_used} />
-            <DetailRow label="Traffic Grade" value={d.traffic_grade} />
+            {isAdmin && <DetailRow label="Carrier Used" value={d.carrier_used} />}
+            {isAdmin && <DetailRow label="Traffic Grade" value={d.traffic_grade} />}
           </PanelSection>
 
           {(d.mos != null || d.r_factor != null || d.flaw_total != null || d.packet_loss_pct != null) && (
@@ -126,7 +132,7 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
             <PanelSection title="RTP Statistics">
               {(d.rtp_audio_in_raw_bytes != null || d.rtp_audio_in_packet_count != null) && (
                 <div style={{ marginBottom: 10 }}>
-                  <div style={{ ...rtpGroupLabel, color: GLASS.accent }}>Audio In (from carrier)</div>
+                  <div style={{ ...rtpGroupLabel, color: GLASS.accentText }}>Audio In (from carrier)</div>
                   {d.rtp_audio_in_raw_bytes != null && <DetailRow label="Raw Bytes" value={fmtBytes(d.rtp_audio_in_raw_bytes)} />}
                   {d.rtp_audio_in_media_bytes != null && <DetailRow label="Media Bytes" value={fmtBytes(d.rtp_audio_in_media_bytes)} />}
                   {d.rtp_audio_in_packet_count != null && <DetailRow label="Packets" value={d.rtp_audio_in_packet_count.toLocaleString()} />}
@@ -135,7 +141,7 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
               )}
               {(d.rtp_audio_out_raw_bytes != null || d.rtp_audio_out_packet_count != null) && (
                 <div style={{ marginBottom: 10 }}>
-                  <div style={{ ...rtpGroupLabel, color: '#c084fc' }}>Audio Out (to carrier)</div>
+                  <div style={{ ...rtpGroupLabel, color: 'var(--t-violet)' }}>Audio Out (to carrier)</div>
                   {d.rtp_audio_out_raw_bytes != null && <DetailRow label="Raw Bytes" value={fmtBytes(d.rtp_audio_out_raw_bytes)} />}
                   {d.rtp_audio_out_media_bytes != null && <DetailRow label="Media Bytes" value={fmtBytes(d.rtp_audio_out_media_bytes)} />}
                   {d.rtp_audio_out_packet_count != null && <DetailRow label="Packets" value={d.rtp_audio_out_packet_count.toLocaleString()} />}
@@ -143,7 +149,7 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
               )}
               {(d.jitter_min_ms != null || d.jitter_max_ms != null || d.jitter_avg_ms != null) && (
                 <div style={{ marginBottom: 10 }}>
-                  <div style={{ ...rtpGroupLabel, color: GLASS.warning }}>Jitter</div>
+                  <div style={{ ...rtpGroupLabel, color: GLASS.warningText }}>Jitter</div>
                   {d.jitter_min_ms != null && <DetailRow label="Min" value={`${d.jitter_min_ms.toFixed(2)}ms`} />}
                   {d.jitter_max_ms != null && <DetailRow label="Max" value={`${d.jitter_max_ms.toFixed(2)}ms`} />}
                   {d.jitter_avg_ms != null && <DetailRow label="Avg (mean interval)" value={`${d.jitter_avg_ms.toFixed(2)}ms`} />}
@@ -154,7 +160,7 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
               )}
               {(d.read_codec != null || d.write_codec != null) && (
                 <div>
-                  <div style={{ ...rtpGroupLabel, color: GLASS.success }}>Codecs</div>
+                  <div style={{ ...rtpGroupLabel, color: GLASS.successText }}>Codecs</div>
                   {d.read_codec != null && <DetailRow label="Read Codec" value={d.read_codec} mono />}
                   {d.write_codec != null && <DetailRow label="Write Codec" value={d.write_codec} mono />}
                 </div>
@@ -162,10 +168,12 @@ export function CallDetailPanel({ cdr, onClose }: { cdr: Cdr; onClose: () => voi
             </PanelSection>
           )}
 
-          <PanelSection title="Billing">
-            <DetailRow label="Rate / Min" value={rateFmt} />
-            <DetailRow label="Total Cost" value={costFmt} />
-          </PanelSection>
+          {isAdmin && (
+            <PanelSection title="Billing">
+              <DetailRow label="Rate / Min" value={rateFmt} />
+              <DetailRow label="Total Cost" value={costFmt} />
+            </PanelSection>
+          )}
         </div>
       </div>
     </div>

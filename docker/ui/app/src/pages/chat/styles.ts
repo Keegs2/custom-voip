@@ -100,7 +100,7 @@ export function placeholderIcon(pulse: boolean): CSSProperties {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    color: GLASS.accent,
+    color: GLASS.accentText,
     background: `linear-gradient(135deg, ${hexToRgba(GLASS.accent, 0.16)} 0%, ${hexToRgba(GLASS.accentSecondary, 0.1)} 100%)`,
     border: `1px solid ${hexToRgba(GLASS.accent, 0.22)}`,
     boxShadow: `0 0 40px ${hexToRgba(GLASS.accent, 0.14)}`,
@@ -114,7 +114,7 @@ export const placeholderTitle: CSSProperties = {
   color: GLASS.text,
   letterSpacing: '-0.02em',
   marginBottom: 8,
-  textShadow: '0 1px 12px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const placeholderBody: CSSProperties = {
@@ -122,7 +122,7 @@ export const placeholderBody: CSSProperties = {
   color: GLASS.textMuted,
   lineHeight: 1.65,
   maxWidth: 300,
-  textShadow: '0 1px 8px rgba(0,0,0,0.45)',
+  textShadow: '0 1px 8px color-mix(in srgb, var(--u-shadow) 45%, transparent)',
 };
 
 export function newChatBtn(hovered: boolean): CSSProperties {
@@ -134,7 +134,7 @@ export function newChatBtn(hovered: boolean): CSSProperties {
     borderRadius: 12,
     border: 'none',
     background: `linear-gradient(135deg, ${hexToRgba(GLASS.accent, 0.95)} 0%, ${GLASS.accent} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.875rem',
     fontWeight: 700,
     fontFamily: 'inherit',

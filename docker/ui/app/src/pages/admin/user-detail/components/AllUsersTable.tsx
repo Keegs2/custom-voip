@@ -31,9 +31,9 @@ export function AllUsersTable({ users, searchTerm, onSelectUser }: AllUsersTable
   }
 
   return (
-    <div style={{ borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)', overflow: 'hidden' }}>
+    <div style={{ borderRadius: 12, border: '1px solid var(--t-line-soft)', overflow: 'hidden' }}>
       {/* Row count label */}
-      <div style={{ padding: '9px 16px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ padding: '9px 16px', borderBottom: '1px solid var(--t-line-soft)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ fontSize: '0.68rem', color: GLASS.textMuted, textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>
           {filtered.length} user{filtered.length !== 1 ? 's' : ''}
           {term.length > 0 && users.length !== filtered.length && (
@@ -61,7 +61,7 @@ export function AllUsersTable({ users, searchTerm, onSelectUser }: AllUsersTable
                   onClick={() => onSelectUser(u.id)}
                   onMouseEnter={() => setHoveredRow(u.id)}
                   onMouseLeave={() => setHoveredRow(null)}
-                  style={{ background: isHovered ? 'rgba(255,255,255,0.04)' : 'transparent', cursor: 'pointer', transition: 'background 0.1s' }}
+                  style={{ background: isHovered ? 'var(--t-hover)' : 'transparent', cursor: 'pointer', transition: 'background 0.1s' }}
                 >
                   <td style={{ ...tableTd, whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
@@ -70,8 +70,8 @@ export function AllUsersTable({ users, searchTerm, onSelectUser }: AllUsersTable
                           width: 28,
                           height: 28,
                           borderRadius: 8,
-                          background: `${avatarColor}22`,
-                          border: `1px solid ${avatarColor}44`,
+                          background: `color-mix(in srgb, ${avatarColor} 13%, transparent)`,
+                          border: `1px solid color-mix(in srgb, ${avatarColor} 27%, transparent)`,
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',

@@ -4,13 +4,28 @@ Multi-tenant: every read/write is scoped to the caller's customer_id. Admins
 (customer_filter=None) may operate across customers and may target an explicit
 customer via the create payload / list filter.
 """
+import re
+
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import Optional
 from db import database as db
 from auth.dependencies import get_current_user, get_customer_filter
+from services import hosted_flows
+from services import number_ownership
+from services.tenant_redaction import redact_customer_fields
+from services.validators import UnsafeValueError, validate_callback_url
 
 router = APIRouter()
+
+_DID_RE = re.compile(r"^\+?[0-9]{3,20}\Z", re.ASCII)
+
+
+def _validate_did(v: str) -> str:
+    v = (v or "").strip()
+    if not _DID_RE.match(v):
+        raise ValueError("did must be a phone number (digits, optionally starting with +)")
+    return v
 
 
 class APIDIDCreate(BaseModel):
@@ -19,11 +34,74 @@ class APIDIDCreate(BaseModel):
     voice_url: str
     status_callback: Optional[str] = None
 
+    @field_validator("did")
+    @classmethod
+    def _did_ok(cls, v: str) -> str:
+        return _validate_did(v)
+
+    # C4 (write time): these values reach FreeSWITCH (the voice engine fetches
+    # voice_url; both are set as channel variables), so they must be clean
+    # http(s) URLs with none of , { } ' " ` | or whitespace.
+    @field_validator("voice_url")
+    @classmethod
+    def _voice_url_ok(cls, v: str) -> str:
+        return validate_callback_url(v, "voice_url", required=True)
+
+    @field_validator("status_callback")
+    @classmethod
+    def _status_callback_ok(cls, v: Optional[str]) -> Optional[str]:
+        return validate_callback_url(v, "status_callback")
+
 
 class APIDIDUpdate(BaseModel):
     voice_url: Optional[str] = None
     status_callback: Optional[str] = None
     enabled: Optional[bool] = None
+
+    @field_validator("voice_url")
+    @classmethod
+    def _voice_url_ok(cls, v: Optional[str]) -> Optional[str]:
+        return validate_callback_url(v, "voice_url")
+
+    @field_validator("status_callback")
+    @classmethod
+    def _status_callback_ok(cls, v: Optional[str]) -> Optional[str]:
+        return validate_callback_url(v, "status_callback")
+
+
+async def _check_url_target(url: Optional[str], field: str, customer_id: int,
+                            is_admin: bool) -> None:
+    """A webhook URL that addresses this API's internal base is fetched by
+    FreeSWITCH WITH the ingest secret, so it may only be this customer's own
+    hosted flow or AI agent. Tenants may not point a number at a loopback /
+    private host at all. 422 otherwise."""
+    if not url:
+        return
+    if hosted_flows.is_internal_url(url):
+        m = re.search(r"/ivr/webhook/ai-agent/(\d+)$", url)
+        if m:
+            row = await db.fetch_one(
+                "SELECT customer_id FROM ai_agents WHERE id = $1::int", int(m.group(1))
+            )
+        else:
+            flow_id = hosted_flows.hosted_flow_id(url)
+            row = None
+            if flow_id is not None:
+                row = await db.fetch_one(
+                    "SELECT customer_id FROM ivr_flows WHERE id = $1::int", flow_id
+                )
+        if not row or int(row["customer_id"]) != int(customer_id):
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field} must be a public URL or one of this account's hosted flows",
+            )
+        return
+    if is_admin:
+        return
+    try:
+        hosted_flows.assert_public_customer_url(url, field)
+    except UnsafeValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 async def _get_owned_did(did: str, customer_filter: int | None) -> dict:
@@ -103,29 +181,24 @@ async def create_api_did(
     if customer["status"] != "active":
         raise HTTPException(status_code=400, detail="Customer is not active")
 
-    # SEC-3 (DID-claim IDOR): the DID must already be assigned to this customer in
-    # did_inventory before it can be wired to an API voice app. Without this gate a
-    # tenant could claim another tenant's (or an unallocated) DID and intercept its
-    # calls / spoof its caller ID. An admin (customer_filter None) may provision a
-    # DID that is not yet in inventory, but may NOT attach one assigned elsewhere.
-    inv = await db.fetch_one(
-        "SELECT customer_id FROM did_inventory WHERE did = $1", api_did.did
-    )
-    if inv is None:
-        if customer_filter is not None:
-            raise HTTPException(
-                status_code=403, detail="DID is not assigned to your account"
-            )
-    elif inv["customer_id"] != customer_id:
-        raise HTTPException(
-            status_code=403, detail="DID is not assigned to this customer"
-        )
+    # SEC-3 (DID-claim IDOR) + contract C6: the DID must be ASSIGNED to this
+    # customer in did_inventory before it can be wired to an API voice app. A
+    # number the customer merely REQUESTED (status 'reserved', pending an
+    # administrator's approval) cannot be used. Without this gate a tenant could
+    # claim another tenant's (or an unallocated) DID and intercept its calls /
+    # spoof its caller ID. An admin may provision a DID that is not yet in
+    # inventory, but may NOT attach one that is not assigned to the customer.
+    is_admin = customer_filter is None
+    await number_ownership.require_assigned(api_did.did, customer_id, is_admin=is_admin)
+
+    await _check_url_target(api_did.voice_url, "voice_url", customer_id, is_admin)
+    await _check_url_target(api_did.status_callback, "status_callback", customer_id, is_admin)
 
     try:
         result = await db.fetch_one(
             """
             INSERT INTO api_dids (customer_id, did, voice_url, status_callback)
-            VALUES ($1, $2, $3, $4)
+            VALUES ($1::int, $2::text, $3::text, $4::text)
             RETURNING id, did, customer_id, voice_url, status_callback, enabled, created_at
             """,
             customer_id, api_did.did, api_did.voice_url, api_did.status_callback
@@ -147,7 +220,9 @@ async def get_api_did(
     await _get_owned_did(did, customer_filter)
     result = await db.fetch_one(
         """
-        SELECT a.*, c.name as customer_name, c.traffic_grade
+        SELECT a.id, a.customer_id, a.did, a.voice_url, a.fallback_url,
+               a.status_callback, a.voice_method, a.enabled, a.created_at,
+               c.name as customer_name, c.traffic_grade
         FROM api_dids a
         JOIN customers c ON a.customer_id = c.id
         WHERE a.did = $1
@@ -156,6 +231,9 @@ async def get_api_did(
     )
     if not result:
         raise HTTPException(status_code=404, detail="API DID not found")
+    if customer_filter is not None:
+        # C6: the internal routing grade is never returned to a tenant.
+        return redact_customer_fields(result)
     return dict(result)
 
 
@@ -167,24 +245,31 @@ async def update_api_did(
 ):
     """Update API DID settings (tenant-scoped)."""
     # Ownership gate first so a non-owner gets 404, not a silent update.
-    await _get_owned_did(did, customer_filter)
+    owned = await _get_owned_did(did, customer_filter)
+    is_admin = customer_filter is None
 
+    data = api_did.model_dump(exclude_none=True)
+    if not data:
+        raise HTTPException(status_code=400, detail="No fields to update")
+
+    await _check_url_target(data.get("voice_url"), "voice_url", owned["customer_id"], is_admin)
+    await _check_url_target(data.get("status_callback"), "status_callback",
+                            owned["customer_id"], is_admin)
+
+    casts = {"voice_url": "::text", "status_callback": "::text", "enabled": "::bool"}
     updates = []
     values = []
     idx = 1
-
-    for field, value in api_did.model_dump(exclude_none=True).items():
-        updates.append(f"{field} = ${idx}")
+    for field, value in data.items():
+        updates.append(f"{field} = ${idx}{casts[field]}")
         values.append(value)
         idx += 1
 
-    if not updates:
-        raise HTTPException(status_code=400, detail="No fields to update")
-
     values.append(did)
+    values.append(owned["customer_id"])
     query = f"""
         UPDATE api_dids SET {', '.join(updates)}
-        WHERE did = ${idx}
+        WHERE did = ${idx}::text AND customer_id = ${idx + 1}::int
         RETURNING id, did, voice_url, status_callback, enabled
     """
 
@@ -200,10 +285,10 @@ async def delete_api_did(
     customer_filter: int | None = Depends(get_customer_filter),
 ):
     """Delete an API DID (tenant-scoped)."""
-    await _get_owned_did(did, customer_filter)
+    owned = await _get_owned_did(did, customer_filter)
     result = await db.execute(
-        "DELETE FROM api_dids WHERE did = $1",
-        did
+        "DELETE FROM api_dids WHERE did = $1::text AND customer_id = $2::int",
+        did, owned["customer_id"],
     )
 
     if result == "DELETE 0":

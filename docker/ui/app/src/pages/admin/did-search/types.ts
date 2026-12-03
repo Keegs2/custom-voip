@@ -37,16 +37,16 @@ export const US_STATES: ReadonlyArray<string> = [
   'DC',
 ];
 
-const PURPLE = '#a855f7';
+const PURPLE = 'var(--t-violet)';
 
 /** Semantic colour + label for each DID status (icon supplied by the component). */
 export const STATUS_META: Record<DidStatus, { label: string; color: string }> = {
-  available:   { label: 'Available',   color: GLASS.blue },
-  assigned:    { label: 'Assigned',    color: GLASS.success },
-  reserved:    { label: 'Reserved',    color: GLASS.warning },
+  available:   { label: 'Available',   color: GLASS.accentText },
+  assigned:    { label: 'Assigned',    color: GLASS.successText },
+  reserved:    { label: 'Reserved',    color: GLASS.warningText },
   porting_in:  { label: 'Porting In',  color: PURPLE },
   porting_out: { label: 'Porting Out', color: PURPLE },
-  suspended:   { label: 'Suspended',   color: GLASS.danger },
+  suspended:   { label: 'Suspended',   color: GLASS.dangerText },
 };
 
 /** Semantic colour for each known product type pill. */
@@ -59,7 +59,7 @@ export const PRODUCT_META: Record<string, string> = {
 
 /** Owning-environment colour + label. */
 export const ENV_META: Record<DidAllocatedEnv, { label: string; color: string }> = {
-  prod:     { label: 'Production', color: GLASS.blue },
-  sandbox:  { label: 'Sandbox',    color: GLASS.cyan },
+  prod:     { label: 'Production', color: GLASS.accentText },
+  sandbox:  { label: 'Sandbox',    color: GLASS.accentText },
   reserved: { label: 'Reserved',   color: GLASS.textFaint },
 };

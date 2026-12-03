@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Lua Module Configuration - High Volume Voice Platform
-  All call routing logic is implemented in Lua for flexibility
+  mod_lua - call routing scripts (Lua 5.3)
 
-  This configuration works with the SignalWire-sourced FreeSWITCH build
-  that includes mod_lua with Lua 5.3 support.
+  The dialplan (dialplan/public.xml) matches a shape and runs a script; the
+  routing decisions live in /usr/local/freeswitch/scripts.
 
-  Script Dependencies:
-  - lua-hiredis: Redis connectivity for caching and velocity control
-  - luasql-postgres: PostgreSQL connectivity for RCF/API/Trunk lookups
+  Libraries installed in the image with luarocks: luasql-postgres (DID and
+  customer lookups), luasocket and redis-lua. Scripts load their own modules
+  with loadfile(), not require(): mod_lua adds the script directory as a package
+  searcher, which breaks require() for modules in it (see scripts/CLAUDE.md).
 -->
 <configuration name="lua.conf" description="Lua Configuration">
   <settings>
@@ -16,12 +16,11 @@
     <!-- SCRIPT LOCATIONS                            -->
     <!-- ============================================ -->
 
-    <!-- Main script directory - where inbound_router.lua etc. live -->
+    <!-- Script directory (inbound_router.lua, default_outbound.lua, handlers/, lib/) -->
     <param name="script-directory" value="/usr/local/freeswitch/scripts/"/>
 
-    <!-- Lua module search paths for luarocks-installed libraries -->
-    <!-- lua-hiredis and luasql-postgres are installed here -->
-    <!-- Note: For subdirectory modules like luasql.postgres, need ?/?.so pattern -->
+    <!-- Search paths for the luarocks-installed C libraries. Subdirectory
+         modules such as luasql.postgres need the ?/?.so pattern. -->
     <param name="module-directory" value="/usr/local/lib/lua/5.3/?.so"/>
     <param name="module-directory" value="/usr/local/lib/lua/5.3/?/?.so"/>
     <param name="module-directory" value="/usr/lib/lua/5.3/?.so"/>
@@ -34,30 +33,9 @@
     <!-- Used to initialize connections, load config, etc. -->
     <param name="startup-script" value="startup.lua"/>
 
-    <!-- ============================================ -->
-    <!-- XML HANDLER (Dynamic Dialplan)              -->
-    <!-- ============================================ -->
-    <!-- We use a static XML dialplan (dialplan/public.xml) with Lua app
-         execution (inbound_router.lua) instead of a dynamic xml-handler-script.
-         The former xml_handler.lua was deleted in the Phase 2 refactor — it was
-         dead code (this binding was never enabled). To add dynamic dialplan
-         lookup later, define a handler script and set xml-handler-script /
-         xml-handler-bindings here. -->
-
   </settings>
 
-  <!-- ============================================ -->
-  <!-- HOOK SCRIPTS (Event-driven)                 -->
-  <!-- ============================================ -->
-  <!--
-    Hook scripts are called for specific events.
-    Useful for CDR, hangup processing, channel cleanup, etc.
-  -->
-  <!--
-  <hook event="CHANNEL_HANGUP_COMPLETE" subclass="" script="cdr_hook.lua"/>
-  -->
-  <!--
-  <hook event="CHANNEL_DESTROY" subclass="" script="channel_release.lua"/>
-  -->
+  <!-- No event hooks. Trunk channel release runs from the api_hangup_hook
+       channel variable set by trunk_outbound.lua (channel_release.lua). -->
 
 </configuration>

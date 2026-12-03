@@ -1,4 +1,4 @@
-# RCF-V1 Production — Services VM (API + UI + Homer 10)
+# Granite CRAG — Services VM (API + UI + SIP capture), multi-VM layout
 # Deploy: docker compose -f docker-compose.services.yml up -d
 #
 # Runs on: VM3 (application services)
@@ -28,7 +28,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql://api:api_secret@host.docker.internal:6432/voip}
+      # Required, no default (it carries the api role's password):
+      # postgresql://api:<password>@host.docker.internal:6432/voip
+      - DATABASE_URL=${DATABASE_URL:?set DATABASE_URL}
       # Shared DID inventory (Phases 2-3). On prod, INVENTORY_READ_URL is normally
       # empty so inventory reads stay on the local primary (this box IS the source
       # of truth); empty -> falls back to DATABASE_URL. DEPLOY_ENV=prod drives the
@@ -55,7 +57,43 @@ services:
       - ENV=${ENV:-production}
       # SEC-2: shared secret FreeSWITCH sends as X-Ingest-Secret on CDR/recording/
       # voicemail ingest. MUST match the Media VM FS INGEST_SHARED_SECRET.
-      - INGEST_SHARED_SECRET=${INGEST_SHARED_SECRET}
+      # Required, >= 32 characters, no default (contract C2).
+      - INGEST_SHARED_SECRET=${INGEST_SHARED_SECRET:?set INGEST_SHARED_SECRET}
+      # Base URL FreeSWITCH uses to reach THIS API; written into hosted call-flow
+      # webhook URLs (contract C3). Must equal http://<API_HOST>:<API_PORT> as
+      # set on the Media VM, e.g. http://<this VM's VPC IP>:8088. Empty = the
+      # API's single-host default (http://127.0.0.1:8088), which is wrong here.
+      - FS_API_BASE_URL=${FS_API_BASE_URL:-}
+      # First administrator, created at startup only when no admin exists.
+      # Optional here: leave both empty once an admin exists.
+      - BOOTSTRAP_ADMIN_EMAIL=${BOOTSTRAP_ADMIN_EMAIL:-}
+      - BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD:-}
+      # SIPp runner URL. Empty = the SIPp page shows "not configured".
+      - SIPP_SERVICE_URL=${SIPP_SERVICE_URL:-}
+      - WEBHOOK_ALLOW_HTTP=${WEBHOOK_ALLOW_HTTP:-false}
+      # The platform's own address ranges (comma list): a customer trunk may
+      # never authenticate from one of them.
+      - PLATFORM_IP_RANGES=${PLATFORM_IP_RANGES:-}
+      # The platform's individual addresses, when this VM's .env names them (the
+      # API refuses each as a trunk authentication source). All optional.
+      - EXTERNAL_SIP_IP=${EXTERNAL_SIP_IP:-}
+      - EXTERNAL_RTP_IP=${EXTERNAL_RTP_IP:-}
+      - TURN_EXTERNAL_IP=${TURN_EXTERNAL_IP:-}
+      - SBC_PROXY_IP_FAILOVER=${SBC_PROXY_IP_FAILOVER:-}
+      - SBC_INTERNAL_IP=${SBC_INTERNAL_IP:-}
+      - FREESWITCH_IP=${FREESWITCH_IP:-}
+      # Upload caps (bytes). Empty = the API's own defaults.
+      - VOICEMAIL_GREETING_MAX_BYTES=${VOICEMAIL_GREETING_MAX_BYTES:-}
+      - FS_UPLOAD_MAX_BYTES=${FS_UPLOAD_MAX_BYTES:-}
+      # Calendar integration (empty = the calendar endpoints answer 503).
+      - CALENDAR_OAUTH_REDIRECT_BASE=${CALENDAR_OAUTH_REDIRECT_BASE:-}
+      - CALENDAR_SPA_ORIGIN=${CALENDAR_SPA_ORIGIN:-}
+      - CALENDAR_TOKEN_ENC_KEY=${CALENDAR_TOKEN_ENC_KEY:-}
+      - GOOGLE_CALENDAR_CLIENT_ID=${GOOGLE_CALENDAR_CLIENT_ID:-}
+      - GOOGLE_CALENDAR_CLIENT_SECRET=${GOOGLE_CALENDAR_CLIENT_SECRET:-}
+      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID:-}
+      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET:-}
+      - MICROSOFT_TENANT=${MICROSOFT_TENANT:-}
       # --- Object storage: GCS via the S3-interop endpoint (NO MinIO in prod) ---
       # boto3 is endpoint-agnostic. STORAGE_ACCESS_KEY/STORAGE_SECRET_KEY are GCS
       # HMAC keys. GCS requires path-style addressing (STORAGE_FORCE_PATH_STYLE=true).
@@ -74,6 +112,10 @@ services:
       - TURN_TLS_PORT=${TURN_TLS_PORT:-5349}
       - TURN_SECRET=${TURN_SECRET}
       - TURN_REALM=${TURN_REALM:-voip.local}
+      # WebSocket URL the softphone connects to, returned by GET /webrtc/credentials:
+      # the UI's nginx path, wss://<ui host>/ws/verto/. (Unset = the API's own
+      # default, which only suits a local browser.)
+      - VERTO_WS_URL=${VERTO_WS_URL:-ws://localhost:8082}
       # Media ingest caps (recording/voicemail/stream guards). Safe defaults.
       - MEDIA_MAX_BYTES=${MEDIA_MAX_BYTES:-104857600}
       - MEDIA_MAX_FRAMES=${MEDIA_MAX_FRAMES:-2000000}
@@ -120,7 +162,10 @@ services:
       - PAYMENTS_DEMO_DEFAULT_OUTCOME=${PAYMENTS_DEMO_DEFAULT_OUTCOME:-success}
       - AUTO_RECHARGE_MAX_FAILURES=${AUTO_RECHARGE_MAX_FAILURES:-3}
     ports:
-      - "8088:8000"
+      # API_PUBLISH_PORT = the host port the API is published on (contract C3).
+      # The Media VM's API_PORT must be this value. Reachable over the VPC by
+      # the Media and SBC VMs; keep it closed to the internet in the firewall.
+      - "${API_PUBLISH_PORT:-8088}:8000"
     networks:
       - services-network
     deploy:
@@ -157,6 +202,9 @@ services:
       # fs-media-v2 VPC IP. Override VERTO_PROXY_TARGET per-zone in the services-VM
       # .env (each zone's media VM IP:8082).
       - VERTO_PROXY_TARGET=${VERTO_PROXY_TARGET:-192.168.10.2:8082}
+      # Optional: DNS resolver nginx uses for its upstream names. Default = the
+      # container's own nameserver (Docker's embedded DNS).
+      - NGINX_RESOLVER=${NGINX_RESOLVER:-}
     ports:
       - "8080:80"
       - "8443:443"

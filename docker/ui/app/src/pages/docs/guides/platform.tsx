@@ -42,9 +42,9 @@ export const platformGuide: ProductGuideData = {
 
   plainEnglish: (
     <>
-      Beyond the products, every Shale account rides on the same platform: analytics that prove your call
+      Beyond the products, every CRAG account rides on the same platform: analytics that prove your call
       quality, self-service tools to trace a specific call, a visual builder for call handling, and a security &amp;
-      compliance foundation built in — not bolted on. This is why you can trust that Shale is real and
+      compliance foundation built in — not bolted on. This is why you can trust that CRAG is real and
       carrier-grade.
     </>
   ),
@@ -112,7 +112,7 @@ export const platformGuide: ProductGuideData = {
     body: () => (
       <>
         <P>
-          The Shale API is RESTful and JSON-based. Every request to a protected endpoint includes an{' '}
+          The CRAG API is RESTful and JSON-based. Every request to a protected endpoint includes an{' '}
           <IC>Authorization</IC> header with a valid JWT bearer token, obtained by POSTing credentials to the
           login endpoint. Tokens are valid for <B>8 hours</B>. These conventions apply to every product API
           (RCF, Programmable Voice, Trunks, AI Agents, Toll-Free, Billing).
@@ -121,7 +121,7 @@ export const platformGuide: ProductGuideData = {
         <H3>Authenticate</H3>
         <ParamTable
           params={[
-            { name: 'email', type: 'string', required: true, description: 'The email associated with your Shale account.' },
+            { name: 'email', type: 'string', required: true, description: 'The email associated with your CRAG account.' },
             { name: 'password', type: 'string', required: true, description: 'Your account password.' },
           ]}
         />

@@ -4,7 +4,7 @@
  * THIN page: composition + top-level state only. All data fetching, mutations,
  * and the filter→param mapping live in `./cdrs/hooks`; presentation lives in
  * `./cdrs/components`; styles in `./cdrs/styles`. Mirrors the glass refactor
- * convention (docs/FRONTEND_GLASS_REFACTOR.md) and pages/rcf-glass.
+ * convention (docs/FRONTEND_GLASS_REFACTOR.md) and pages/rcf.
  *
  * The ambient GlassBackground is mounted app-wide by AppLayout — this page only
  * builds glass surfaces on top.

@@ -99,7 +99,7 @@ export function PaymentsDashboardPage() {
             </h2>
             <GlassChip
               label={allVerified ? 'All verified' : 'Review needed'}
-              color={allVerified ? GLASS.success : GLASS.warning}
+              color={allVerified ? GLASS.successText : GLASS.warning}
               dot
             />
             <span style={{ fontSize: '0.78rem', color: GLASS.textMuted }}>

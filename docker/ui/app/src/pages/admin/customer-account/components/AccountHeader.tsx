@@ -45,13 +45,13 @@ export function AccountHeader({ customer }: { customer: Customer }) {
             <Badge variant={customer.account_type}>{customer.account_type.toUpperCase()}</Badge>
             <Badge variant={customer.traffic_grade}>{customer.traffic_grade}</Badge>
             {showUcaasPill && (
-              <span style={addonPill(!!customer.ucaas_enabled, '#0ea5e9')}>
+              <span style={addonPill(!!customer.ucaas_enabled, 'var(--t-accent-line)')}>
                 <span
                   style={{
                     width: 5,
                     height: 5,
                     borderRadius: '50%',
-                    background: customer.ucaas_enabled ? '#0ea5e9' : '#475569',
+                    background: customer.ucaas_enabled ? 'var(--t-accent-line)' : 'var(--t-line-strong)',
                     flexShrink: 0,
                   }}
                 />

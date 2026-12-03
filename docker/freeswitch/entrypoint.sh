@@ -3,7 +3,8 @@
 #
 # Responsibilities (host/runtime config encoded in the repo, never run by hand):
 #   1. GCE hairpin-NAT loopback fix  — add the public IP to lo.
-#   2. ESL password hardening        — refuse the well-known "ClueCon" default.
+#   2. Required secrets              — refuse to start without ESL_PASSWORD and
+#                                       INGEST_SHARED_SECRET (no defaults).
 #   3. Shared media spool wiring      — voicemail + recordings land on the
 #                                       /media/spool volume the API uploads from.
 # Then exec the FreeSWITCH binary with the CMD args.
@@ -29,22 +30,64 @@ if [ -n "${PUBLIC_IP}" ] && [ "${PUBLIC_IP}" != "auto-nat" ] && [ "${PUBLIC_IP}"
 fi
 
 # -----------------------------------------------------------------------------
-# 2. ESL password hardening (Phase 4 — kill ClueCon).
-# event_socket.conf.xml reads $${esl_password}, which freeswitch.xml templates
-# from ${ESL_PASSWORD} via X-PRE-PROCESS exec-set at parse time. We additionally
-# refuse the public default here so it can never authenticate the Event Socket.
+# 2. Required secrets — fail closed. No secret has a default anywhere.
+#    (ESL_PASSWORD, INGEST_SHARED_SECRET, DB_PASS.)
+#
+# ESL_PASSWORD: event_socket.conf.xml reads the esl_password global, which
+# freeswitch.xml sets from this variable when the configuration is parsed. The
+# Event Socket gives full control of FreeSWITCH (including originating calls to
+# the carrier), so FreeSWITCH does not start without a password, with an empty
+# one, or with the well-known public default.
+#
+# INGEST_SHARED_SECRET (contracts C1/C2): the shared secret FreeSWITCH presents
+# to the API — as the HTTP Basic password of the directory fetch (mod_xml_curl)
+# and as X-Ingest-Secret on recording / voicemail / CDR / hosted-flow requests.
+# It must be at least 32 characters; the API answers 503 to anything shorter,
+# which would silently break softphone sign-in and uploads, so refuse here.
 # -----------------------------------------------------------------------------
+if [ -z "${ESL_PASSWORD:-}" ]; then
+  echo "entrypoint: FATAL — ESL_PASSWORD is not set. Set ESL_PASSWORD in .env" >&2
+  echo "entrypoint:         (it must equal the API's FREESWITCH_ESL_PASSWORD)." >&2
+  exit 1
+fi
 if [ "${ESL_PASSWORD}" = "ClueCon" ]; then
   echo "entrypoint: FATAL — ESL_PASSWORD is the well-known public default 'ClueCon'." >&2
   echo "entrypoint:         Set a strong ESL_PASSWORD in .env (must match the API)." >&2
   exit 1
 fi
-if [ -z "${ESL_PASSWORD}" ]; then
-  echo "entrypoint: WARN — ESL_PASSWORD unset; FreeSWITCH will use the freeswitch.xml" >&2
-  echo "entrypoint:        dev default (fs_esl_dev_pw). Set ESL_PASSWORD in .env for prod." >&2
-fi
 # Make sure the value FS templates from is exactly what we validated.
 export ESL_PASSWORD
+
+if [ -z "${INGEST_SHARED_SECRET:-}" ]; then
+  echo "entrypoint: FATAL — INGEST_SHARED_SECRET is not set. Set it in .env" >&2
+  echo "entrypoint:         (same value as the API; at least 32 characters)." >&2
+  exit 1
+fi
+if [ "${#INGEST_SHARED_SECRET}" -lt 32 ]; then
+  echo "entrypoint: FATAL — INGEST_SHARED_SECRET is shorter than 32 characters" >&2
+  echo "entrypoint:         (${#INGEST_SHARED_SECRET}). Generate one with: openssl rand -hex 32" >&2
+  exit 1
+fi
+# DB_PASS: the password of the read-only `freeswitch` database role. Without
+# it no number can be looked up and every call is rejected, so refuse to start
+# rather than run a switch that cannot route. There is no default password.
+if [ -z "${DB_PASS:-}" ]; then
+  echo "entrypoint: FATAL — DB_PASS is not set (password of the freeswitch database role)." >&2
+  exit 1
+fi
+
+# The ingest secret is read by the configuration through a shell `echo` and
+# placed in an XML attribute and a "user:password" pair. Restrict it to
+# characters that survive that unchanged, rather than discover a mangled secret
+# (and refused softphone sign-ins) at run time.
+case "${INGEST_SHARED_SECRET}" in
+  *[!A-Za-z0-9._~+=@%/-]*)
+    echo "entrypoint: FATAL — INGEST_SHARED_SECRET contains a character outside" >&2
+    echo "entrypoint:         A-Z a-z 0-9 . _ ~ + = @ % / -   Use a hex or URL-safe" >&2
+    echo "entrypoint:         value (openssl rand -hex 32), the same on the API." >&2
+    exit 1 ;;
+esac
+export INGEST_SHARED_SECRET
 
 # -----------------------------------------------------------------------------
 # 3. Shared media spool (Phase 4 — HA storage handoff).
@@ -102,6 +145,15 @@ IS_PRODUCTION=false
 if [ -n "${PUBLIC_IP}" ] && [ "${PUBLIC_IP}" != "auto-nat" ] && [ "${PUBLIC_IP}" != "127.0.0.1" ]; then
   IS_PRODUCTION=true
 fi
+# SANDBOX_BLOCK_911=true: scripts/emergency.lua answers a 911 dial locally and
+# NEVER bridges it, so there is no 911 leg that could be rejected for a missing
+# callback or location. The floor below then only warns. (Only the exact value
+# "true" counts, the same test emergency.lua applies.) Without the flag, a host
+# with a real public IP keeps the hard requirement.
+if [ "${SANDBOX_BLOCK_911:-}" = "true" ]; then
+  IS_PRODUCTION=false
+  echo "entrypoint: SANDBOX_BLOCK_911=true — 911 is answered locally and never routed to a PSAP."
+fi
 
 # Normalize EMERGENCY_DEFAULT_CALLBACK to a 10-digit NANP number: strip non-digits,
 # then drop a leading country-code 1 from an 11-digit value.
@@ -126,9 +178,9 @@ if [ "${e911_cb_valid}" != "true" ]; then
     echo "entrypoint:         Granite E911-registered account DID in .env." >&2
     exit 1
   fi
-  echo "entrypoint: WARN — EMERGENCY_DEFAULT_CALLBACK unset/invalid; allowed in dev" >&2
-  echo "entrypoint:        (no real EXTERNAL_SIP_IP). 911 last-resort callback is" >&2
-  echo "entrypoint:        unavailable — set it before carrying production 911 traffic." >&2
+  echo "entrypoint: WARN — EMERGENCY_DEFAULT_CALLBACK unset/invalid; allowed on a dev" >&2
+  echo "entrypoint:        host or with SANDBOX_BLOCK_911=true. 911 last-resort callback" >&2
+  echo "entrypoint:        is unavailable — set it before carrying real 911 traffic." >&2
 fi
 
 # Dispatchable location floor (RAY BAUM's Act). Free-form (Bandwidth by-reference
@@ -142,8 +194,51 @@ if [ -z "${EMERGENCY_DEFAULT_LOCATION:-}" ]; then
     echo "entrypoint:         Bandwidth by-reference key or civic address) in .env." >&2
     exit 1
   fi
-  echo "entrypoint: WARN — EMERGENCY_DEFAULT_LOCATION empty; allowed in dev. 911 would" >&2
-  echo "entrypoint:        have NO dispatchable location — set it before production." >&2
+  echo "entrypoint: WARN — EMERGENCY_DEFAULT_LOCATION empty; allowed on a dev host or" >&2
+  echo "entrypoint:        with SANDBOX_BLOCK_911=true. 911 would have NO dispatchable" >&2
+  echo "entrypoint:        location — set it before carrying real 911 traffic." >&2
+fi
+
+# -----------------------------------------------------------------------------
+# 6. Media hairpin for a co-located TURN relay (opt-in: MEDIA_HAIRPIN_DNAT=true).
+#
+# FreeSWITCH advertises its PUBLIC address in SDP / ICE candidates but binds its
+# RTP sockets on the NIC (private) address — on a 1:1-NAT cloud VM the network
+# rewrites inbound packets to the NIC address, so that works for every remote
+# peer. A process ON THIS HOST that sends media to FreeSWITCH's advertised
+# address is the exception: the public address is local (step 1 put it on lo),
+# the packet is delivered on loopback still addressed to the public address, and
+# no RTP socket is bound there. That is exactly what a co-located coturn relay
+# does for a softphone that can only reach the platform through TURN — and what
+# a call that hairpins FreeSWITCH -> SBC -> FreeSWITCH on one host does.
+#
+# The rule rewrites the destination of LOCALLY GENERATED UDP packets sent to
+# the public address, in the RTP port range only, to the NIC address.
+# conntrack rewrites the replies back, so the relay sees them from the address
+# it has a TURN permission for. Signaling ports (5060/5080/5090), the TURN
+# listener and the TURN relay range (above 49151) are not touched.
+#
+# Idempotent; needs NET_ADMIN and the iptables binary (in the image). Any
+# failure only logs: relayed softphone media will not work, nothing else is
+# affected. Leave it off when coturn runs on another host.
+# -----------------------------------------------------------------------------
+if [ "${MEDIA_HAIRPIN_DNAT:-false}" = "true" ]; then
+  if [ -n "${PUBLIC_IP}" ] && [ "${PUBLIC_IP}" != "auto-nat" ] && [ "${PUBLIC_IP}" != "127.0.0.1" ]; then
+    NIC_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)
+    if ! command -v iptables >/dev/null 2>&1; then
+      echo "entrypoint: WARN — MEDIA_HAIRPIN_DNAT=true but iptables is not in this image (rebuild it)." >&2
+    elif [ -z "${NIC_IP}" ] || [ "${NIC_IP}" = "${PUBLIC_IP}" ]; then
+      echo "entrypoint: MEDIA_HAIRPIN_DNAT: no separate NIC address (NIC=${NIC_IP:-unknown}); nothing to do."
+    elif iptables -t nat -C OUTPUT -d "${PUBLIC_IP}/32" -p udp --dport 16384:49151 -j DNAT --to-destination "${NIC_IP}" 2>/dev/null; then
+      echo "entrypoint: media hairpin rule already present (${PUBLIC_IP} -> ${NIC_IP}, udp 16384:49151)"
+    elif iptables -t nat -A OUTPUT -d "${PUBLIC_IP}/32" -p udp --dport 16384:49151 -j DNAT --to-destination "${NIC_IP}" 2>/dev/null; then
+      echo "entrypoint: media hairpin rule added (${PUBLIC_IP} -> ${NIC_IP}, udp 16384:49151)"
+    else
+      echo "entrypoint: WARN — could not add the media hairpin rule (NET_ADMIN / nat table?)." >&2
+    fi
+  else
+    echo "entrypoint: MEDIA_HAIRPIN_DNAT=true but EXTERNAL_SIP_IP is not a public address; nothing to do."
+  fi
 fi
 
 exec /usr/local/freeswitch/bin/freeswitch "$@"

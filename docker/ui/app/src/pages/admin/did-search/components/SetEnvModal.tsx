@@ -42,11 +42,11 @@ function segmentStyle(active: boolean, color: string): CSSProperties {
     fontSize: '0.8rem',
     fontWeight: active ? 700 : 500,
     color: active ? color : GLASS.textMuted,
-    background: active ? hexToRgba(color, 0.14) : 'rgba(255,255,255,0.03)',
-    border: `1px solid ${active ? hexToRgba(color, 0.4) : 'rgba(255,255,255,0.10)'}`,
+    background: active ? hexToRgba(color, 0.14) : 'var(--t-hover)',
+    border: `1px solid ${active ? hexToRgba(color, 0.4) : 'var(--t-pressed)'}`,
     boxShadow: active
-      ? `inset 0 1px 0 rgba(255,255,255,0.10), 0 0 0 3px ${hexToRgba(color, 0.1)}`
-      : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+      ? `inset 0 1px 0 var(--t-line-soft), 0 0 0 3px ${hexToRgba(color, 0.1)}`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(10px)',
     WebkitBackdropFilter: 'blur(10px)',
     transition: 'background 0.18s, color 0.18s, border-color 0.18s, box-shadow 0.18s',

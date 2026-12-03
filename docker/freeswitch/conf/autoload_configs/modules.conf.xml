@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  FreeSWITCH Module Configuration — RCF-V1 Production Build
-  Stripped to only what's needed for Remote Call Forwarding.
+  FreeSWITCH modules - unified image (call forwarding, SIP trunks, programmable
+  voice, softphone / meeting rooms, voicemail, call queues, media streaming).
 
-  Module Categories:
-  - REQUIRED: Essential for RCF operation
-  - RECOMMENDED: Improve functionality/performance
-  - DISABLED: UCaaS/conferencing/voicemail features not needed for RCF
-
-  NOTE: More modules = more memory. Load only what you need.
+  Load only what a configured feature needs: a module whose configuration file
+  is missing can abort startup (see mod_local_stream below).
 -->
 <configuration name="modules.conf" description="Modules">
   <modules>
@@ -24,8 +20,7 @@
     <!-- CODECS - REQUIRED for voice                 -->
     <!-- ============================================ -->
 
-    <!-- Note: safarov/freeswitch image has codecs built into core -->
-    <!-- G.711 (PCMU/PCMA) is built-in, no separate module needed -->
+    <!-- G.711 (PCMU/PCMA) is built into the core, no separate module needed -->
 
     <!-- OPUS - Modern codec (excellent quality, good for WebRTC) -->
     <load module="mod_opus"/>
@@ -79,7 +74,7 @@
     <!-- Event Socket - Primary API interface -->
     <load module="mod_event_socket"/>
 
-    <!-- HTTP API for webhooks (disabled: not needed for RCF, missing config causes CRIT abort) -->
+    <!-- mod_httapi: built into the image, not loaded (it has no configuration here) -->
     <!-- <load module="mod_httapi"/> -->
 
     <!-- XML CURL for dynamic configuration -->
@@ -88,7 +83,7 @@
     <!-- CURL for making HTTP requests -->
     <load module="mod_curl"/>
 
-    <!-- HTTP cache for audio files (disabled: not needed for RCF, missing config causes CRIT abort) -->
+    <!-- mod_http_cache: built into the image, not loaded (it has no configuration here) -->
     <!-- <load module="mod_http_cache"/> -->
 
     <!-- ============================================ -->
@@ -123,11 +118,10 @@
     <!-- MP3/Shout streaming -->
     <load module="mod_shout"/>
 
-    <!-- Local audio streams (MOH, etc.) — disabled for RCF-V1:
-         mod_local_stream requires local_stream.conf which doesn't exist locally.
-         When xml_curl can't reach the API (e.g., during startup or on the media VM),
-         the missing config causes a CRIT module load failure. RCF uses
-         silence_stream:// for hold music, so this module isn't needed. -->
+    <!-- Local audio streams (music on hold) - NOT loaded: mod_local_stream needs
+         local_stream.conf.xml, which does not exist here, and a missing
+         configuration makes the module load fail at startup. Hold music is
+         silence_stream:// instead. -->
     <!-- <load module="mod_local_stream"/> -->
 
     <!-- Text-to-speech: Flite (offline TTS) — SECONDARY/fallback <Say> engine.
@@ -151,7 +145,7 @@
     <!-- CONFERENCING (UCaaS — unified)              -->
     <!-- ============================================ -->
 
-    <!-- UCaaS conferencing rooms (*88XX). conference.conf.xml ships on unified. -->
+    <!-- Meeting rooms (*88<room>) and the TwiML <Conference> verb. conference.conf.xml -->
     <load module="mod_conference"/>
 
     <!-- ============================================ -->
@@ -171,7 +165,7 @@
     <!-- VOICEMAIL (UCaaS — unified)                 -->
     <!-- ============================================ -->
 
-    <!-- UCaaS voicemail (*97 check + per-ext deposit). voicemail.conf.xml ships on unified. -->
+    <!-- Voicemail (*97 check + per-extension deposit). voicemail.conf.xml -->
     <load module="mod_voicemail"/>
 
     <!-- ============================================ -->
@@ -209,7 +203,9 @@
     <load module="mod_rtc"/>
     <load module="mod_verto"/>
 
-    <!-- UCaaS: call parking (*58XX park / *59XX retrieve). valet_parking.conf.xml ships on unified. -->
+    <!-- Call parking (*58XX park / *59XX retrieve). mod_valet_parking has no
+         configuration file: lots are created on first use and the lot name comes
+         from the dialplan (valet_<customer_id>). -->
     <load module="mod_valet_parking"/>
 
     <!-- ============================================ -->

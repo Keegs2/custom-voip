@@ -1,82 +1,90 @@
--- Outbound Caller ID Lookup
--- Queries the extensions table for the calling user's assigned DID.
--- Sets effective_caller_id_number so the carrier receives a valid DID
--- instead of a short extension number (e.g., "1001").
+-- lookup_user_did.lua — outbound caller ID for a softphone (extension) PSTN call
 --
--- Called from the default_outbound dialplan extension before bridging.
--- Falls back to the platform default DID if the user has no assigned DID.
+-- Contract C1: a PSTN call from an extension presents the number assigned to
+-- THAT extension of THAT customer, and nothing else. This script resolves it and
+-- sets the caller-ID channel variables; when there is no such number it hangs
+-- the call up with CALL_REJECTED. There is no platform default number.
+--
+-- Identity comes from the directory, never from the client:
+--   customer_id                  directory variable (mod_xml_curl)
+--   effective_caller_id_number   directory variable = the extension number
+--   outbound_caller_id_number    directory variable = extensions.assigned_did
+-- `caller_id_number` is whatever the softphone put in its own INVITE and is
+-- deliberately not read. The number presented is the directory's
+-- outbound_caller_id_number; the database lookup, keyed on customer_id +
+-- extension (lib/db_client.lookup_did_for_extension), can only confirm or
+-- revoke it. See lib/outbound_policy.resolve_caller_id for the rule.
+--
+-- default_outbound.lua applies the same rule through the same library call.
+-- This script is the standalone dialplan form:
+--   <action application="lua" data="lookup_user_did.lua"/>
+-- On success it sets:
+--   outbound_did                 the resolved number, 10 digits
+--   effective_caller_id_number   same (what the B-leg From presents)
+--   effective_caller_id_name     same
+--   outbound_did_source          "directory+database" | "directory"
+--   caller_extension             the directory extension (kept aside because
+--                                effective_caller_id_number now holds the DID)
+-- On refusal it sets blocked_reason and hangs up with CALL_REJECTED.
 
--- Load db_client using the same loadfile pattern as inbound_router.lua
--- (require() is broken by mod_lua's searcher path manipulation)
+-- mod_lua's package searcher breaks require() for script-directory modules:
+-- local modules are loaded with loadfile().
 local function load_module(name)
     local path = "/usr/local/freeswitch/scripts/lib/" .. name .. ".lua"
     local func, err = loadfile(path)
     if not func then
-        freeswitch.consoleLog("ERR", "lookup_user_did: Failed to load " .. name .. ": " .. tostring(err) .. "\n")
+        freeswitch.consoleLog("ERR", "lookup_user_did: failed to load " .. name .. ": " .. tostring(err) .. "\n")
         return nil
     end
     local ok, result = pcall(func)
     if not ok then
-        freeswitch.consoleLog("ERR", "lookup_user_did: Failed to execute " .. name .. ": " .. tostring(result) .. "\n")
+        freeswitch.consoleLog("ERR", "lookup_user_did: failed to run " .. name .. ": " .. tostring(result) .. "\n")
         return nil
     end
     return result
 end
 
--- Default platform DID used when the user has no assigned DID
-local DEFAULT_DID = "+17743260301"
-local DEFAULT_NAME = "Custom VoIP"
-
--- Ensure session exists
 if not session then
-    freeswitch.consoleLog("ERR", "lookup_user_did: No session object\n")
+    freeswitch.consoleLog("ERR", "lookup_user_did: no session object\n")
     return
 end
 
--- Get the calling extension number
-local ext = session:getVariable("caller_id_number")
-if not ext or ext == "" then
-    freeswitch.consoleLog("WARNING", "lookup_user_did: No caller_id_number, using default DID\n")
-    session:setVariable("effective_caller_id_number", DEFAULT_DID)
-    session:setVariable("effective_caller_id_name", DEFAULT_NAME)
+local function get_var(name)
+    local ok, val = pcall(function() return session:getVariable(name) end)
+    if ok and val and val ~= "" then return val end
+    return nil
+end
+
+local policy = load_module("outbound_policy")
+if not policy then
+    -- Without the rule we cannot decide: refuse rather than guess a number.
+    pcall(function() session:setVariable("blocked_reason", "caller_id:policy_unavailable") end)
+    pcall(function() session:hangup("CALL_REJECTED") end)
     return
 end
 
--- Load database client
+local customer_id = get_var("customer_id")
+
+-- The database is optional (the directory value stands when it cannot be
+-- asked); the customer_id + extension key is not.
 local db = load_module("db_client")
-if not db then
-    freeswitch.consoleLog("ERR", "lookup_user_did: DB client unavailable, using default DID for ext " .. ext .. "\n")
-    session:setVariable("effective_caller_id_number", DEFAULT_DID)
-    session:setVariable("effective_caller_id_name", DEFAULT_NAME)
+local did, source, extension = policy.caller_id_for_session(get_var, db)
+
+if not did then
+    freeswitch.consoleLog("WARNING", string.format(
+        "lookup_user_did: no caller ID for customer=%s ext=%s (%s) — rejecting\n",
+        tostring(customer_id), tostring(extension), tostring(source)))
+    pcall(function() session:setVariable("blocked_reason", "caller_id:" .. tostring(source)) end)
+    pcall(function() session:setVariable("outbound_did", "") end)
+    pcall(function() session:hangup("CALL_REJECTED") end)
     return
 end
 
--- Query for the user's assigned DID
-local ok, row = pcall(function()
-    return db.lookup_did_for_extension(ext)
-end)
-
-if ok and row and row.assigned_did then
-    session:setVariable("effective_caller_id_number", row.assigned_did)
-    -- Preserve existing caller name if set, otherwise use platform name
-    local existing_name = session:getVariable("effective_caller_id_name")
-    if not existing_name or existing_name == "" or existing_name == ext then
-        session:setVariable("effective_caller_id_name", DEFAULT_NAME)
-    end
-    freeswitch.consoleLog("INFO", string.format(
-        "lookup_user_did: ext %s -> DID %s\n", ext, row.assigned_did
-    ))
-else
-    -- No assigned DID: fall back to platform default
-    session:setVariable("effective_caller_id_number", DEFAULT_DID)
-    session:setVariable("effective_caller_id_name", DEFAULT_NAME)
-    if not ok then
-        freeswitch.consoleLog("ERR", string.format(
-            "lookup_user_did: DB error for ext %s: %s\n", ext, tostring(row)
-        ))
-    else
-        freeswitch.consoleLog("INFO", string.format(
-            "lookup_user_did: No assigned DID for ext %s, using default\n", ext
-        ))
-    end
-end
+if extension then session:setVariable("caller_extension", extension) end
+session:setVariable("outbound_did", did)
+session:setVariable("outbound_did_source", source)
+session:setVariable("effective_caller_id_number", did)
+session:setVariable("effective_caller_id_name", did)
+freeswitch.consoleLog("INFO", string.format(
+    "lookup_user_did: customer=%s ext=%s -> %s (%s)\n",
+    tostring(customer_id), tostring(extension), did, tostring(source)))

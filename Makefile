@@ -5,6 +5,12 @@
 #   make test-lua       # FreeSWITCH Lua characterization tests
 #   make test-lessons   # SIP/FreeSWITCH "hard-won lessons" regression guard
 #   make test-homer     # existing Homer pipeline acceptance tests
+#   make test-api       # API security/contract tests (no live stack)
+#
+# Python test dependencies:  python3 -m pip install -r tests/requirements.txt
+# The database-backed API tests build a throwaway PostgreSQL from
+# docker/postgres/init/ and SKIP when no PostgreSQL binaries are found — set
+# TEST_PG_BIN=/path/to/postgresql/bin (read the -rs summary).
 #
 # SIPp integration scenarios are NOT run here (they need the live docker compose
 # stack + provisioned DB rows). See docker/sipp/scenarios/README.md.
@@ -13,10 +19,10 @@
 LUA := $(shell command -v lua 2>/dev/null || command -v lua5.4 2>/dev/null || command -v lua5.3 2>/dev/null)
 PYTEST := python3 -m pytest
 
-.PHONY: test test-lua test-lessons test-homer help
+.PHONY: test test-lua test-lessons test-homer test-api help
 
 help:
-	@echo "Targets: test | test-lua | test-lessons | test-homer"
+	@echo "Targets: test | test-lua | test-lessons | test-homer | test-api"
 
 # ---- FreeSWITCH Lua characterization tests ----
 # Prefer real busted; fall back to the bundled pure-Lua runner (busted shim).
@@ -42,7 +48,27 @@ test-lessons:
 test-homer:
 	$(PYTEST) tests/test_homer_pipeline.py -v
 
+# ---- API tests that need no live stack ----
+# Security contracts of the unified remediation (token types, directory
+# endpoint, writer/product gates, redaction, validators, ownership rules, fresh
+# database + idempotent init scripts) plus the existing stack-free API suites.
+API_STACK_FREE_TESTS := \
+	tests/test_remediation_unit.py \
+	tests/test_remediation_db.py \
+	tests/test_conference_live.py \
+	tests/test_esl_consumer.py \
+	tests/test_ledger.py \
+	tests/test_payments_demo.py \
+	tests/test_payments_provider.py \
+	tests/test_queues_fifo.py \
+	tests/test_webhook_signing.py \
+	tests/lessons/test_api_lessons.py \
+	tests/lessons/test_db_lessons.py
+
+test-api:
+	$(PYTEST) $(API_STACK_FREE_TESTS) -q -rs
+
 # ---- Everything runnable without the live stack ----
-test: test-lua test-lessons test-homer
+test: test-lua test-lessons test-homer test-api
 	@echo ""
 	@echo "All Phase 0 offline test suites passed."

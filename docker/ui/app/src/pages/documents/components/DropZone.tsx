@@ -43,7 +43,7 @@ export function DropZone({ onFiles }: DropZoneProps) {
       </div>
       <div style={{ textAlign: 'center' }}>
         <div style={{ fontSize: '0.875rem', fontWeight: 600, color: GLASS.text, marginBottom: 4 }}>
-          Drop files here or <span style={{ color: GLASS.accent }}>browse</span>
+          Drop files here or <span style={{ color: GLASS.accentText }}>browse</span>
         </div>
         <div style={{ fontSize: '0.78rem', color: GLASS.textFaint }}>
           Up to {Math.round(MAX_DOCUMENT_SIZE_BYTES / (1024 * 1024))} MB per file · Multiple files supported

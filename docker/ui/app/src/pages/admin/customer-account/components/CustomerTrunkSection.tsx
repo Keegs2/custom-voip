@@ -51,8 +51,8 @@ const SIP_SERVER = '34.74.71.32:5080';
 // ----- Shared style fragments (glass) -----
 
 const innerCard: React.CSSProperties = {
-  background: 'rgba(8,10,15,0.4)',
-  border: '1px solid rgba(255,255,255,0.06)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line-soft)',
   borderRadius: 12,
   padding: '16px 20px',
 };
@@ -67,8 +67,8 @@ const pill: React.CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
   gap: 8,
-  background: 'rgba(255,255,255,0.04)',
-  border: '1px solid rgba(255,255,255,0.1)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   borderRadius: 20,
   padding: '4px 12px',
   fontFamily: 'monospace',
@@ -189,8 +189,8 @@ function TrunkCard({ trunk, customerId, accent }: TrunkCardProps) {
   return (
     <div
       style={{
-        background: 'rgba(255,255,255,0.025)',
-        border: '1px solid rgba(255,255,255,0.08)',
+        background: 'var(--t-hover)',
+        border: '1px solid var(--t-line)',
         borderRadius: 16,
         padding: 24,
         marginBottom: 20,
@@ -205,7 +205,7 @@ function TrunkCard({ trunk, customerId, accent }: TrunkCardProps) {
             </span>
             <GlassChip
               label={trunk.enabled ? 'Active' : 'Disabled'}
-              color={trunk.enabled ? GLASS.success : GLASS.textFaint}
+              color={trunk.enabled ? GLASS.successText : GLASS.textFaint}
               dot={trunk.enabled}
             />
             <GlassChip label={`${trunk.auth_type} auth`} color={accent} />
@@ -250,7 +250,7 @@ function TrunkCard({ trunk, customerId, accent }: TrunkCardProps) {
                 : null,
               mono: true,
               empty: 'None configured',
-              emptyColor: '#fca5a5',
+              emptyColor: 'var(--t-danger-fg)',
             }] : []),
             ...(trunk.tech_prefix ? [{ label: 'Tech Prefix', value: trunk.tech_prefix, mono: true }] : []),
             { label: 'Max Channels', value: String(trunk.max_channels), mono: true },
@@ -269,7 +269,7 @@ function TrunkCard({ trunk, customerId, accent }: TrunkCardProps) {
                 gap: 16,
                 alignItems: 'baseline',
                 padding: '5px 0',
-                borderBottom: idx < arr.length - 1 ? '1px solid rgba(255,255,255,0.05)' : 'none',
+                borderBottom: idx < arr.length - 1 ? '1px solid var(--t-line-soft)' : 'none',
               }}
             >
               <span style={{ minWidth: 110, fontSize: '0.78rem', color: GLASS.textMuted, flexShrink: 0 }}>
@@ -340,7 +340,7 @@ function TrunkCard({ trunk, customerId, accent }: TrunkCardProps) {
         </div>
       </div>
 
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', margin: '18px 0' }} />
+      <div style={{ borderTop: '1px solid var(--t-line-soft)', margin: '18px 0' }} />
 
       {/* ── Authorized IPs ── */}
       {showAuthIps && (
@@ -363,8 +363,8 @@ function TrunkCard({ trunk, customerId, accent }: TrunkCardProps) {
                     display: 'flex',
                     alignItems: 'center',
                     gap: 10,
-                    background: 'rgba(255,255,255,0.03)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'var(--t-hover)',
+                    border: '1px solid var(--t-line)',
                     borderRadius: 8,
                     padding: '7px 12px',
                   }}
@@ -484,7 +484,7 @@ function TrunkCard({ trunk, customerId, accent }: TrunkCardProps) {
       {/* ── Enable / Disable ── */}
       <div
         style={{
-          borderTop: '1px solid rgba(255,255,255,0.06)',
+          borderTop: '1px solid var(--t-line-soft)',
           paddingTop: 16,
           display: 'flex',
           justifyContent: 'flex-end',
@@ -502,7 +502,7 @@ function TrunkCard({ trunk, customerId, accent }: TrunkCardProps) {
             padding: '6px 16px',
             fontSize: '0.78rem',
             fontWeight: 600,
-            color: trunk.enabled ? '#f87171' : '#4ade80',
+            color: trunk.enabled ? 'var(--t-danger-fg)' : 'var(--t-ok-solid)',
             cursor: toggleMutation.isPending ? 'not-allowed' : 'pointer',
             opacity: toggleMutation.isPending ? 0.6 : 1,
             letterSpacing: '0.02em',

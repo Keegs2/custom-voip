@@ -17,7 +17,10 @@ import { deleteConference } from '../../../api/conference';
 import type { Conference } from '../../../types/conference';
 import type { DetailTab } from '../types';
 import { useDetailPanel } from '../hooks';
-import { formatDateTime, formatTime, formatDate, dialCodeFor } from '../helpers';
+import {
+  formatDateTime, formatTime, formatDate, dialCodeFor,
+  conferenceHasPin, conferenceHasModeratorPin, pinDisplay,
+} from '../helpers';
 import {
   panelShell,
   primaryBtn,
@@ -71,8 +74,12 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
     editingSettings, setEditingSettings, settingsName, setSettingsName, settingsMaxMembers,
     setSettingsMaxMembers, settingsPin, setSettingsPin, settingsModPin, setSettingsModPin,
     settingsVideo, setSettingsVideo, settingsRecording, setSettingsRecording, saving,
-    handleSaveSettings, handleKick, handleMute,
+    handleSaveSettings, handleKick, handleMute, detail, settingsError,
   } = panel;
+
+  // PINs: most viewers are told only THAT a PIN is set (types/conference.ts).
+  const hasPin = conferenceHasPin(detail);
+  const hasModeratorPin = conferenceHasModeratorPin(detail);
 
   const dialCode = dialCodeFor(conf.room_number);
 
@@ -81,14 +88,14 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
       <GlassSheen />
       <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
         {/* ── Header ──────────────────────────────────────────────────────── */}
-        <div style={{ padding: '24px 28px 0', borderBottom: '1px solid rgba(255,255,255,0.07)', flexShrink: 0 }}>
+        <div style={{ padding: '24px 28px 0', borderBottom: '1px solid var(--t-line-soft)', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 18, gap: 16 }}>
             <div>
               {liveStatus?.is_active && (
                 <div style={{ marginBottom: 8 }}>
                   <span style={livePill}>
                     <span style={pulseDot(GLASS.success)} />
-                    <span style={{ fontSize: '0.65rem', fontWeight: 700, color: GLASS.success, letterSpacing: '0.06em' }}>
+                    <span style={{ fontSize: '0.65rem', fontWeight: 700, color: GLASS.successText, letterSpacing: '0.06em' }}>
                       LIVE · {liveStatus.members.length} IN MEETING
                     </span>
                   </span>
@@ -104,12 +111,12 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                   <Hash size={13} />
                   Dial <span style={monoAccent}>{dialCode}</span>
                 </span>
-                {conf.pin && (
+                {hasPin && (
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: GLASS.textMuted, fontSize: '0.8rem' }}>
                     <Lock size={12} /> PIN required
                   </span>
                 )}
-                {conf.moderator_pin && (
+                {hasModeratorPin && (
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: GLASS.textMuted, fontSize: '0.8rem' }}>
                     <Shield size={12} /> Moderator PIN
                   </span>
@@ -174,7 +181,7 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                     <div style={{ marginBottom: 16 }}>
                       <span style={recordingPill}>
                         <span style={pulseDot(GLASS.danger, 7)} />
-                        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: GLASS.danger, letterSpacing: '0.06em' }}>
+                        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: GLASS.dangerText, letterSpacing: '0.06em' }}>
                           RECORDING
                         </span>
                       </span>
@@ -190,11 +197,11 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: '0.875rem', fontWeight: 600, color: GLASS.text }}>{m.name}</div>
-                          {m.talking && <div style={{ fontSize: '0.72rem', color: GLASS.success, fontWeight: 500 }}>Speaking</div>}
+                          {m.talking && <div style={{ fontSize: '0.72rem', color: GLASS.successText, fontWeight: 500 }}>Speaking</div>}
                         </div>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                          {m.muted && <GlassChip label="Muted" color={GLASS.danger} icon={<MicOff size={11} />} />}
-                          {m.video && <GlassChip label="Video" color={GLASS.accent} icon={<Video size={11} />} />}
+                          {m.muted && <GlassChip label="Muted" color={GLASS.dangerText} icon={<MicOff size={11} />} />}
+                          {m.video && <GlassChip label="Video" color={GLASS.accentText} icon={<Video size={11} />} />}
                         </div>
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button type="button" onClick={() => void handleMute(m.id)} title={m.muted ? 'Unmute' : 'Mute'} style={smallIconBtn()}>
@@ -347,16 +354,21 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                   </FormField>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                     <FormField label="Room PIN (optional)">
-                      <input value={settingsPin} onChange={(e) => setSettingsPin(e.target.value.replace(/\D/g, ''))} placeholder="Leave empty for no PIN" style={inputStyle} />
+                      <input value={settingsPin} onChange={(e) => setSettingsPin(e.target.value.replace(/\D/g, ''))} placeholder={hasPin && !detail.pin ? 'PIN set — type a new one to change it' : 'Leave empty for no PIN'} style={inputStyle} />
                     </FormField>
                     <FormField label="Moderator PIN (optional)">
-                      <input value={settingsModPin} onChange={(e) => setSettingsModPin(e.target.value.replace(/\D/g, ''))} placeholder="Leave empty for no PIN" style={inputStyle} />
+                      <input value={settingsModPin} onChange={(e) => setSettingsModPin(e.target.value.replace(/\D/g, ''))} placeholder={hasModeratorPin && !detail.moderator_pin ? 'PIN set — type a new one to change it' : 'Leave empty for no PIN'} style={inputStyle} />
                     </FormField>
                   </div>
                   <div style={{ display: 'flex', gap: 12 }}>
                     <ToggleField label="Video Enabled" value={settingsVideo} onChange={setSettingsVideo} />
                     <ToggleField label="Recording Enabled" value={settingsRecording} onChange={setSettingsRecording} />
                   </div>
+                  {settingsError && (
+                    <div role="alert" style={{ fontSize: '0.78rem', color: 'var(--t-danger-fg)' }}>
+                      {settingsError}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -364,8 +376,8 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                     { label: 'Room Name', value: conf.name },
                     { label: 'Dial Code', value: dialCode },
                     { label: 'Max Participants', value: String(conf.max_members) },
-                    { label: 'Room PIN', value: conf.pin ?? 'None' },
-                    { label: 'Moderator PIN', value: conf.moderator_pin ?? 'None' },
+                    { label: 'Room PIN', value: pinDisplay(detail.pin, hasPin) },
+                    { label: 'Moderator PIN', value: pinDisplay(detail.moderator_pin, hasModeratorPin) },
                     { label: 'Video', value: conf.video_enabled ? 'Enabled' : 'Disabled' },
                     { label: 'Recording', value: conf.recording_enabled ? 'Enabled' : 'Disabled' },
                     { label: 'Status', value: conf.status },
@@ -378,8 +390,8 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                         alignItems: 'center',
                         padding: '11px 14px',
                         borderRadius: 10,
-                        background: 'rgba(255,255,255,0.03)',
-                        border: '1px solid rgba(255,255,255,0.06)',
+                        background: 'var(--t-hover)',
+                        border: '1px solid var(--t-line-soft)',
                       }}
                     >
                       <span style={{ flex: 1, fontSize: '0.8rem', color: GLASS.textMuted, fontWeight: 500 }}>{label}</span>
@@ -393,7 +405,7 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
 
               {/* Danger zone */}
               <div style={{ marginTop: 8, padding: '16px 18px', borderRadius: 12, background: hexToRgba(GLASS.danger, 0.04), border: `1px solid ${hexToRgba(GLASS.danger, 0.15)}` }}>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: GLASS.danger, marginBottom: 10, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: GLASS.dangerText, marginBottom: 10, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
                   Danger Zone
                 </div>
                 <div style={{ fontSize: '0.8rem', color: GLASS.textMuted, marginBottom: 12 }}>

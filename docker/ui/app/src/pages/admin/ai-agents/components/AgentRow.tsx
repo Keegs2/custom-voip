@@ -57,7 +57,7 @@ export function AgentRow({ agent, customerName, onEdit, onRuntime, onDelete, onT
             fontWeight: 800,
             letterSpacing: '0.05em',
             textTransform: 'uppercase',
-            color: agent.enabled ? GLASS.success : GLASS.textFaint,
+            color: agent.enabled ? GLASS.successText : GLASS.textFaint,
           }}
         >
           <span

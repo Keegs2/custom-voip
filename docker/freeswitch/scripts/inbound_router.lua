@@ -123,6 +123,13 @@ local vm_record = load_module("vm_record")
 -- handlers/rcf.lua keeps its exact legacy {primary, secondary} ordering. Passed
 -- via ctx; nil when the module fails to load (handlers then use their default).
 local lco = load_module("lco")
+-- Customer-text sanitizer + destination policy (contract C4). Ring plans are
+-- customer data: handlers/ucaas.lua validates every leg target through these
+-- before it becomes part of a dial string. Passed via ctx; when either fails to
+-- load the ring-plan path refuses its legs (fail closed) and the caller gets the
+-- plan's fallback.
+local sanitize = load_module("sanitize")
+local outbound_policy = load_module("outbound_policy")
 
 -- Ensure session exists
 if not session then
@@ -223,6 +230,32 @@ freeswitch.consoleLog("INFO", string.format(
     "[%s] Original caller preserved: number=%s name=%s\n",
     uuid, original_caller_number, original_caller_name
 ))
+
+-- ================================================================
+-- RFC 4028 session timer for the A-leg (this inbound channel)
+-- ================================================================
+-- sofia_session_timeout is the ONLY per-call knob mod_sofia reads for the
+-- interval it answers with: sofia_answer_channel() starts from the profile's
+-- session_timeout, then — when the channel has TFLAG_NAT
+-- (aggressive-nat-detection on the internal profile flags every SBC-relayed
+-- INVITE) — overrides it with SOFIA_NAT_SESSION_TIMEOUT (90), and only AFTER
+-- that reads this variable. Without it FreeSWITCH answered
+-- "Session-Expires: 120;refresher=uac" (90 raised to sofia-sip's min_se 120)
+-- and tore carrier-originated calls down at ~108 s with BYE 408
+-- "Session timeout" when the carrier had not refreshed yet.
+-- 1800 = the platform interval (refresh at ~900 s by the negotiated refresher).
+-- Plain set (NOT export): the A-leg answer is the only reader; the B-leg
+-- (external profile) interval comes from the carrier's 200 OK.
+-- Set here, at top level, before ANY answer / pre_answer / bridge on every
+-- path (RCF, API, trunk-DID delivery, UCaaS, voicemail) — harmless on the
+-- reject paths (never answered).
+-- NOT a replacement for the profile param: "sip-session-timeout" in
+-- internal.xml is not a mod_sofia param (sofia.c reads "session-timeout") and
+-- is ignored; renaming it would yield the NAT override 90 -> a cut at ~81 s.
+-- Kamailio no longer rewrites FreeSWITCH's own replies (REPLY_HANDLER
+-- normalizes carrier replies only), so the value answered here is the value
+-- the carrier sees. (Ported from production, 2026-09-24.)
+set_var("sofia_session_timeout", "1800")
 
 -- Validate DID
 if did == "" then
@@ -550,6 +583,8 @@ local ctx = {
     rules = rules,
     vm_record = vm_record,
     lco = lco,
+    sanitize = sanitize,
+    outbound_policy = outbound_policy,
 }
 
 freeswitch.consoleLog("DEBUG", "[" .. uuid .. "] STEP 2: Dispatching product_type=" .. tostring(product_type) .. "\n")

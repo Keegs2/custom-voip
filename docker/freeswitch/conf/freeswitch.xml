@@ -11,9 +11,10 @@
   <!-- ============================================ -->
   <!-- AUDIO/PROMPTS CONFIGURATION                 -->
   <!-- ============================================ -->
-  <!-- Note: Built from source — no freeswitch-sounds packages installed.   -->
-  <!-- Voicemail and phrase macros use tone_stream:// (see lang/en/en.xml). -->
-  <!-- For production spoken prompts, install sounds and update paths.      -->
+  <!-- The image installs the stock en-us-callie 8 kHz prompt set under
+       /usr/local/freeswitch/sounds and links it here (docker/freeswitch/Dockerfile,
+       build arg INSTALL_SOUNDS). The voicemail / phrase macros in lang/en/en.xml
+       still use tone_stream:// and do not depend on it. -->
   <X-PRE-PROCESS cmd="set" data="sounds_dir=/usr/share/freeswitch/sounds"/>
   <X-PRE-PROCESS cmd="set" data="sound_prefix=$${sounds_dir}/en/us/callie"/>
   <!-- Use silence or tones as hold music for MVP (no sound files needed) -->
@@ -76,20 +77,41 @@
   <X-PRE-PROCESS cmd="exec-set" data="sbc_proxy_ip_failover=echo ${SBC_PROXY_IP_FAILOVER:-${SBC_PROXY_IP:-127.0.0.1}}"/>
 
   <!-- ============================================ -->
+  <!-- WHO MAY SEND SIP TO THIS FREESWITCH         -->
+  <!-- ============================================ -->
+  <!-- The `trusted` ACL (acl.conf.xml) is the Kamailio SBC address(es) ONLY.
+       The internal profile has auth-calls=false, so that ACL is the whole
+       admission control for SIP on 5080: an INVITE from any other source is
+       answered 403 by mod_sofia before the dialplan runs. Three slots, all
+       env-driven (an unset slot repeats the first, which is harmless):
+         sbc_acl_ip_1 = SBC_PROXY_IP           the SBC FreeSWITCH bridges to
+         sbc_acl_ip_2 = SBC_PROXY_IP_FAILOVER  the second SBC
+         sbc_acl_ip_3 = SBC_ACL_EXTRA_IP       one more SBC source address, for
+                        deployments where SBC_PROXY_IP is a virtual IP and the
+                        SBC sends from its own address. The all-in-one compose
+                        passes SBC_INTERNAL_IP here.
+       These must be the addresses the SBC SENDS FROM (Kamailio's FS-facing
+       listen address, SBC_INTERNAL_IP on the SBC). -->
+  <X-PRE-PROCESS cmd="exec-set" data="sbc_acl_ip_1=echo ${SBC_PROXY_IP:-127.0.0.1}"/>
+  <X-PRE-PROCESS cmd="exec-set" data="sbc_acl_ip_2=echo ${SBC_PROXY_IP_FAILOVER:-${SBC_PROXY_IP:-127.0.0.1}}"/>
+  <X-PRE-PROCESS cmd="exec-set" data="sbc_acl_ip_3=echo ${SBC_ACL_EXTRA_IP:-${SBC_PROXY_IP:-127.0.0.1}}"/>
+
+  <!-- ============================================ -->
   <!-- DATABASE CONFIGURATION (PostgreSQL via PgBouncer) -->
   <!-- ============================================ -->
   <X-PRE-PROCESS cmd="set" data="pg_host=postgres"/>
   <X-PRE-PROCESS cmd="set" data="pg_port=6432"/>
   <X-PRE-PROCESS cmd="set" data="pg_dbname=voip"/>
   <X-PRE-PROCESS cmd="set" data="pg_user=freeswitch"/>
-  <X-PRE-PROCESS cmd="set" data="pg_pass=fs_secret"/>
+  <!-- pg_pass has no default: it comes from DB_PASS (entrypoint.sh refuses to
+       start FreeSWITCH without it). -->
 
   <!-- Override from environment -->
   <X-PRE-PROCESS cmd="exec-set" data="pg_host=echo ${DB_HOST:-postgres}"/>
   <X-PRE-PROCESS cmd="exec-set" data="pg_port=echo ${DB_PORT:-6432}"/>
   <X-PRE-PROCESS cmd="exec-set" data="pg_dbname=echo ${DB_NAME:-voip}"/>
   <X-PRE-PROCESS cmd="exec-set" data="pg_user=echo ${DB_USER:-freeswitch}"/>
-  <X-PRE-PROCESS cmd="exec-set" data="pg_pass=echo ${DB_PASS:-fs_secret}"/>
+  <X-PRE-PROCESS cmd="exec-set" data="pg_pass=echo ${DB_PASS}"/>
 
   <!-- ============================================ -->
   <!-- REDIS CONFIGURATION                         -->
@@ -106,20 +128,37 @@
   <X-PRE-PROCESS cmd="set" data="api_host=api"/>
   <X-PRE-PROCESS cmd="set" data="api_port=8000"/>
 
+  <!-- API_HOST / API_PORT = where FreeSWITCH reaches the API (contract C3).
+       All-in-one: 127.0.0.1 and the API's published port (API_PUBLISH_PORT).
+       The same base is the "internal" webhook base in handlers/api_voice.lua. -->
   <X-PRE-PROCESS cmd="exec-set" data="api_host=echo ${API_HOST:-api}"/>
   <X-PRE-PROCESS cmd="exec-set" data="api_port=echo ${API_PORT:-8000}"/>
 
   <!-- ============================================ -->
-  <!-- EVENT SOCKET PASSWORD (Phase 4 — no ClueCon) -->
+  <!-- INGEST SHARED SECRET (contracts C1 / C2)     -->
   <!-- ============================================ -->
-  <!-- Env-templated at parse time via exec-set: event_socket.conf.xml reads
-       $${esl_password}. The well-known public default "ClueCon" is NOT used
-       anywhere — the dev fallback is fs_esl_dev_pw (matches docker-compose and
-       the API's FREESWITCH_ESL_PASSWORD). entrypoint.sh additionally HARD-FAILS
-       if ESL_PASSWORD is literally "ClueCon". SECURITY: set a strong
-       ESL_PASSWORD in .env for production. -->
-  <X-PRE-PROCESS cmd="set" data="esl_password=fs_esl_dev_pw"/>
-  <X-PRE-PROCESS cmd="exec-set" data="esl_password=echo ${ESL_PASSWORD:-fs_esl_dev_pw}"/>
+  <!-- Read from the INGEST_SHARED_SECRET environment variable at parse time; it
+       is never written to a file. mod_xml_curl sends it as the HTTP Basic
+       password (user "freeswitch") on every directory fetch
+       (xml_curl.conf.xml). entrypoint.sh refuses to start FreeSWITCH when the
+       variable is unset or shorter than 32 characters, so this global is never
+       empty at run time. There is deliberately no default value. -->
+  <X-PRE-PROCESS cmd="exec-set" data="ingest_shared_secret=echo ${INGEST_SHARED_SECRET}"/>
+
+  <!-- ============================================ -->
+  <!-- EVENT SOCKET (password + who may connect)   -->
+  <!-- ============================================ -->
+  <!-- esl_password comes from the ESL_PASSWORD environment variable at parse
+       time. There is NO default: entrypoint.sh refuses to start FreeSWITCH when
+       ESL_PASSWORD is unset, empty or the well-known "ClueCon". It must equal
+       the API's FREESWITCH_ESL_PASSWORD.
+       esl_api_ip is the one non-loopback address allowed to connect to the
+       Event Socket (acl.conf.xml `event_socket`): the API. ESL_API_IP, else
+       API_HOST (the API's address as FreeSWITCH knows it), else loopback. In
+       the all-in-one compose the API container has a fixed bridge address and
+       compose passes it as ESL_API_IP. It must be an IPv4 address. -->
+  <X-PRE-PROCESS cmd="exec-set" data="esl_password=echo ${ESL_PASSWORD}"/>
+  <X-PRE-PROCESS cmd="exec-set" data="esl_api_ip=echo ${ESL_API_IP:-${API_HOST:-127.0.0.1}}"/>
 
   <!-- ============================================ -->
   <!-- CODEC PREFERENCES                           -->
@@ -132,11 +171,14 @@
   <!-- ============================================ -->
   <X-PRE-PROCESS cmd="set" data="tls_cert_dir=/etc/freeswitch/tls"/>
 
-  <!-- WebRTC (mod_verto WSS) TLS material. Env-driven so production can mount
-       CA-issued certs and point at them without editing verto.conf.xml. Dev
-       default = the self-signed pair under conf/tls/ (wss.pem = cert+key,
-       wss.crt = cert/chain). PRODUCTION: mount real certs and set
-       VERTO_TLS_PEM (cert+privkey concatenated) and VERTO_TLS_CHAIN. -->
+  <!-- WebRTC (mod_verto WSS on 8083) TLS material. Env-driven so a CA-issued
+       certificate can be mounted and pointed at without editing verto.conf.xml.
+       NO certificate ships in this repository (*.pem / *.crt / *.key are
+       git-ignored) and the conf directory is bind-mounted over the image's, so
+       unless VERTO_TLS_PEM / VERTO_TLS_CHAIN point at a mounted certificate the
+       8083 listener has nothing to serve and is not a usable client path. The
+       softphone reaches mod_verto through the UI's nginx (wss://<ui>/ws/verto/
+       -> plain ws on 8082), which terminates TLS. -->
   <X-PRE-PROCESS cmd="set" data="verto_tls_pem=/usr/local/freeswitch/conf/tls/wss.pem"/>
   <X-PRE-PROCESS cmd="exec-set" data="verto_tls_pem=echo ${VERTO_TLS_PEM:-/usr/local/freeswitch/conf/tls/wss.pem}"/>
   <X-PRE-PROCESS cmd="set" data="verto_tls_chain=/usr/local/freeswitch/conf/tls/wss.crt"/>

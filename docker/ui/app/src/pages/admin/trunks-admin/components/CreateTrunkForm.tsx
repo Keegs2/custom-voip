@@ -76,7 +76,7 @@ export function CreateTrunkForm({ onClose }: CreateTrunkFormProps) {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: 8, paddingTop: 20, borderTop: `1px solid ${GLASS.textFaint}33` }}>
+        <div style={{ display: 'flex', gap: 8, paddingTop: 20, borderTop: `1px solid color-mix(in srgb, ${GLASS.textFaint} 20%, transparent)` }}>
           <Button type="submit" variant="primary" size="sm" loading={isPending}>
             Create Trunk
           </Button>

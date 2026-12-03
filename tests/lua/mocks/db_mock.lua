@@ -53,7 +53,47 @@ function M.new_db(cfg)
         return cfg.endpoint_ips
     end
 
-    function db.lookup_customer(id) return cfg.customer end
+    function db.lookup_customer(id)
+        cfg.last_customer_id = id
+        return cfg.customer
+    end
+
+    -- Per-customer fraud policy (international flag + concurrent-call cap).
+    -- cfg.fraud_policy : table returned ({ intl_enabled=, max_concurrent= }) or
+    --                    nil (= unreadable; callers must fail closed).
+    function db.get_customer_fraud_policy(id)
+        cfg.last_policy_customer = id
+        if cfg.fraud_policy == nil then return nil, "db_error" end
+        return cfg.fraud_policy, nil
+    end
+
+    -- Outbound caller ID lookup, keyed on (extension, customer_id). Returns
+    -- (row, answered). cfg.ext_dids maps "<customer_id>:<ext>" -> E.164;
+    -- cfg.ext_did_unavailable = true simulates a database that cannot be asked.
+    function db.lookup_did_for_extension(ext, customer_id)
+        cfg.last_ext_lookup = { ext = ext, customer_id = customer_id }
+        if cfg.ext_did_unavailable then return nil, false end
+        if customer_id == nil or ext == nil then return nil, false end
+        local did = (cfg.ext_dids or {})[tostring(customer_id) .. ":" .. tostring(ext)]
+        if did then return { assigned_did = did }, true end
+        return nil, true
+    end
+
+    -- Number ownership (programmable-voice <Dial callerId>). Returns
+    -- (owned, answered). cfg.owned_numbers maps "<customer_id>:<10 digits>" -> true.
+    function db.customer_owns_number(customer_id, did)
+        cfg.last_owns = { customer_id = customer_id, did = did }
+        if cfg.owns_unavailable then return false, false end
+        return (cfg.owned_numbers or {})[tostring(customer_id) .. ":" .. tostring(did)] == true, true
+    end
+
+    -- Meeting-room lookup keyed on (customer_id, room_number). Returns
+    -- (row, answered). cfg.rooms maps "<customer_id>:<room>" -> row.
+    function db.lookup_conference_room(customer_id, room_number)
+        cfg.last_room = { customer_id = customer_id, room_number = room_number }
+        if cfg.rooms_unavailable then return nil, false end
+        return (cfg.rooms or {})[tostring(customer_id) .. ":" .. tostring(room_number)], true
+    end
 
     -- Visual Voicemail mailbox resolution. Default nil (no mailbox) so existing
     -- rcf/ucaas specs take the LEGACY spool path unchanged; a spec can set

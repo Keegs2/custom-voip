@@ -112,6 +112,14 @@ local call_timeout = tonumber(get_var("call_timeout", "60"))
 -- Use the actual SIP Call-ID from the inbound INVITE for X-CID correlation.
 -- Allows Homer to correlate A-leg and B-leg captures. Fallback to uuid if not set.
 local sip_call_id = session:getVariable("sip_call_id") or uuid
+-- The Call-ID is supplied by the far end and is placed inside a dial string
+-- (sip_h_X-CID=...). Keep it only as a plain token: a value carrying a dial-string
+-- metacharacter is reduced to its safe characters (Homer correlation for that
+-- one call is lost; the call is not).
+if sip_call_id:find("[%s,%$%{%}`|%[%]]") then
+    sip_call_id = (sip_call_id:gsub("[^%w%-%._@]", ""))
+    if sip_call_id == "" then sip_call_id = "unknown" end
+end
 
 freeswitch.consoleLog("INFO", string.format(
     "[%s] API Outbound: from=%s to=%s customer=%d webhook=%s\n",

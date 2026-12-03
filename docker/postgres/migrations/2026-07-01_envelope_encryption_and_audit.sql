@@ -1,3 +1,8 @@
+-- INIT TWIN: docker/postgres/init/37_envelope_encryption_and_audit.sql
+-- A fresh database applies that file automatically (init/ runs on first
+-- initdb). This migration is kept for existing databases and for its notes;
+-- both files hold the same idempotent statements.
+--
 -- Migration: platform envelope encryption (recordings + chat) + durable admin audit log
 -- ============================================================================
 -- Extends the already-shipped Visual Voicemail envelope-encryption capability

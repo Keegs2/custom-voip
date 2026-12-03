@@ -56,7 +56,7 @@ export function AssignModal({ did, open, onClose, onSuccess }: AssignModalProps)
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* DID summary */}
         <div style={modalDidCard()}>
-          <Phone size={15} color={GLASS.accent} />
+          <Phone size={15} color={GLASS.accentText} />
           <div>
             <div style={modalDidNumber}>{fmt(did.did)}</div>
             {(did.city || did.state) && (

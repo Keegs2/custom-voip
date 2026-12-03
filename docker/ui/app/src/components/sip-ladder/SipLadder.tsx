@@ -9,11 +9,11 @@ import { PacketDetailPanel } from './PacketDetailPanel';
 // ─── Design tokens ──────────────────────────────────────────────────────────
 
 const GLASS_CARD: React.CSSProperties = {
-  background: 'linear-gradient(135deg, rgba(26,29,39,0.95) 0%, rgba(19,21,29,0.9) 100%)',
+  background: 'linear-gradient(135deg, var(--t-surface) 0%, var(--t-surface) 100%)',
   border: `1px solid ${LADDER_COLORS.border}`,
   borderRadius: 16,
   backdropFilter: 'blur(12px)',
-  boxShadow: '0 4px 24px rgba(0,0,0,0.3)',
+  boxShadow: '0 4px 24px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
 };
 
 const MONO: React.CSSProperties = {
@@ -35,11 +35,11 @@ function getRoleLabel(role: string): string {
 
 function getRoleColor(role: string): string {
   switch (role) {
-    case 'carrier-ingress': return '#f59e0b';
-    case 'carrier-egress': return '#f59e0b';
-    case 'sbc-vip': return '#8b5cf6';
-    case 'sbc': return '#3b82f6';
-    case 'media-server': return '#22c55e';
+    case 'carrier-ingress': return 'var(--t-warn-solid)';
+    case 'carrier-egress': return 'var(--t-warn-solid)';
+    case 'sbc-vip': return 'var(--t-violet)';
+    case 'sbc': return 'var(--t-accent)';
+    case 'media-server': return 'var(--t-ok-solid)';
     default: return LADDER_COLORS.textFaint;
   }
 }
@@ -102,9 +102,9 @@ function FilterBtn({ active, label, count, onClick }: FilterBtnProps) {
         gap: 5,
         padding: '5px 12px',
         borderRadius: 6,
-        border: `1px solid ${active ? 'rgba(59,130,246,0.4)' : LADDER_COLORS.borderLight}`,
-        background: active ? 'rgba(59,130,246,0.1)' : 'transparent',
-        color: active ? '#60a5fa' : LADDER_COLORS.textMuted,
+        border: `1px solid ${active ? 'color-mix(in srgb, var(--t-accent) 40%, transparent)' : LADDER_COLORS.borderLight}`,
+        background: active ? 'color-mix(in srgb, var(--t-accent) 10%, transparent)' : 'transparent',
+        color: active ? 'var(--t-accent-text)' : LADDER_COLORS.textMuted,
         fontSize: '0.72rem',
         fontWeight: 500,
         cursor: 'pointer',
@@ -113,7 +113,7 @@ function FilterBtn({ active, label, count, onClick }: FilterBtnProps) {
       }}
       onMouseEnter={(e) => {
         if (!active) {
-          e.currentTarget.style.borderColor = 'rgba(59,130,246,0.3)';
+          e.currentTarget.style.borderColor = 'color-mix(in srgb, var(--t-accent) 30%, transparent)';
           e.currentTarget.style.color = LADDER_COLORS.text;
         }
       }}
@@ -133,8 +133,8 @@ function FilterBtn({ active, label, count, onClick }: FilterBtnProps) {
             fontWeight: 600,
             padding: '1px 5px',
             borderRadius: 4,
-            background: active ? 'rgba(59,130,246,0.15)' : 'rgba(255,255,255,0.04)',
-            color: active ? '#60a5fa' : LADDER_COLORS.textFaint,
+            background: active ? 'color-mix(in srgb, var(--t-accent) 15%, transparent)' : 'var(--t-hover)',
+            color: active ? 'var(--t-accent-text)' : LADDER_COLORS.textFaint,
           }}
         >
           {count}
@@ -165,7 +165,7 @@ function ColumnHeader({ node }: { node: LadderNode }) {
         verticalAlign: 'top',
         position: 'sticky',
         top: 0,
-        background: 'rgba(15,17,23,0.97)',
+        background: 'var(--t-surface)',
         zIndex: 10,
         borderBottom: `1px solid ${LADDER_COLORS.border}`,
         boxSizing: 'border-box',
@@ -244,22 +244,22 @@ function CallSummary({ layout }: CallSummaryProps) {
   }
 
   // Status badge color
-  let statusBg = 'rgba(71,85,105,0.3)';
+  let statusBg = 'var(--t-neutral-bg)';
   let statusColor: string = LADDER_COLORS.textMuted;
-  let statusBorder = 'rgba(71,85,105,0.4)';
+  let statusBorder = 'var(--t-neutral-border)';
   if (finalStatus !== null) {
     if (finalStatus >= 200 && finalStatus < 300) {
-      statusBg = 'rgba(34,197,94,0.12)';
-      statusColor = '#4ade80';
-      statusBorder = 'rgba(34,197,94,0.3)';
+      statusBg = 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)';
+      statusColor = 'var(--t-ok-fg)';
+      statusBorder = 'color-mix(in srgb, var(--t-ok-solid) 30%, transparent)';
     } else if (finalStatus >= 400 && finalStatus < 500) {
-      statusBg = 'rgba(245,158,11,0.12)';
-      statusColor = '#fbbf24';
-      statusBorder = 'rgba(245,158,11,0.3)';
+      statusBg = 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)';
+      statusColor = 'var(--t-warn-fg)';
+      statusBorder = 'color-mix(in srgb, var(--t-warn-solid) 30%, transparent)';
     } else if (finalStatus >= 500) {
-      statusBg = 'rgba(239,68,68,0.12)';
-      statusColor = '#f87171';
-      statusBorder = 'rgba(239,68,68,0.3)';
+      statusBg = 'color-mix(in srgb, var(--t-danger-solid) 12%, transparent)';
+      statusColor = 'var(--t-danger-fg)';
+      statusBorder = 'color-mix(in srgb, var(--t-danger-solid) 30%, transparent)';
     }
   }
 
@@ -301,7 +301,7 @@ function CallSummary({ layout }: CallSummaryProps) {
           <span style={{ fontSize: '0.7rem', fontWeight: 600, color: LADDER_COLORS.textFaint, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
             Duration
           </span>
-          <span style={{ ...MONO, fontSize: '0.82rem', fontWeight: 600, color: '#c084fc' }}>
+          <span style={{ ...MONO, fontSize: '0.82rem', fontWeight: 600, color: 'var(--t-violet)' }}>
             {durationDisplay}
           </span>
         </div>
@@ -336,7 +336,7 @@ function CallSummary({ layout }: CallSummaryProps) {
           <span style={{ fontSize: '0.7rem', fontWeight: 600, color: LADDER_COLORS.textFaint, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
             Messages
           </span>
-          <span style={{ ...MONO, fontSize: '0.82rem', fontWeight: 600, color: '#60a5fa' }}>
+          <span style={{ ...MONO, fontSize: '0.82rem', fontWeight: 600, color: 'var(--t-accent-text)' }}>
             {layout.messages.length}
           </span>
         </div>
@@ -355,8 +355,8 @@ function CallSummary({ layout }: CallSummaryProps) {
                 color: LADDER_COLORS.aLeg,
                 padding: '1px 5px',
                 borderRadius: 3,
-                background: 'rgba(59,130,246,0.1)',
-                border: '1px solid rgba(59,130,246,0.2)',
+                background: 'color-mix(in srgb, var(--t-accent) 10%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--t-accent) 20%, transparent)',
               }}
             >
               A-leg
@@ -389,8 +389,8 @@ function CallSummary({ layout }: CallSummaryProps) {
                 color: LADDER_COLORS.bLeg,
                 padding: '1px 5px',
                 borderRadius: 3,
-                background: 'rgba(245,158,11,0.1)',
-                border: '1px solid rgba(245,158,11,0.2)',
+                background: 'color-mix(in srgb, var(--t-warn-solid) 10%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--t-warn-solid) 20%, transparent)',
               }}
             >
               B-leg
@@ -550,8 +550,8 @@ export function SipLadder({ messages, correlations, pipelineWarnings }: SipLadde
             padding: '8px 14px',
             marginBottom: 12,
             borderRadius: 8,
-            border: '1px solid rgba(245,158,11,0.2)',
-            background: 'rgba(245,158,11,0.05)',
+            border: '1px solid color-mix(in srgb, var(--t-warn-solid) 20%, transparent)',
+            background: 'color-mix(in srgb, var(--t-warn-solid) 5%, transparent)',
           }}
         >
           {pipelineWarnings.map((warning, idx) => (
@@ -701,7 +701,7 @@ export function SipLadder({ messages, correlations, pipelineWarnings }: SipLadde
                     textAlign: 'right',
                     position: 'sticky',
                     top: 0,
-                    background: 'rgba(15,17,23,0.97)',
+                    background: 'var(--t-surface)',
                     zIndex: 10,
                     borderBottom: `1px solid ${LADDER_COLORS.border}`,
                     boxSizing: 'border-box',
@@ -803,7 +803,7 @@ function MessageRowWithDetail({
         <tr>
           <td
             colSpan={numCols + 1}
-            style={{ padding: '0 12px 8px', background: 'rgba(59,130,246,0.03)' }}
+            style={{ padding: '0 12px 8px', background: 'color-mix(in srgb, var(--t-accent) 3%, transparent)' }}
           >
             <PacketDetailPanel
               rawMsg={message.original.raw_msg}
@@ -819,7 +819,7 @@ function MessageRowWithDetail({
             colSpan={numCols + 1}
             style={{
               padding: '16px 20px',
-              background: 'rgba(59,130,246,0.03)',
+              background: 'color-mix(in srgb, var(--t-accent) 3%, transparent)',
               textAlign: 'center',
             }}
           >

@@ -11,6 +11,7 @@ import { useState } from 'react';
 import type { RcfEntry } from '../types/rcf';
 import { Spinner } from '../components/ui/Spinner';
 import { useAuth } from '../contexts/useAuth';
+import { canWrite } from '../components/auth/entitlements';
 import { fmt } from '../utils/format';
 import { GlassCard, GlassChip } from '../components/glass/GlassCard';
 import { GLASS, hexToRgba } from '../components/glass/glass';
@@ -79,7 +80,7 @@ function ForwardToDisplay({ entry, pendingValue, canEdit, onPendingChange }: { e
             padding: '10px 14px',
             borderRadius: 10,
             border: `1px solid ${ed.isDirty ? hexToRgba(BLUE, 0.6) : hexToRgba(BLUE, 0.3)}`,
-            background: 'rgba(8,10,15,0.55)',
+            background: 'var(--t-surface-sunken)',
             color: BLUE,
             outline: 'none',
             boxShadow: ed.isDirty ? `0 0 0 3px ${hexToRgba(BLUE, 0.14)}` : `0 0 0 2px ${hexToRgba(BLUE, 0.08)}`,
@@ -99,8 +100,8 @@ function ForwardToDisplay({ entry, pendingValue, canEdit, onPendingChange }: { e
               padding: '8px 0',
               borderRadius: 8,
               border: 'none',
-              background: ed.isDirty && !ed.isPending ? 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)' : hexToRgba(BLUE, 0.15),
-              color: ed.isDirty && !ed.isPending ? '#fff' : hexToRgba(BLUE, 0.4),
+              background: ed.isDirty && !ed.isPending ? 'linear-gradient(135deg, var(--t-accent) 0%, var(--t-accent-hover) 100%)' : hexToRgba(BLUE, 0.15),
+              color: ed.isDirty && !ed.isPending ? 'var(--t-text-on-accent)' : hexToRgba(BLUE, 0.4),
               fontSize: '0.78rem',
               fontWeight: 700,
               cursor: ed.isDirty && !ed.isPending ? 'pointer' : 'not-allowed',
@@ -109,7 +110,7 @@ function ForwardToDisplay({ entry, pendingValue, canEdit, onPendingChange }: { e
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
-              boxShadow: ed.isDirty && !ed.isPending ? '0 2px 10px rgba(59,130,246,0.35)' : 'none',
+              boxShadow: ed.isDirty && !ed.isPending ? '0 2px 10px color-mix(in srgb, var(--t-accent) 35%, transparent)' : 'none',
               transition: 'background 0.15s, color 0.15s',
               letterSpacing: '-0.01em',
             }}
@@ -119,7 +120,7 @@ function ForwardToDisplay({ entry, pendingValue, canEdit, onPendingChange }: { e
           <button
             type="button"
             onMouseDown={(e) => { e.preventDefault(); ed.cancel(); }}
-            style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.04)', color: GLASS.textMuted, fontSize: '0.78rem', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit', transition: 'color 0.15s' }}
+            style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid var(--t-line)', background: 'var(--t-hover)', color: GLASS.textMuted, fontSize: '0.78rem', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit', transition: 'color 0.15s' }}
           >
             Cancel
           </button>
@@ -142,7 +143,7 @@ function ForwardToDisplay({ entry, pendingValue, canEdit, onPendingChange }: { e
           fontWeight: 800,
           fontFamily: MONO,
           letterSpacing: '0.02em',
-          color: ed.savedFlash ? '#bfdbfe' : BLUE,
+          color: ed.savedFlash ? 'var(--t-accent-text)' : BLUE,
           textShadow: ed.savedFlash ? `0 0 16px ${hexToRgba(BLUE, 0.45)}` : `0 0 12px ${hexToRgba(BLUE, 0.22)}`,
           transition: 'color 0.25s, text-shadow 0.25s',
           overflow: 'hidden',
@@ -183,8 +184,8 @@ function StatPill({ icon, label, value, hint, onClick, active, clickable }: { ic
         gap: 3,
         padding: '8px 10px',
         borderRadius: 10,
-        border: active ? `1px solid ${hexToRgba(BLUE, 0.28)}` : `1px solid ${hovered && isInteractive ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.06)'}`,
-        background: active ? hexToRgba(BLUE, 0.08) : hovered && isInteractive ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.02)',
+        border: active ? `1px solid ${hexToRgba(BLUE, 0.28)}` : `1px solid ${hovered && isInteractive ? 'var(--t-pressed)' : 'var(--t-pressed)'}`,
+        background: active ? hexToRgba(BLUE, 0.08) : hovered && isInteractive ? 'var(--t-hover)' : 'var(--t-hover)',
         cursor: isInteractive ? 'pointer' : 'default',
         fontFamily: 'inherit',
         transition: 'border-color 0.15s, background 0.15s',
@@ -195,8 +196,8 @@ function StatPill({ icon, label, value, hint, onClick, active, clickable }: { ic
     >
       <span style={{ color: active ? BLUE : GLASS.textFaint, display: 'flex', alignItems: 'center' }}>{icon}</span>
       <span style={{ fontSize: '0.62rem', fontWeight: 700, color: active ? BLUE : GLASS.text, whiteSpace: 'nowrap', letterSpacing: '0.01em', lineHeight: 1.2 }}>{value}</span>
-      <span style={{ fontSize: '0.55rem', fontWeight: 600, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>{label}</span>
-      {hint && <span style={{ fontSize: '0.5rem', color: active ? hexToRgba(BLUE, 0.5) : 'rgba(148,163,184,0.4)', fontStyle: 'italic', marginTop: 1, whiteSpace: 'nowrap' }}>{hint}</span>}
+      <span style={{ fontSize: '0.55rem', fontWeight: 600, color: 'var(--t-text-faint)', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>{label}</span>
+      {hint && <span style={{ fontSize: '0.5rem', color: active ? hexToRgba(BLUE, 0.5) : 'var(--t-neutral-bg)', fontStyle: 'italic', marginTop: 1, whiteSpace: 'nowrap' }}>{hint}</span>}
     </button>
   );
 }
@@ -242,7 +243,7 @@ function MaxChannelsPill({ entry, canEdit }: { entry: RcfEntry; canEdit: boolean
             if (e.key === 'Escape') ed.cancel();
           }}
           onBlur={ed.cancel}
-          style={{ width: 50, textAlign: 'center', fontSize: '0.72rem', fontWeight: 700, color: BLUE, background: 'rgba(15,17,23,0.85)', border: `1px solid ${hexToRgba(BLUE, 0.35)}`, borderRadius: 5, padding: '3px 4px', outline: 'none', fontFamily: 'inherit' }}
+          style={{ width: 50, textAlign: 'center', fontSize: '0.72rem', fontWeight: 700, color: BLUE, background: 'var(--t-surface)', border: `1px solid ${hexToRgba(BLUE, 0.35)}`, borderRadius: 5, padding: '3px 4px', outline: 'none', fontFamily: 'inherit' }}
         />
         <span style={{ fontSize: '0.5rem', color: hexToRgba(BLUE, 0.5), fontStyle: 'italic' }}>0 = no limit</span>
       </div>
@@ -274,7 +275,7 @@ function RcfNameField({ entry, canEdit }: { entry: RcfEntry; canEdit: boolean })
   if (!canEdit) {
     if (!entry.name) return null;
     return (
-      <span style={{ fontSize: '0.70rem', fontWeight: 600, color: '#64748b', letterSpacing: '0.03em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'block' }}>{entry.name}</span>
+      <span style={{ fontSize: '0.70rem', fontWeight: 600, color: 'var(--t-text-dim)', letterSpacing: '0.03em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'block' }}>{entry.name}</span>
     );
   }
 
@@ -293,13 +294,13 @@ function RcfNameField({ entry, canEdit }: { entry: RcfEntry; canEdit: boolean })
           }}
           onBlur={ed.cancel}
           disabled={ed.isPending}
-          style={{ flex: 1, fontSize: '0.70rem', fontWeight: 600, color: GLASS.textMuted, background: 'rgba(15,17,23,0.85)', border: `1px solid ${hexToRgba(BLUE, 0.40)}`, borderRadius: 5, outline: 'none', padding: '3px 7px', fontFamily: 'inherit', opacity: ed.isPending ? 0.5 : 1, letterSpacing: '0.03em' }}
+          style={{ flex: 1, fontSize: '0.70rem', fontWeight: 600, color: GLASS.textMuted, background: 'var(--t-surface)', border: `1px solid ${hexToRgba(BLUE, 0.40)}`, borderRadius: 5, outline: 'none', padding: '3px 7px', fontFamily: 'inherit', opacity: ed.isPending ? 0.5 : 1, letterSpacing: '0.03em' }}
         />
         <button
           type="button"
           onMouseDown={(e) => { e.preventDefault(); ed.save(); }}
           disabled={ed.isPending}
-          style={{ fontSize: '0.60rem', fontWeight: 700, padding: '3px 9px', borderRadius: 4, border: 'none', background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)', color: '#fff', cursor: ed.isPending ? 'not-allowed' : 'pointer', lineHeight: 1, opacity: ed.isPending ? 0.6 : 1, flexShrink: 0 }}
+          style={{ fontSize: '0.60rem', fontWeight: 700, padding: '3px 9px', borderRadius: 4, border: 'none', background: 'linear-gradient(135deg, var(--t-accent) 0%, var(--t-accent-hover) 100%)', color: 'var(--t-text-on-accent)', cursor: ed.isPending ? 'not-allowed' : 'pointer', lineHeight: 1, opacity: ed.isPending ? 0.6 : 1, flexShrink: 0 }}
         >
           {ed.isPending ? '…' : 'OK'}
         </button>
@@ -312,7 +313,7 @@ function RcfNameField({ entry, canEdit }: { entry: RcfEntry; canEdit: boolean })
     <span
       onClick={ed.begin}
       title="Click to edit this label"
-      style={{ fontSize: '0.70rem', fontWeight: 600, color: hasName ? '#64748b' : '#334155', fontStyle: hasName ? 'normal' : 'italic', letterSpacing: '0.03em', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-flex', alignItems: 'center', gap: 5, paddingBottom: 1, borderBottom: `1px dashed ${hexToRgba(BLUE, 0.18)}`, transition: 'color 0.15s, border-color 0.15s' }}
+      style={{ fontSize: '0.70rem', fontWeight: 600, color: hasName ? 'var(--t-text-dim)' : 'var(--t-line-strong)', fontStyle: hasName ? 'normal' : 'italic', letterSpacing: '0.03em', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-flex', alignItems: 'center', gap: 5, paddingBottom: 1, borderBottom: `1px dashed ${hexToRgba(BLUE, 0.18)}`, transition: 'color 0.15s, border-color 0.15s' }}
     >
       {hasName ? ed.value.trim() : 'Name this line — click to edit'}
       <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" style={{ width: 10, height: 10, color: hexToRgba(BLUE, 0.4), flexShrink: 0 }}>
@@ -326,9 +327,12 @@ function RcfNameField({ entry, canEdit }: { entry: RcfEntry; canEdit: boolean })
 
 export function RcfCard({ entry, pendingValue, onPendingChange }: RcfCardProps) {
   // ALL hooks unconditionally at the top (React #310)
-  const { user } = useAuth();
+  // `isAdmin` is false while an admin is in customer view, so the card shows
+  // exactly what the customer sees (no customer chip); the raw role is never
+  // consulted here.
+  const { effectiveUser, isAdmin } = useAuth();
   const { enabled, isPending: enablePending, toggle: toggleEnabled } = useEnableToggle(entry);
-  const canEdit = user?.role !== 'readonly';
+  const canEdit = canWrite(effectiveUser);
 
   // Enabled lines glow in the app accent; disabled lines fade to faint.
   const accent = enabled ? BLUE : GLASS.textFaint;
@@ -340,7 +344,7 @@ export function RcfCard({ entry, pendingValue, onPendingChange }: RcfCardProps) 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
           <GlassChip label={enablePending ? '…' : enabled ? 'Active' : 'Disabled'} color={enabled ? BLUE : GLASS.danger} dot />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {entry.customer_name && user?.role === 'admin' && <GlassChip label={entry.customer_name} color={GLASS.cyan} />}
+            {entry.customer_name && isAdmin && <GlassChip label={entry.customer_name} color={GLASS.accentText} />}
             <BlueToggle
               checked={enabled}
               disabled={!canEdit}
@@ -356,7 +360,7 @@ export function RcfCard({ entry, pendingValue, onPendingChange }: RcfCardProps) 
           <div style={{ marginBottom: 4, display: 'flex', justifyContent: 'center' }}>
             <RcfNameField entry={entry} canEdit={canEdit} />
           </div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 800, fontFamily: MONO, letterSpacing: '0.01em', color: GLASS.text, lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textShadow: '0 1px 12px rgba(0,0,0,0.5)' }}>
+          <div style={{ fontSize: '1.45rem', fontWeight: 800, fontFamily: MONO, letterSpacing: '0.01em', color: GLASS.text, lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 50%, transparent)' }}>
             {fmt(entry.did)}
           </div>
         </div>
@@ -380,7 +384,7 @@ export function RcfCard({ entry, pendingValue, onPendingChange }: RcfCardProps) 
         </div>
 
         {/* Row 5: settings stat pills */}
-        <div style={{ display: 'flex', gap: 6, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+        <div style={{ display: 'flex', gap: 6, paddingTop: 14, borderTop: '1px solid var(--t-line-soft)' }}>
           <CallerIdPill entry={entry} canEdit={canEdit} />
           <StatPill
             icon={

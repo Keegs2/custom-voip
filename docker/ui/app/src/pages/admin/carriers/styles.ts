@@ -20,7 +20,7 @@ export const sectionTitle: CSSProperties = {
   color: GLASS.text,
   margin: 0,
   letterSpacing: '-0.01em',
-  textShadow: '0 1px 8px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 8px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const sectionSubtitle: CSSProperties = {
@@ -39,7 +39,7 @@ export function primaryBtn(hovered: boolean, accent = GLASS.accent): CSSProperti
     borderRadius: 12,
     border: 'none',
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.82rem',
     fontWeight: 700,
     cursor: 'pointer',
@@ -60,8 +60,8 @@ export function ghostBtn(hovered: boolean, disabled = false, accent = GLASS.acce
     flexShrink: 0,
     padding: '9px 16px',
     borderRadius: 12,
-    border: `1px solid ${hovered && !disabled ? hexToRgba(accent, 0.4) : 'rgba(255,255,255,0.12)'}`,
-    background: hovered && !disabled ? hexToRgba(accent, 0.1) : 'rgba(255,255,255,0.04)',
+    border: `1px solid ${hovered && !disabled ? hexToRgba(accent, 0.4) : 'var(--t-pressed)'}`,
+    background: hovered && !disabled ? hexToRgba(accent, 0.1) : 'var(--t-line-soft)',
     color: disabled ? GLASS.textFaint : hovered ? accent : GLASS.text,
     fontSize: '0.82rem',
     fontWeight: 700,
@@ -101,7 +101,7 @@ export const cardName: CSSProperties = {
   color: GLASS.text,
   letterSpacing: '-0.01em',
   lineHeight: 1.2,
-  textShadow: '0 1px 10px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const cardGateway: CSSProperties = {
@@ -124,7 +124,7 @@ export function connBlock(accent = GLASS.accent): CSSProperties {
   return {
     fontFamily: MONO,
     fontSize: '0.76rem',
-    background: 'rgba(8,10,15,0.5)',
+    background: 'var(--t-surface-sunken)',
     border: `1px solid ${hexToRgba(accent, 0.16)}`,
     borderRadius: 12,
     padding: '14px 16px',
@@ -167,13 +167,13 @@ export const actionsRow: CSSProperties = {
 
 export function actionBtn(tone: 'accent' | 'success' | 'danger' | 'muted', hovered: boolean): CSSProperties {
   const color =
-    tone === 'danger' ? '#f87171' : tone === 'success' ? GLASS.success : tone === 'accent' ? GLASS.accent : GLASS.textMuted;
+    tone === 'danger' ? 'var(--t-danger-solid)' : tone === 'success' ? GLASS.success : tone === 'accent' ? GLASS.accent : GLASS.textMuted;
   return {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 5,
-    background: hovered ? hexToRgba(color, 0.14) : 'rgba(255,255,255,0.03)',
-    border: `1px solid ${hovered ? hexToRgba(color, 0.4) : 'rgba(255,255,255,0.12)'}`,
+    background: hovered ? hexToRgba(color, 0.14) : 'var(--t-hover)',
+    border: `1px solid ${hovered ? hexToRgba(color, 0.4) : 'var(--t-pressed)'}`,
     borderRadius: 9,
     cursor: 'pointer',
     color: tone === 'muted' && !hovered ? GLASS.textMuted : color,
@@ -189,7 +189,7 @@ export function testResultText(reachable: boolean): CSSProperties {
   return {
     fontSize: '0.76rem',
     fontWeight: 700,
-    color: reachable ? GLASS.success : '#f87171',
+    color: reachable ? GLASS.successText : 'var(--t-danger-solid)',
   };
 }
 
@@ -228,10 +228,10 @@ export function groupLabel(accent = GLASS.accent): CSSProperties {
 }
 
 export const formError: CSSProperties = {
-  color: '#fca5a5',
+  color: 'var(--t-danger-fg)',
   fontSize: '0.82rem',
-  background: 'rgba(239,68,68,0.1)',
-  border: '1px solid rgba(239,68,68,0.28)',
+  background: 'color-mix(in srgb, var(--t-danger-solid) 10%, transparent)',
+  border: '1px solid color-mix(in srgb, var(--t-danger-solid) 28%, transparent)',
   borderRadius: 10,
   padding: '9px 13px',
 };
@@ -247,8 +247,8 @@ export function checkPill(checked: boolean, accent = GLASS.accent): CSSPropertie
     userSelect: 'none',
     fontSize: '0.78rem',
     fontWeight: 600,
-    border: `1px solid ${checked ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.12)'}`,
-    background: checked ? hexToRgba(accent, 0.14) : 'rgba(255,255,255,0.03)',
+    border: `1px solid ${checked ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
+    background: checked ? hexToRgba(accent, 0.14) : 'var(--t-line-soft)',
     color: checked ? accent : GLASS.textMuted,
     transition: 'all 0.15s',
   };
@@ -263,9 +263,9 @@ export function checkBox(checked: boolean, accent = GLASS.accent): CSSProperties
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     background: checked ? accent : 'transparent',
-    border: `1px solid ${checked ? accent : 'rgba(255,255,255,0.2)'}`,
+    border: `1px solid ${checked ? accent : 'color-mix(in srgb, var(--t-text) 20%, transparent)'}`,
     transition: 'all 0.15s',
   };
 }
@@ -292,7 +292,7 @@ export function shimmerLine(w: string | number, h: number): CSSProperties {
     height: h,
     borderRadius: 6,
     background:
-      'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+      'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };

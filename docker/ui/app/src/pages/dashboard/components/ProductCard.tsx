@@ -88,7 +88,7 @@ export function ProductCard({ card, index, onRequestAccess }: ProductCardProps) 
             {card.active ? (
               <span style={productBadge(GLASS.accent)}>
                 <span style={productBadgeDot(GLASS.accent)} />
-                <span style={productBadgeText('#60a5fa')}>Active</span>
+                <span style={productBadgeText('var(--t-accent-line)')}>Active</span>
               </span>
             ) : (
               <span style={productBadge(GLASS.textMuted)}>

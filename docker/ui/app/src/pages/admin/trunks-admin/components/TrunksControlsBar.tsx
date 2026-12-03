@@ -51,7 +51,7 @@ export function TrunksControlsBar({ search, onSearchChange, onSubmit, count, sho
         </form>
 
         {count !== null && (
-          <GlassChip label={`${count} trunk${count === 1 ? '' : 's'}`} color={GLASS.accent} />
+          <GlassChip label={`${count} trunk${count === 1 ? '' : 's'}`} color={GLASS.accentText} />
         )}
 
         <button

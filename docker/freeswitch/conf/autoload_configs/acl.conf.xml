@@ -1,130 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Access Control Lists for Voice Platform
-  SECURITY: Configure these carefully - ACLs control who can send SIP to FreeSWITCH
+  Access Control Lists
 
-  ACL Usage:
-  - trusted: Traffic from Kamailio SBC (internal Docker network)
-  - carriers: Outbound carrier gateway IPs (for return traffic)
-  - sip_trunks: Customer SIP trunk source IPs (if allowing direct connections)
-  - event_socket: IPs allowed to connect to Event Socket
+  trusted       who may send SIP to FreeSWITCH: the Kamailio SBC address(es)
+                ONLY. Both sofia profiles use it as apply-inbound-acl with
+                auth-calls=false, so it is the whole admission control for SIP.
+  event_socket  who may connect to the Event Socket: loopback (fs_cli, the
+                container healthcheck) and the API's address.
+  loopback.auto 127.0.0.0/8 only; local-network-acl on both sofia profiles
+                (do not widen: it decides when ext-sip-ip / ext-rtp-ip are used).
+  carriers, sip_trunks, blocked, domains
+                not referenced by any profile; kept as closed (or empty) lists.
 
-  IMPORTANT:
-  - In production, replace Docker network ranges with specific IPs
-  - NEVER use 0.0.0.0/0 in production
-  - Add carrier IPs from your carrier contracts
+  The addresses in `trusted` and `event_socket` come from the environment
+  through globals set in freeswitch.xml. Never add a subnet or 0.0.0.0/0 here.
+
+  Reload after a change: fs_cli -x reloadacl
 -->
 <configuration name="acl.conf" description="ACL Configuration">
   <network-lists>
 
     <!-- ============================================ -->
-    <!-- TRUSTED - Kamailio SBC / Internal Services  -->
+    <!-- TRUSTED - the Kamailio SBC, nothing else     -->
     <!-- ============================================ -->
     <!--
-      This ACL allows traffic from:
-      - Kamailio SBC (main SIP entry point)
-      - API server (for ESL commands)
-      - Internal monitoring
+      An INVITE reaches the dialplan only when its source address is in this
+      list. The SBC is the only component that authenticates callers (carrier
+      source addresses, customer trunk IP authentication) and the only one
+      allowed to hand FreeSWITCH the trust headers the dialplan acts on
+      (X-Trunk-ID, X-Customer-ID, ...). A request from anywhere else, including
+      another host on the same subnet or a process on this host, is answered
+      403 by mod_sofia.
+
+      Loopback is NOT in this list on purpose: nothing legitimate sends an
+      initial INVITE to FreeSWITCH from 127.0.0.1 (the SBC sends from its own
+      address, SBC_INTERNAL_IP, even when it runs on the same host).
+
+      sbc_acl_ip_1..3 are set in freeswitch.xml from SBC_PROXY_IP,
+      SBC_PROXY_IP_FAILOVER and SBC_ACL_EXTRA_IP.
     -->
     <list name="trusted" default="deny">
-      <!-- Loopback -->
-      <node type="allow" cidr="127.0.0.0/8"/>
-      <node type="allow" cidr="::1/128"/>
-
-      <!-- Docker default bridge network -->
-      <node type="allow" cidr="172.16.0.0/12"/>
-
-      <!-- Docker compose default network -->
-      <node type="allow" cidr="192.168.0.0/16"/>
-
-      <!-- Common internal networks -->
-      <node type="allow" cidr="10.0.0.0/8"/>
-
-      <!--
-        PRODUCTION: Replace above with specific IPs:
-        <node type="allow" cidr="10.0.1.10/32"/>  - Kamailio SBC
-        <node type="allow" cidr="10.0.1.20/32"/>  - API Server
-      -->
+      <node type="allow" cidr="$${sbc_acl_ip_1}/32"/>
+      <node type="allow" cidr="$${sbc_acl_ip_2}/32"/>
+      <node type="allow" cidr="$${sbc_acl_ip_3}/32"/>
     </list>
 
     <!-- ============================================ -->
-    <!-- CARRIERS - Upstream Termination Partners    -->
+    <!-- CARRIERS                                    -->
     <!-- ============================================ -->
-    <!--
-      Add carrier gateway IPs here.
-      These are the SIP proxies that send us return traffic
-      (183/200 responses, in-dialog requests, etc.)
-    -->
+    <!-- Not referenced by any profile. Carriers never talk to FreeSWITCH
+         directly: every carrier address is trusted at the SBC, and the SBC is
+         the only SIP peer FreeSWITCH accepts (see `trusted`). Closed. -->
     <list name="carriers" default="deny">
-      <!-- Loopback for testing -->
-      <node type="allow" cidr="127.0.0.0/8"/>
-
-      <!-- Bandwidth.com signaling IPs (production) -->
-      <node type="allow" cidr="67.231.2.12/32"/>
-      <node type="allow" cidr="216.82.238.134/32"/>
-
-      <!-- Docker internal network (Kamailio SBC forwards SIP from here) -->
-      <node type="allow" cidr="172.28.0.0/16"/>
-
-      <!--
-        Additional carrier IPs can be added here:
-
-        Example: Bandwidth.com broader ranges
-        <node type="allow" cidr="65.202.0.0/19"/>
-        <node type="allow" cidr="67.231.0.0/20"/>
-
-        Example: Level3/Lumen
-        <node type="allow" cidr="4.0.0.0/8"/>
-
-        Example: Telnyx
-        <node type="allow" cidr="192.76.120.0/22"/>
-      -->
     </list>
 
     <!-- ============================================ -->
-    <!-- SIP_TRUNKS - Direct Customer Connections    -->
+    <!-- SIP_TRUNKS                                  -->
     <!-- ============================================ -->
-    <!--
-      For SIP Trunk customers connecting directly
-      (bypassing Kamailio for certain use cases)
-
-      SECURITY NOTE: Only enable if customers connect directly to FreeSWITCH
-      Normally all traffic should come through Kamailio
-    -->
+    <!-- Not referenced by any profile. Customer PBXs authenticate at the SBC
+         (trunk_auth_ips), never directly against FreeSWITCH. Closed. -->
     <list name="sip_trunks" default="deny">
-      <!--
-        Add customer trunk IPs here as they're provisioned:
-
-        Example:
-        <node type="allow" cidr="203.0.113.50/32"/>  - Customer ABC PBX
-        <node type="allow" cidr="198.51.100.0/24"/> - Customer XYZ Office Range
-
-        These can also be managed dynamically via mod_xml_curl
-        to fetch from database
-      -->
     </list>
 
     <!-- ============================================ -->
-    <!-- EVENT_SOCKET - ESL Access Control           -->
+    <!-- EVENT_SOCKET - ESL access control           -->
     <!-- ============================================ -->
-    <!--
-      Controls who can connect to Event Socket (port 8021)
-      This is critical for security - ESL gives full control
-    -->
+    <!-- The Event Socket gives full control of FreeSWITCH, including
+         originating calls to the carrier. -->
     <list name="event_socket" default="deny">
-      <!-- Loopback only by default -->
+      <!-- fs_cli and the container healthcheck -->
       <node type="allow" cidr="127.0.0.0/8"/>
       <node type="allow" cidr="::1/128"/>
 
-      <!-- Docker internal network (for API server) -->
-      <node type="allow" cidr="172.16.0.0/12"/>
-      <node type="allow" cidr="10.0.0.0/8"/>
-      <node type="allow" cidr="192.168.0.0/16"/>
-
-      <!--
-        PRODUCTION: Restrict to specific API server IP:
-        <node type="allow" cidr="10.0.1.20/32"/>  - API Server only
-      -->
+      <!-- The API, and only the API. esl_api_ip is ESL_API_IP, else API_HOST
+           (see freeswitch.xml). -->
+      <node type="allow" cidr="$${esl_api_ip}/32"/>
     </list>
 
     <!-- ============================================ -->
@@ -138,31 +88,17 @@
     <!-- ============================================ -->
     <!-- BLOCKED - Known bad actors                  -->
     <!-- ============================================ -->
-    <!--
-      Add IPs that should be blocked at this layer.
-      Note: Rate limiting and blocking should primarily happen at Kamailio.
-      This is a secondary defense.
-    -->
+    <!-- Not referenced by any profile; rate limiting and blocking happen at
+         the SBC. -->
     <list name="blocked" default="allow">
-      <!--
-        Add blocked IPs/ranges here:
-        <node type="deny" cidr="192.0.2.0/24"/>
-      -->
     </list>
 
     <!-- ============================================ -->
-    <!-- DOMAINS - Legacy/compatibility ACL          -->
+    <!-- DOMAINS                                     -->
     <!-- ============================================ -->
-    <!--
-      This was originally allowing all traffic - DANGEROUS
-      Now restricted to internal only
-    -->
+    <!-- Not referenced by any profile. Loopback only. -->
     <list name="domains" default="deny">
-      <!-- Only allow from internal/trusted sources -->
       <node type="allow" cidr="127.0.0.0/8"/>
-      <node type="allow" cidr="172.16.0.0/12"/>
-      <node type="allow" cidr="10.0.0.0/8"/>
-      <node type="allow" cidr="192.168.0.0/16"/>
     </list>
 
   </network-lists>

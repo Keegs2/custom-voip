@@ -46,7 +46,7 @@ function FolderContextMenu({ folder, onRename, onDelete, onClose }: FolderMenuPr
         type="button"
         onClick={() => { onRename(); onClose(); }}
         style={menuItem()}
-        onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.color = GLASS.text; }}
+        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--t-pressed)'; e.currentTarget.style.color = GLASS.text; }}
         onMouseLeave={(e) => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = GLASS.textMuted; }}
       >
         <Edit size={13} strokeWidth={2} />
@@ -95,7 +95,7 @@ function FolderItem({ folder, depth, isSelected, onSelect, onRename, onDelete, c
         onClick={() => { if (!editing) onSelect(folder.id); }}
         onMouseEnter={(e) => {
           if (!isSelected) {
-            (e.currentTarget as HTMLDivElement).style.background = 'rgba(255,255,255,0.05)';
+            (e.currentTarget as HTMLDivElement).style.background = 'var(--t-hover)';
             (e.currentTarget as HTMLDivElement).style.color = GLASS.text;
           }
         }}
@@ -126,7 +126,7 @@ function FolderItem({ folder, depth, isSelected, onSelect, onRename, onDelete, c
         {/* Folder icon */}
         <span style={{ flexShrink: 0, display: 'flex' }}>
           {isSelected
-            ? <FolderOpen size={15} strokeWidth={1.8} color="#60a5fa" />
+            ? <FolderOpen size={15} strokeWidth={1.8} color="var(--t-accent-text)" />
             : <Folder size={15} strokeWidth={1.8} />}
         </span>
 

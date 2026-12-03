@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useMemo } from 'react';
+import { ApiError } from '../../api/client';
 import {
   useQuery,
   useMutation,
@@ -57,6 +58,10 @@ export interface UseVoicemailResult {
   mailboxes: VoicemailMailbox[];
   mailboxId: number | null;
   selectedMailbox: VoicemailMailbox | null;
+  /** The server refused the voicemail surface (403): leave the page. */
+  notEntitled: boolean;
+  /** The selected mailbox answered 404/403 (not this user's): "not found". */
+  mailboxUnavailable: boolean;
   mailboxesLoading: boolean;
   folderCounts: Record<Folder, number | undefined>;
   visibleMessages: VoicemailMessage[];
@@ -235,10 +240,24 @@ export function useVoicemailData({
     void queryClient.invalidateQueries({ queryKey: ['voicemail', 'mailboxes'] });
   }, [queryClient]);
 
+  // The server refused the whole voicemail surface (403 — e.g.
+  // `product_not_enabled` after the entitlement was removed): the page takes
+  // the same exit as the route guard.
+  const notEntitled =
+    mailboxesQuery.error instanceof ApiError && mailboxesQuery.error.status === 403;
+  // The selected mailbox exists in the list but is not this user's to open —
+  // a colleague's personal mailbox answers 404. That is "not found", not an
+  // empty folder and not a crash.
+  const mailboxUnavailable =
+    messagesQuery.error instanceof ApiError &&
+    (messagesQuery.error.status === 404 || messagesQuery.error.status === 403);
+
   return {
     mailboxes,
     mailboxId,
     selectedMailbox,
+    notEntitled,
+    mailboxUnavailable,
     mailboxesLoading: mailboxesQuery.isLoading,
     folderCounts,
     visibleMessages,

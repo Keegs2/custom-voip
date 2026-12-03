@@ -3,9 +3,25 @@ CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE;
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;  -- Query performance monitoring
 CREATE EXTENSION IF NOT EXISTS btree_gin;           -- For composite GIN indexes
 
--- Create additional users for service isolation
-CREATE USER freeswitch WITH PASSWORD 'fs_secret';
-CREATE USER api WITH PASSWORD 'api_secret';
+-- Create additional roles for service isolation.
+--
+-- NO PASSWORD is set here: an init script is committed to a public repository
+-- and must never carry a credential. The roles are created without a password
+-- (a role with no password cannot log in over the network), and the container
+-- entrypoint (docker/postgres/entrypoint.sh) sets their passwords on EVERY
+-- start from the environment:
+--     DB_FS_PASSWORD   -> role "freeswitch"
+--     DB_API_PASSWORD  -> role "api"
+-- (the superuser's comes from POSTGRES_PASSWORD, handled by the base image).
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'freeswitch') THEN
+        CREATE ROLE freeswitch LOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'api') THEN
+        CREATE ROLE api LOGIN;
+    END IF;
+END $$;
 
 -- Performance settings - reduced for Docker Desktop testing
 -- Note: TimescaleDB image already has shared_preload_libraries configured

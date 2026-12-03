@@ -46,7 +46,7 @@ export function AccountOverviewTiles({ customer }: { customer: Customer }) {
             label="Balance"
             accent={customer.balance < 0 ? GLASS.danger : GLASS.success}
             value={
-              <span style={{ color: customer.balance < 0 ? '#f87171' : '#4ade80' }}>
+              <span style={{ color: customer.balance < 0 ? 'var(--t-danger-fg)' : 'var(--t-ok-solid)' }}>
                 ${customer.balance.toFixed(2)}
               </span>
             }
@@ -66,7 +66,7 @@ export function AccountOverviewTiles({ customer }: { customer: Customer }) {
         label="Fraud Score"
         accent={customer.fraud_score > 70 ? GLASS.danger : GLASS.accent}
         value={
-          <span style={{ color: customer.fraud_score > 70 ? '#f87171' : GLASS.text }}>
+          <span style={{ color: customer.fraud_score > 70 ? 'var(--t-danger-fg)' : GLASS.text }}>
             {customer.fraud_score ?? 0}
           </span>
         }

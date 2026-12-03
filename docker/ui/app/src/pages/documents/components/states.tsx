@@ -17,13 +17,13 @@ export function LoadingState() {
 export function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div style={{ padding: 40, textAlign: 'center' }}>
-      <div style={{ color: GLASS.danger, fontSize: '0.9rem', marginBottom: 14 }}>{message}</div>
+      <div style={{ color: GLASS.dangerText, fontSize: '0.9rem', marginBottom: 14 }}>{message}</div>
       <button
         type="button"
         onClick={onRetry}
         style={{
           padding: '8px 18px', borderRadius: 9,
-          background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)',
+          background: 'var(--t-hover)', border: '1px solid var(--t-line)',
           color: GLASS.textMuted, fontSize: '0.82rem', cursor: 'pointer', fontFamily: 'inherit',
         }}
       >
@@ -42,7 +42,7 @@ export function EmptyDocState({ onUpload }: { onUpload: () => void }) {
           background: `linear-gradient(135deg, ${hexToRgba(GLASS.accent, 0.16)} 0%, ${hexToRgba(GLASS.accentSecondary, 0.1)} 100%)`,
           border: `1px solid ${hexToRgba(GLASS.accent, 0.24)}`,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          color: GLASS.accent,
+          color: GLASS.accentText,
           boxShadow: `0 0 44px ${hexToRgba(GLASS.accent, 0.14)}`,
         }}
       >

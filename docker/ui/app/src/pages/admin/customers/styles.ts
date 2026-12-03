@@ -4,7 +4,7 @@
  * Presentational components import these instead of inlining big CSSProperties
  * blocks. Everything is themed off `GLASS.accent` (app blue) and can be
  * re-tinted via an `accent` argument to the builders. Mirrors the convention in
- * `pages/rcf-glass/styles.ts`.
+ * `pages/rcf/styles.ts`.
  */
 
 import type { CSSProperties } from 'react';
@@ -25,11 +25,11 @@ export function searchWrap(focused: boolean, accent = GLASS.accent): CSSProperti
     gap: 8,
     padding: '9px 14px',
     borderRadius: 12,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.08)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.06)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -68,8 +68,8 @@ export function toggleRow(on: boolean, accent: string): CSSProperties {
     gap: 10,
     marginTop: 16,
     padding: '12px 16px',
-    background: on ? hexToRgba(accent, 0.08) : 'rgba(255,255,255,0.02)',
-    border: `1px solid ${on ? hexToRgba(accent, 0.28) : 'rgba(255,255,255,0.08)'}`,
+    background: on ? hexToRgba(accent, 0.08) : 'var(--t-hover)',
+    border: `1px solid ${on ? hexToRgba(accent, 0.28) : 'var(--t-pressed)'}`,
     borderRadius: 12,
     transition: 'background 0.15s, border-color 0.15s',
     cursor: 'pointer',
@@ -98,7 +98,7 @@ export const formActions: CSSProperties = {
   gap: 8,
   marginTop: 22,
   paddingTop: 20,
-  borderTop: '1px solid rgba(255,255,255,0.08)',
+  borderTop: '1px solid var(--t-line)',
 };
 
 // ── Table ────────────────────────────────────────────────────────────────────
@@ -116,7 +116,7 @@ export const th: CSSProperties = {
 
 export const td: CSSProperties = {
   padding: '13px 16px',
-  borderTop: '1px solid rgba(255,255,255,0.05)',
+  borderTop: '1px solid var(--t-line-soft)',
   verticalAlign: 'middle',
 };
 
@@ -135,7 +135,7 @@ export function shimmerLine(w: string | number, h: number): CSSProperties {
     height: h,
     borderRadius: 6,
     background:
-      'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+      'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };

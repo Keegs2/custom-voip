@@ -29,7 +29,7 @@ export function heroBadge(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(2rem, 4vw, 2.9rem)',
     fontWeight: 800,
@@ -37,7 +37,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -64,11 +64,11 @@ export function searchWrap(focused: boolean, accent = GLASS.accent): CSSProperti
     gap: 8,
     padding: '9px 14px',
     borderRadius: 12,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.08)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.06)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -102,7 +102,7 @@ export const statTileValue: CSSProperties = {
   color: GLASS.text,
   lineHeight: 1.05,
   fontVariantNumeric: 'tabular-nums',
-  textShadow: '0 1px 12px rgba(0,0,0,0.45)',
+  textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 45%, transparent)',
 };
 
 export const statTileSub: CSSProperties = {
@@ -136,7 +136,7 @@ export const trunkName: CSSProperties = {
   fontWeight: 700,
   color: GLASS.text,
   letterSpacing: '-0.01em',
-  textShadow: '0 1px 10px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 10px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const trunkMeta: CSSProperties = {
@@ -174,8 +174,8 @@ export function expandToggle(hovered: boolean): CSSProperties {
     fontSize: '0.74rem',
     fontWeight: 600,
     color: hovered ? GLASS.text : GLASS.textMuted,
-    borderTop: '1px solid rgba(255,255,255,0.07)',
-    background: hovered ? 'rgba(255,255,255,0.03)' : 'transparent',
+    borderTop: '1px solid var(--t-line-soft)',
+    background: hovered ? 'var(--t-hover)' : 'transparent',
     cursor: 'pointer',
     fontFamily: 'inherit',
     transition: 'background 0.15s, color 0.15s',
@@ -183,19 +183,19 @@ export function expandToggle(hovered: boolean): CSSProperties {
 }
 
 export const detailWrap: CSSProperties = {
-  borderTop: '1px solid rgba(255,255,255,0.07)',
+  borderTop: '1px solid var(--t-line-soft)',
   padding: '22px 24px',
   display: 'flex',
   flexDirection: 'column',
   gap: 24,
-  background: 'rgba(8,10,15,0.35)',
+  background: 'var(--t-surface-sunken)',
 };
 
 // ── Config summary ───────────────────────────────────────────────────────────
 
 export const configCard: CSSProperties = {
-  background: 'rgba(8,10,15,0.4)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line-soft)',
   borderRadius: 12,
   padding: '8px 18px',
 };
@@ -205,7 +205,7 @@ export const configRow: CSSProperties = {
   gap: 16,
   alignItems: 'baseline',
   padding: '7px 0',
-  borderBottom: '1px solid rgba(255,255,255,0.05)',
+  borderBottom: '1px solid var(--t-line-soft)',
 };
 
 export const configLabel: CSSProperties = {
@@ -250,8 +250,8 @@ export const ipRow: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 10,
-  background: 'rgba(8,10,15,0.45)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line-soft)',
   borderRadius: 9,
   padding: '8px 12px',
   backdropFilter: 'blur(8px)',
@@ -276,8 +276,8 @@ export function ipInput(invalid: boolean, width = 160): CSSProperties {
     fontFamily: MONO,
     padding: '8px 11px',
     borderRadius: 9,
-    border: `1px solid ${invalid ? hexToRgba(GLASS.danger, 0.55) : 'rgba(255,255,255,0.10)'}`,
-    background: 'rgba(8,10,15,0.5)',
+    border: `1px solid ${invalid ? hexToRgba(GLASS.danger, 0.55) : 'var(--t-pressed)'}`,
+    background: 'var(--t-surface-sunken)',
     color: GLASS.text,
     outline: 'none',
     width,
@@ -292,7 +292,7 @@ export function deleteX(hovered: boolean): CSSProperties {
     background: 'none',
     border: 'none',
     cursor: 'pointer',
-    color: hovered ? GLASS.danger : GLASS.textMuted,
+    color: hovered ? GLASS.dangerText : GLASS.textMuted,
     fontSize: '1.05rem',
     lineHeight: 1,
     padding: '0 2px',
@@ -311,9 +311,9 @@ export function didChip(enabled: boolean): CSSProperties {
     fontSize: '0.78rem',
     fontFamily: MONO,
     fontWeight: 600,
-    background: 'rgba(255,255,255,0.04)',
+    background: 'var(--t-hover)',
     color: enabled ? GLASS.text : GLASS.textMuted,
-    border: '1px solid rgba(255,255,255,0.10)',
+    border: '1px solid var(--t-line)',
     padding: '5px 11px',
     borderRadius: 8,
     textDecoration: enabled ? 'none' : 'line-through',
@@ -395,7 +395,7 @@ export function shimmerLine(w: string | number, h: number, mb = 0): CSSPropertie
     marginBottom: mb,
     borderRadius: 6,
     background:
-      'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+      'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };

@@ -1,7 +1,7 @@
 /**
  * Shared loading / error / offline / empty presentational states for the
  * live-ops pages. All frosted glass, all prop-driven. Mirrors the reference
- * `pages/rcf-glass/components/states.tsx` but adds an `accent` so a state can
+ * `pages/rcf/components/states.tsx` but adds an `accent` so a state can
  * read warning-amber (ESL offline) or danger-red (error) instead of blue.
  */
 

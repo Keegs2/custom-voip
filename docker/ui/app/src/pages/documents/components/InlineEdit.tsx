@@ -40,7 +40,7 @@ export function InlineEdit({ initialValue, onSave, onCancel }: InlineEditProps) 
       <button
         type="button"
         onClick={() => { if (value.trim()) onSave(value.trim()); }}
-        style={{ background: 'none', border: 'none', cursor: 'pointer', color: GLASS.success, padding: 2, display: 'flex' }}
+        style={{ background: 'none', border: 'none', cursor: 'pointer', color: GLASS.successText, padding: 2, display: 'flex' }}
       >
         <Check size={13} strokeWidth={2.5} />
       </button>

@@ -113,8 +113,8 @@ export function FlowSimulateModal({ open, onClose, flowId }: FlowSimulateModalPr
             </Button>
           </div>
 
-          <p style={{ margin: 0, fontSize: '0.7rem', color: '#64748b', lineHeight: 1.5 }}>
-            Simulates the last <strong style={{ color: '#94a3b8' }}>saved / published</strong> compiled
+          <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
+            Simulates the last <strong style={{ color: 'var(--t-text-dim)' }}>saved / published</strong> compiled
             artifact. If you see a 404, Save or Publish the flow first.
           </p>
 
@@ -123,11 +123,11 @@ export function FlowSimulateModal({ open, onClose, flowId }: FlowSimulateModalPr
             <CenteredSpinner label="Running simulation…" />
           ) : error ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <p style={{ margin: 0, fontSize: '0.8rem', color: '#fca5a5' }}>
+              <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--t-danger-fg)' }}>
                 {error instanceof ApiError ? error.message : 'Simulation failed.'}
               </p>
               {is404 && (
-                <p style={{ margin: 0, fontSize: '0.74rem', color: '#fbbf24', lineHeight: 1.5 }}>
+                <p style={{ margin: 0, fontSize: '0.74rem', color: 'var(--t-warn-fg)', lineHeight: 1.5 }}>
                   No compiled artifact found for this flow yet — click <strong>Save</strong> (or{' '}
                   <strong>Publish</strong>) in the toolbar, then run the simulation again.
                 </p>
@@ -160,9 +160,9 @@ function SimulationOutput({ data }: { data: SimulateResult }) {
             borderRadius: 6,
             fontSize: '0.7rem',
             fontWeight: 700,
-            color: '#22d3ee',
-            background: 'rgba(34,211,238,0.12)',
-            border: '1px solid rgba(34,211,238,0.4)',
+            color: 'var(--t-accent-text)',
+            background: 'color-mix(in srgb, var(--t-accent-line) 12%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--t-accent-line) 40%, transparent)',
           }}
         >
           {data.product}
@@ -179,7 +179,7 @@ function SimulationOutput({ data }: { data: SimulateResult }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <SectionLabel>Trace</SectionLabel>
         {data.trace.length === 0 ? (
-          <span style={{ fontSize: '0.76rem', color: '#718096' }}>No trace lines returned.</span>
+          <span style={{ fontSize: '0.76rem', color: 'var(--t-text-dim)' }}>No trace lines returned.</span>
         ) : (
           <ol
             style={{
@@ -192,17 +192,17 @@ function SimulationOutput({ data }: { data: SimulateResult }) {
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
               fontSize: '0.72rem',
               lineHeight: 1.5,
-              color: '#cbd5e1',
-              background: '#0f1117',
+              color: 'var(--t-text)',
+              background: 'var(--t-canvas)',
               borderRadius: 10,
-              border: '1px solid rgba(42,47,69,0.6)',
+              border: '1px solid var(--t-line)',
               maxHeight: '30vh',
               overflow: 'auto',
             }}
           >
             {data.trace.map((line, i) => (
-              <li key={i} style={{ color: '#64748b' }}>
-                <span style={{ color: '#cbd5e1' }}>{line}</span>
+              <li key={i} style={{ color: 'var(--t-text-dim)' }}>
+                <span style={{ color: 'var(--t-text)' }}>{line}</span>
               </li>
             ))}
           </ol>
@@ -230,7 +230,7 @@ function ResultView({ result }: { result: SimulateResultBody }) {
 
 function TwimlView({ result }: { result: SimulateTwiml }) {
   // JSX text content is HTML-escaped by React, so the XML renders verbatim.
-  return <CodeBlock text={result.xml ?? ''} accent="#a5d6a7" />;
+  return <CodeBlock text={result.xml ?? ''} accent="var(--t-ok-solid)" />;
 }
 
 function RouteView({ result }: { result: SimulateRoute }) {
@@ -298,7 +298,7 @@ function OrderedTargets({ label, items }: { label: string; items: unknown[] }) {
           flexDirection: 'column',
           gap: 4,
           fontSize: '0.78rem',
-          color: '#e2e8f0',
+          color: 'var(--t-text)',
         }}
       >
         {items.map((item, i) => (
@@ -323,8 +323,8 @@ function SummaryGrid({ rows }: { rows: Row[] }) {
     >
       {rows.map(([k, v]) => (
         <div key={k} style={{ display: 'contents' }}>
-          <span style={{ color: '#718096' }}>{k}</span>
-          <span style={{ color: '#e2e8f0', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
+          <span style={{ color: 'var(--t-text-dim)' }}>{k}</span>
+          <span style={{ color: 'var(--t-text)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
             {v}
           </span>
         </div>
@@ -342,11 +342,11 @@ function LabeledBlock({ label, children }: { label: string; children: React.Reac
         gap: 6,
         padding: '10px 12px',
         borderRadius: 10,
-        background: 'rgba(26,29,39,0.9)',
-        border: '1px solid rgba(42,47,69,0.8)',
+        background: 'var(--t-surface)',
+        border: '1px solid var(--t-line)',
       }}
     >
-      <span style={{ fontSize: '0.66rem', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: '#64748b' }}>
+      <span style={{ fontSize: '0.66rem', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--t-text-dim)' }}>
         {label}
       </span>
       {children}
@@ -354,7 +354,7 @@ function LabeledBlock({ label, children }: { label: string; children: React.Reac
   );
 }
 
-function CodeBlock({ text, accent = '#cbd5e1' }: { text: string; accent?: string }) {
+function CodeBlock({ text, accent = 'var(--t-text)' }: { text: string; accent?: string }) {
   return (
     <pre
       style={{
@@ -363,9 +363,9 @@ function CodeBlock({ text, accent = '#cbd5e1' }: { text: string; accent?: string
         fontSize: '0.72rem',
         lineHeight: 1.5,
         color: accent,
-        background: '#0f1117',
+        background: 'var(--t-canvas)',
         borderRadius: 10,
-        border: '1px solid rgba(42,47,69,0.6)',
+        border: '1px solid var(--t-line)',
         overflow: 'auto',
         maxHeight: '46vh',
         whiteSpace: 'pre-wrap',
@@ -379,7 +379,7 @@ function CodeBlock({ text, accent = '#cbd5e1' }: { text: string; accent?: string
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <span style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#4a5568' }}>
+    <span style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--t-text-faint)' }}>
       {children}
     </span>
   );
@@ -395,7 +395,7 @@ function EmptyHint({ text }: { text: string }) {
         padding: '32px 16px',
         textAlign: 'center',
         fontSize: '0.8rem',
-        color: '#718096',
+        color: 'var(--t-text-dim)',
       }}
     >
       {text}
@@ -406,7 +406,7 @@ function EmptyHint({ text }: { text: string }) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <span style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#4a5568' }}>
+      <span style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--t-text-faint)' }}>
         {label}
       </span>
       {children}
@@ -454,8 +454,8 @@ const inputStyle: React.CSSProperties = {
   padding: '0 10px',
   borderRadius: 8,
   fontSize: '0.8rem',
-  color: '#e2e8f0',
-  background: '#1e2130',
-  border: '1px solid #2a2f45',
+  color: 'var(--t-text)',
+  background: 'var(--t-surface-raised)',
+  border: '1px solid var(--t-line)',
   outline: 'none',
 };

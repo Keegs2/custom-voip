@@ -72,7 +72,7 @@ export function AssignmentsTab() {
             {groups.map((group) => (
               <div key={group.name}>
                 <div style={groupHeader}>
-                  <Users size={13} color={GLASS.accent} />
+                  <Users size={13} color={GLASS.accentText} />
                   <span style={groupName}>{group.name}</span>
                   <span style={groupCount()}>{group.dids.length}</span>
                 </div>

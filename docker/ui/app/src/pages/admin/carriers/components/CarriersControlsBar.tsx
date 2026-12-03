@@ -28,7 +28,7 @@ export function CarriersControlsBar({ count, testingAll, onTestAll, onAdd }: Car
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <h2 style={sectionTitle}>Carrier Gateways</h2>
             {count !== null && (
-              <GlassChip label={`${count} gateway${count === 1 ? '' : 's'}`} color={GLASS.accent} />
+              <GlassChip label={`${count} gateway${count === 1 ? '' : 's'}`} color={GLASS.accentText} />
             )}
           </div>
           <p style={sectionSubtitle}>Configure SIP trunk connections to upstream carriers</p>

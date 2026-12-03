@@ -16,12 +16,11 @@ DROP INDEX IF EXISTS idx_extensions_ext_unique;
 -- 10_schema_ucaas.sql and enforces per-customer uniqueness:
 --   CREATE UNIQUE INDEX idx_extensions_customer_ext ON extensions(customer_id, extension);
 
--- Add a SIP password column for proper credential separation.
--- Currently voicemail_pin is reused as the SIP password, which is a security
--- concern at scale. This column stores a dedicated SIP/Verto auth password.
--- When NULL, the API falls back to voicemail_pin for backward compatibility.
+-- Add a SIP password column for proper credential separation: a dedicated
+-- SIP/Verto auth password, NEVER the voicemail PIN. The API generates it; the
+-- backfill for existing rows is in 42_extension_sip_password.sql.
 ALTER TABLE extensions ADD COLUMN IF NOT EXISTS sip_password VARCHAR(128);
 
 -- Comment for documentation
 COMMENT ON COLUMN extensions.sip_password IS
-    'Dedicated SIP/Verto authentication password. Falls back to voicemail_pin when NULL.';
+    'Dedicated SIP/Verto authentication password (random, >= 32 chars). Never the voicemail PIN.';

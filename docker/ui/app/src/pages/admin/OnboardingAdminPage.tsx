@@ -4,7 +4,7 @@
  * THIN page: composition + top-level state only. All data fetching, mutations,
  * and per-form editor state live in `./onboarding/hooks.ts`; styles in
  * `./onboarding/styles.ts`; presentational pieces in `./onboarding/components/`.
- * Mirrors the reference architecture in `pages/rcf-glass/` and the convention in
+ * Mirrors the reference architecture in `pages/rcf/` and the convention in
  * docs/FRONTEND_GLASS_REFACTOR.md.
  *
  * The ambient GlassBackground is mounted app-wide by AppLayout — this page does
@@ -59,7 +59,7 @@ export function OnboardingAdminPage() {
       <header>
         <div style={heroBadge()}>
           <span style={{ width: 7, height: 7, borderRadius: '50%', background: GLASS.accent, boxShadow: `0 0 8px ${GLASS.accent}` }} />
-          <span style={{ fontSize: '0.64rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accent }}>
+          <span style={{ fontSize: '0.64rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accentText }}>
             Customer Onboarding
           </span>
         </div>

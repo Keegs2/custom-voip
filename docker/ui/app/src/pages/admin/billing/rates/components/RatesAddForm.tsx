@@ -42,7 +42,7 @@ export function RatesAddForm() {
         : null;
 
   const marginPreviewClass =
-    marginValue == null ? 'text-[#94a3b8]' : marginValue < 0 ? 'text-red-400' : 'text-green-400';
+    marginValue == null ? 'text-[color:var(--t-text-dim)]' : marginValue < 0 ? 'text-red-400' : 'text-green-400';
 
   function handleCreate() {
     const prefix = form.prefix.trim();
@@ -87,7 +87,7 @@ export function RatesAddForm() {
             style={{
               fontSize: '0.62rem',
               fontWeight: 700,
-              color: GLASS.accent,
+              color: GLASS.accentText,
               textTransform: 'uppercase',
               letterSpacing: '0.12em',
               marginBottom: 18,
@@ -99,7 +99,7 @@ export function RatesAddForm() {
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <label style={labelStyle}>
-                Prefix <span style={{ color: '#f87171', marginLeft: 2 }}>*</span>
+                Prefix <span style={{ color: 'var(--t-danger-fg)', marginLeft: 2 }}>*</span>
               </label>
               <input style={glassInput()} placeholder="e.g. 1800" value={form.prefix} onChange={(e) => set('prefix', e.target.value)} onFocus={onFocus} onBlur={inputBlur} />
             </div>
@@ -111,14 +111,14 @@ export function RatesAddForm() {
 
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <label style={labelStyle}>
-                Sell Rate / Min <span style={{ color: '#f87171', marginLeft: 2 }}>*</span>
+                Sell Rate / Min <span style={{ color: 'var(--t-danger-fg)', marginLeft: 2 }}>*</span>
               </label>
               <input style={glassInput()} type="number" step="0.0001" min="0" placeholder="0.0100" value={form.rate_per_min} onChange={(e) => set('rate_per_min', e.target.value)} onFocus={onFocus} onBlur={inputBlur} />
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <label style={labelStyle}>
-                Cost Rate / Min <span style={{ color: '#f87171', marginLeft: 2 }}>*</span>
+                Cost Rate / Min <span style={{ color: 'var(--t-danger-fg)', marginLeft: 2 }}>*</span>
               </label>
               <input style={glassInput()} type="number" step="0.0001" min="0" placeholder="0.0060" value={form.cost_per_min} onChange={(e) => set('cost_per_min', e.target.value)} onFocus={onFocus} onBlur={inputBlur} />
             </div>
@@ -131,8 +131,8 @@ export function RatesAddForm() {
                   fontSize: '0.88rem',
                   fontWeight: 600,
                   minHeight: 38,
-                  background: 'rgba(255,255,255,0.03)',
-                  border: '1px solid rgba(255,255,255,0.08)',
+                  background: 'var(--t-hover)',
+                  border: '1px solid var(--t-line)',
                   borderRadius: 10,
                 }}
               >

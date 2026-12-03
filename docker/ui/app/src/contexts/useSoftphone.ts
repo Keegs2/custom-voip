@@ -32,12 +32,15 @@ export interface SoftphoneContextValue {
   audioInputDevices: MediaDeviceInfo[];
   /** Audio output devices available */
   audioOutputDevices: MediaDeviceInfo[];
-  /** Selected audio input device ID */
+  /** Selected microphone — calls request it with `deviceId: { exact }` */
   selectedMicId: string | null;
-  /** Selected audio output device ID */
+  /** Selected speaker — applied (setSinkId) to the one remote-audio sink */
   selectedSpeakerId: string | null;
 
-  /* ── Video streams (null when audio-only call or no active call) ── */
+  /* ── Video streams (null when audio-only call or no active call) ──
+   * For <video muted> ONLY. Call AUDIO is played by the Verto client's single
+   * sink (lib/verto.ts) — never bind these to an <audio> element, or to an
+   * unmuted <video>: the far end would be heard twice. */
   localVideoStream: MediaStream | null;
   remoteVideoStream: MediaStream | null;
   /**
@@ -48,11 +51,18 @@ export interface SoftphoneContextValue {
   getLocalStream: (callId: string) => MediaStream | null;
 
   /* ── Actions ── */
-  makeCall: (destination: string, options?: { video?: boolean }) => Promise<void>;
+  /**
+   * Start a call. NEVER rejects: resolves the new call's id, or null when the
+   * call could not start (not connected, already on a call, no microphone,
+   * the server refused) — in which case the UI state has been rolled back
+   * and the user has been told with a toast. `void makeCall(x)` is safe.
+   */
+  makeCall: (destination: string, options?: { video?: boolean }) => Promise<string | null>;
   startScreenShare: () => Promise<void>;
   stopScreenShare: () => Promise<void>;
   setCameraEnabled: (enabled: boolean) => void;
-  answerCall: () => Promise<void>;
+  /** Answer the ringing call. Never rejects; false = it failed (toast shown, state rolled back). */
+  answerCall: () => Promise<boolean>;
   rejectCall: () => void;
   hangupCall: () => void;
   holdCall: () => void;

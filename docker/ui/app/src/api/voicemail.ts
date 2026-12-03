@@ -13,7 +13,8 @@
  * THE ENCRYPTION BOUNDARY lives in exactly one place: `getVoicemailPlaybackUrl`
  * (and its greeting twin). Everything else only ever handles metadata.
  */
-import { apiRequest } from './client';
+import { apiRequest, ApiError, getAuthToken, handleUnauthorized } from './client';
+import { validateGreetingUpload } from '../lib/uploadValidation';
 import type {
   VoicemailMailbox,
   VoicemailMessage,
@@ -30,8 +31,6 @@ import type {
 /* ─────────────────────────────────────────────────────────────────────────
  * Internal helpers
  * ──────────────────────────────────────────────────────────────────────── */
-
-const AUTH_TOKEN_KEY = 'auth_token';
 
 /**
  * Turn the backend's `stream_url` (e.g. `/v1/voicemail/messages/42/stream?t=…`)
@@ -53,10 +52,13 @@ function toProxiedStreamUrl(streamUrl: string): string {
  */
 async function uploadMultipart<T>(path: string, form: FormData): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  const token = getAuthToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
   const res = await fetch(`/api${path}`, { method: 'POST', headers, body: form });
+  if (res.status === 401 && handleUnauthorized(path, token !== null)) {
+    throw new ApiError(401, 'Session expired. Please sign in again.');
+  }
   if (!res.ok) {
     let detail = `Upload failed (${res.status})`;
     try {
@@ -315,6 +317,13 @@ export async function uploadGreeting(
   file: File | Blob,
   opts: GreetingUploadOptions = {},
 ): Promise<Greeting> {
+  // WAV or MP3, at most 10 MB — checked here so the user gets a clear message
+  // before anything is sent (the server enforces the same: 415 / 413).
+  const validation = validateGreetingUpload(file);
+  if (!validation.ok) {
+    throw new Error(validation.error);
+  }
+
   const form = new FormData();
   form.append('file', file, file instanceof File ? file.name : 'greeting.wav');
   if (opts.greeting_type) form.append('greeting_type', opts.greeting_type);

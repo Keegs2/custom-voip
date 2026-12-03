@@ -87,7 +87,7 @@ export function DidSection({ trunkId }: { trunkId: number }) {
               (e.target as HTMLInputElement).style.boxShadow = `0 0 0 3px ${hexToRgba(GLASS.accent, 0.14)}`;
             }}
             onBlurCapture={(e) => {
-              (e.target as HTMLInputElement).style.borderColor = 'rgba(255,255,255,0.12)';
+              (e.target as HTMLInputElement).style.borderColor = 'var(--t-line)';
               (e.target as HTMLInputElement).style.boxShadow = 'none';
             }}
           />
@@ -124,7 +124,7 @@ export function DidSection({ trunkId }: { trunkId: number }) {
         <div style={confirmBox()}>
           <div style={{ fontSize: '0.82rem', color: GLASS.text, marginBottom: 10, lineHeight: 1.5 }}>
             Assign{' '}
-            <span style={{ fontFamily: MONO, color: '#93c5fd' }}>{m.pendingLabel}</span>{' '}
+            <span style={{ fontFamily: MONO, color: 'var(--t-accent-text)' }}>{m.pendingLabel}</span>{' '}
             to this trunk? This DID will be routed to this trunk for all inbound calls.
           </div>
           <div style={{ display: 'flex', gap: 8 }}>

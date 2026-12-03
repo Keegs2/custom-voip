@@ -3,9 +3,9 @@
   mod_json_cdr Configuration
   Posts JSON CDR data to the FastAPI server after every completed call.
 
-  Multi-VM: api_host and api_port are set in freeswitch.xml from env vars
-  API_HOST and API_PORT. Docker default: api:8000. Multi-VM: set API_HOST
-  to the API server IP (e.g., 10.142.0.103) and API_PORT (e.g., 8088).
+  api_host and api_port are set in freeswitch.xml from the API_HOST and API_PORT
+  environment variables: where FreeSWITCH reaches the API (all-in-one:
+  127.0.0.1 and the API's published port).
 
   NOTE: The API must expose a POST /v1/cdrs/ingest endpoint that accepts the
   mod_json_cdr JSON payload. That endpoint is responsible for extracting the
@@ -18,9 +18,17 @@
     <!-- HTTP POST Target                            -->
     <!-- ============================================ -->
 
-    <!-- Primary CDR receiver — FastAPI server.
-         In Docker: api:8000. In multi-VM: set API_HOST/API_PORT env vars. -->
+    <!-- CDR receiver: the API. -->
     <param name="url" value="http://$${api_host}:$${api_port}/v1/cdrs/ingest"/>
+
+    <!-- Authentication. mod_json_cdr cannot add a custom request header, so it
+         cannot send X-Ingest-Secret the way the Lua uploads do. It CAN send
+         HTTP Basic credentials: user "freeswitch", password = the ingest shared
+         secret (the same pair mod_xml_curl uses for the directory). The secret
+         comes from the environment through the ingest_shared_secret global
+         (freeswitch.xml); it is not stored in this file. -->
+    <param name="cred" value="freeswitch:$${ingest_shared_secret}"/>
+    <param name="auth-scheme" value="basic"/>
 
     <!-- HTTP timeout in seconds. Keep short so a slow/dead API server
          does not block FreeSWITCH channel teardown. 5s is generous for

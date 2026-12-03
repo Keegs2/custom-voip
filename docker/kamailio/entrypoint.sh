@@ -18,11 +18,32 @@ DISPATCH=/etc/kamailio/dispatcher.list
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-5432}"
 DB_USER="${DB_USER:-freeswitch}"
-DB_PASS="${DB_PASS:-fs_secret}"
+# DB_PASS has NO default: it is the password of the read-only database role the
+# SBC uses for customer-trunk IP authentication. An SBC that cannot read the
+# trunk table cannot authenticate a single customer PBX, and Kamailio will not
+# start its SQL connection without it — fail here with a clear message.
+: "${DB_PASS:?DB_PASS must be set (password of the freeswitch database role)}"
 HOMER_IP="${HOMER_IP:-127.0.0.1}"
 HEP_CAPTURE_ID="${HEP_CAPTURE_ID:-100}"
 SBC_ID="${SBC_ID:-east-sbc-1}"
 SBC_INTERNAL_IP="${SBC_INTERNAL_IP:-127.0.0.1}"
+
+# FREESWITCH_IP_2: optional second media server. Used ONLY by
+# route[IS_FS_SOURCE] to recognise a request as coming from FreeSWITCH (the
+# carrier bridge is reserved for the configured FreeSWITCH address(es)); the
+# dispatcher list is not changed by it. Unset = FREESWITCH_IP, which makes the
+# extra comparison a repeat of the first.
+FREESWITCH_IP_2="${FREESWITCH_IP_2:-${FREESWITCH_IP}}"
+
+# FreeSWITCH is recognised by ADDRESS, so the address must be one FreeSWITCH
+# really sends from. mod_sofia binds its NIC address (never loopback), so
+# 127.0.0.1 / localhost cannot be right when FreeSWITCH and Kamailio share a
+# host: every outbound call would be refused as "not FreeSWITCH". Say so loudly
+# instead of failing call by call.
+case "${FREESWITCH_IP}" in
+  127.*|localhost)
+    echo "WARNING: FREESWITCH_IP=${FREESWITCH_IP} is a loopback address. FreeSWITCH sends SIP from the host's NIC address; set FREESWITCH_IP (and SBC_INTERNAL_IP) to that address or outbound calls will be rejected." >&2 ;;
+esac
 
 # Per-zone Bandwidth egress PoPs. Defaults are the East values, so an East
 # redeploy WITHOUT these vars set is byte-identical to the pre-templating config.
@@ -133,6 +154,7 @@ cp /etc/kamailio/dispatcher.list.tmpl "$DISPATCH"
 
 sed -i "s|__ADVERTISE_IP__|${EXTERNAL_SIP_IP}|g" "$CONFIG"
 sed -i "s|__FS_IP__|${FREESWITCH_IP}|g" "$CONFIG" "$DISPATCH"
+sed -i "s|__FS_IP_2__|${FREESWITCH_IP_2}|g" "$CONFIG"
 sed -i "s|__FS_PUBLIC_IP__|${FS_PUBLIC_IP}|g" "$CONFIG"
 sed -i "s|__DB_HOST__|${DB_HOST}|g" "$CONFIG"
 sed -i "s|__DB_PORT__|${DB_PORT}|g" "$CONFIG"
@@ -240,7 +262,7 @@ else
   echo "Teams Direct Routing disabled (TEAMS_DIRECT_ROUTING_ENABLED!=true or TEAMS_SBC_FQDN unset)"
 fi
 
-echo "Kamailio config templated: ADVERTISE_IP=${EXTERNAL_SIP_IP}, FS=${FREESWITCH_IP}, FS_PUBLIC_IP=${FS_PUBLIC_IP}, DB=${DB_HOST}:${DB_PORT}, Homer=${HOMER_IP}, HEP_ID=${HEP_CAPTURE_ID}, SBC_ID=${SBC_ID}, SBC_INTERNAL_IP=${SBC_INTERNAL_IP}, BW_PRIMARY=${BANDWIDTH_PRIMARY_IP}, BW_SECONDARY=${BANDWIDTH_SECONDARY_IP}, INTERNAL_SUBNET=${INTERNAL_SUBNET}, MEDIA_SUBNET=${MEDIA_SUBNET}, TLS=${TLS_ON}, TEAMS=${TEAMS_ON}"
+echo "Kamailio config templated: ADVERTISE_IP=${EXTERNAL_SIP_IP}, FS=${FREESWITCH_IP}, FS_2=${FREESWITCH_IP_2}, FS_PUBLIC_IP=${FS_PUBLIC_IP}, DB=${DB_HOST}:${DB_PORT}, Homer=${HOMER_IP}, HEP_ID=${HEP_CAPTURE_ID}, SBC_ID=${SBC_ID}, SBC_INTERNAL_IP=${SBC_INTERNAL_IP}, BW_PRIMARY=${BANDWIDTH_PRIMARY_IP}, BW_SECONDARY=${BANDWIDTH_SECONDARY_IP}, INTERNAL_SUBNET=${INTERNAL_SUBNET}, MEDIA_SUBNET=${MEDIA_SUBNET}, TLS=${TLS_ON}, TEAMS=${TEAMS_ON}"
 
 # Add the NLB VIP (EXTERNAL_SIP_IP / ADVERTISE_IP) to the loopback interface.
 #

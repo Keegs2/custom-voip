@@ -63,12 +63,12 @@ export function AccountActions({ customer, onEdit, onDelete }: AccountActionsPro
         </Button>
 
         {showUcaasToggle && (
-          <AddonToggle enabled={!!customer.ucaas_enabled} accent="#0ea5e9" label="UCaaS" mutation={ucaasMutation} />
+          <AddonToggle enabled={!!customer.ucaas_enabled} accent="var(--t-accent-line)" label="UCaaS" mutation={ucaasMutation} />
         )}
 
         <AddonToggle
           enabled={!!customer.voicemail_enabled}
-          accent="#818cf8"
+          accent="var(--t-violet)"
           label="Voicemail"
           mutation={voicemailMutation}
         />

@@ -1,4 +1,4 @@
-# RCF-V1 Production — SBC VM (Kamailio only)
+# Granite CRAG — SBC VM (Kamailio only), multi-VM layout
 # Deploy: docker compose -f docker-compose.sbc.yml up -d
 #
 # Runs on: VM1 (KAM-G1 / KAM-G2 SBC instances)
@@ -20,7 +20,13 @@ services:
       - NET_ADMIN
     environment:
       - EXTERNAL_SIP_IP=${EXTERNAL_SIP_IP}
+      # Where FreeSWITCH listens AND the only source address allowed to use the
+      # carrier bridge (kamailio.cfg route[IS_FS_SOURCE]). It must be the address
+      # FreeSWITCH SENDS SIP from (its NIC address on the media subnet).
       - FREESWITCH_IP=${FREESWITCH_IP}
+      # Optional second media server recognised as FreeSWITCH (trust only; the
+      # dispatcher list is unchanged). Empty = FREESWITCH_IP.
+      - FREESWITCH_IP_2=${FREESWITCH_IP_2:-}
       - FS_PUBLIC_IP=${FS_PUBLIC_IP}
       - DB_HOST=${DB_HOST}
       - DB_PORT=${DB_PORT:-6432}

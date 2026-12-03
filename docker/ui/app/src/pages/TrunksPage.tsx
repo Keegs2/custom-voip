@@ -3,7 +3,7 @@
  *
  * THIN page: composition + top-level state only. All data fetching, mutations,
  * derived state live in ./trunks/hooks; styles in ./trunks/styles; presentational
- * pieces in ./trunks/components. Mirror of the reference pages/rcf-glass/.
+ * pieces in ./trunks/components. Mirror of the reference pages/rcf/.
  *
  * The ambient GlassBackground is mounted app-wide by AppLayout — this page does
  * NOT mount its own; it just builds glass surfaces on top. Top/side page padding
@@ -14,6 +14,7 @@
 
 import { useState } from 'react';
 import { useAuth } from '../contexts/useAuth';
+import { canWrite } from '../components/auth/entitlements';
 import { useToast } from '../components/ui/Toast';
 import { AdminCustomerSelector } from '../components/AdminCustomerSelector';
 import { GLASS } from '../components/glass/glass';
@@ -41,15 +42,15 @@ const CARD_LIST: React.CSSProperties = {
 
 export function TrunksPage() {
   // ── ALL hooks first (React #310) ──────────────────────────────────────────
-  const { user, isAdmin } = useAuth();
+  const { effectiveUser, isAdmin } = useAuth();
   const { toastErr } = useToast();
 
   const [adminSelectedCustomer, setAdminSelectedCustomer] = useState<number | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
-  const customerId = isAdmin ? adminSelectedCustomer : (user?.customer_id ?? undefined);
-  const canManage = (user?.role ?? 'user') !== 'readonly';
+  const customerId = isAdmin ? adminSelectedCustomer : (effectiveUser?.customer_id ?? undefined);
+  const canManage = canWrite(effectiveUser);
 
   const { trunks, filtered, totals, isLoading, isError, refetch } = useTrunksData(customerId, search);
   const deleteMutation = useDeleteTrunk();
@@ -76,11 +77,11 @@ export function TrunksPage() {
       <header>
         <div style={heroBadge()}>
           <span style={{ width: 7, height: 7, borderRadius: '50%', background: GLASS.accent, boxShadow: `0 0 8px ${GLASS.accent}` }} />
-          <span style={{ fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accent }}>
+          <span style={{ fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accentText }}>
             SIP Trunking
           </span>
         </div>
-        <h1 style={heroTitle()}>{user?.customer_name ? `${user.customer_name}'s SIP Trunks` : 'SIP Trunks'}</h1>
+        <h1 style={heroTitle()}>{effectiveUser?.customer_name ? `${effectiveUser.customer_name}'s SIP Trunks` : 'SIP Trunks'}</h1>
         <p style={heroSubtitle}>
           Enterprise SIP trunking with IP-based authentication, channel and CPS limits, and real-time
           monitoring. Expand any trunk for live activity, authorized IPs and routed DIDs.

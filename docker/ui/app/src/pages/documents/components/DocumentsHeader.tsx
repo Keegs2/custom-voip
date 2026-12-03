@@ -55,7 +55,7 @@ export function DocumentsHeader({
           onClick={() => onSelectFolder(null)}
           style={breadcrumbBtn(selectedFolderId === null)}
         >
-          <FolderOpen size={15} strokeWidth={1.8} color={selectedFolderId === null ? '#60a5fa' : 'currentColor'} />
+          <FolderOpen size={15} strokeWidth={1.8} color={selectedFolderId === null ? 'var(--t-accent-line)' : 'currentColor'} />
           All Documents
         </button>
         {breadcrumb.map((folder) => (
@@ -86,7 +86,7 @@ export function DocumentsHeader({
 
       {/* Search */}
       <div style={searchWrap(focused)}>
-        <Search size={14} color={focused ? GLASS.accent : GLASS.textFaint} strokeWidth={2} style={{ flexShrink: 0 }} />
+        <Search size={14} color={focused ? GLASS.accentText : GLASS.textFaint} strokeWidth={2} style={{ flexShrink: 0 }} />
         <input
           value={searchDraft}
           onChange={(e) => onSearch(e.target.value)}

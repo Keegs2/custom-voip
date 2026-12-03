@@ -49,7 +49,7 @@ export function EditTrunkForm({ trunk, onSaved }: EditTrunkFormProps) {
         <div onClick={() => setForm((p) => ({ ...p, enabled: !p.enabled }))} style={toggleTrack(form.enabled)}>
           <div style={toggleKnob(form.enabled)} />
         </div>
-        <span style={{ fontSize: '0.8rem', color: form.enabled ? GLASS.success : GLASS.textMuted, fontWeight: 600 }}>
+        <span style={{ fontSize: '0.8rem', color: form.enabled ? GLASS.successText : GLASS.textMuted, fontWeight: 600 }}>
           {form.enabled ? 'Enabled' : 'Disabled'}
         </span>
       </label>

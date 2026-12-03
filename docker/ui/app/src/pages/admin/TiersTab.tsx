@@ -32,7 +32,7 @@ export function TiersTab() {
         title="SIP Trunk Tiers"
         description="Standard SIP trunk access. CPS and call paths are configured independently."
         accent={GLASS.warning}
-        badge={<GlassChip label="5 CPS Standard" color={GLASS.warning} dot />}
+        badge={<GlassChip label="5 CPS Standard" color={GLASS.warningText} dot />}
       >
         {trunkTiers.isLoading && <InlineLoading label="Loading tiers…" />}
         {trunkTiers.isError && <ErrorState message="Failed to load trunk tiers." />}
@@ -58,7 +58,7 @@ export function TiersTab() {
         eyebrow="API Calling"
         title="API Calling Tiers"
         description="Higher CPS limits with per-call billing for programmatic call control."
-        badge={<GlassChip label="Up to 15 CPS" color={GLASS.accent} dot />}
+        badge={<GlassChip label="Up to 15 CPS" color={GLASS.accentText} dot />}
       >
         {apiTiers.isLoading && <InlineLoading label="Loading tiers…" />}
         {apiTiers.isError && <ErrorState message="Failed to load API tiers." />}

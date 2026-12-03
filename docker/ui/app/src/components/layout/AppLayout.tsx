@@ -1,69 +1,50 @@
+import { useLayoutEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
+import { SidebarCollapseTab } from './SidebarCollapse';
+import { useSidebarCollapse } from './useSidebarCollapse';
 import { SoftphoneWidget } from '../softphone/SoftphoneWidget';
-import { GlassBackground } from '../glass/GlassBackground';
 import { RouteErrorBoundary } from '../errors/RouteErrorBoundary';
+import { setLandingSurface } from '../../styles/theme';
+import { cn } from '../../utils/cn';
 
 /**
- * App-wide SPACING STANDARD — the single source of truth for the content
- * container's breathing room. Every routed page renders inside this padded,
- * centered column, so pages must NOT add their own top margin/padding (the
- * top offset is owned here). See docs/FRONTEND_GLASS_REFACTOR.md §7.
+ * The app shell — the PRODUCTION (RCF-V1) shell: the themed canvas
+ * (`.app-canvas`), the fixed sidebar with its collapse tab, and a full-width
+ * content column with fluid gutters. Chrome lives in styles/app-shell.css.
  *
- * All three gutters are FLUID (clamp) so horizontal and vertical breathing room
- * scale together — never cramped on a laptop, never sprawling on a wide monitor.
- *
- *  - PAGE_PADDING_X      left/right gutter — 24px → 48px
- *  - PAGE_PADDING_TOP    comfortable top offset so content is not glued to the
- *                        edge — 32px → 48px (min 32px guarantees the offset even
- *                        on short viewports)
- *  - PAGE_PADDING_BOTTOM generous tail so the last row clears the softphone
- *                        widget — 64px → 96px
+ * What this branch adds on top: the sidebar stays visible when signed out (it
+ * carries the sign-in form, the access request and the public docs), a
+ * per-route error boundary, and the softphone overlay.
  */
-const PAGE_PADDING_X = 'clamp(24px, 3vw, 48px)';
-const PAGE_PADDING_TOP = 'clamp(32px, 4vh, 48px)';
-const PAGE_PADDING_BOTTOM = 'clamp(64px, 8vh, 96px)';
-
 export function AppLayout() {
-  // The public landing page (index route) is a marketing surface and breathes
-  // wider than the standard 1280 app content cap. Every other route keeps 1280.
+  // Hooks first, unconditionally — React #310 guard (see CLAUDE.md §13).
+  const { collapsed, toggleCollapsed } = useSidebarCollapse();
   const { pathname } = useLocation();
-  const contentMaxWidth = pathname === '/' ? 1600 : 1280;
+
+  // The public home ('/') keeps the dark design whatever the theme:
+  // <html data-landing> forces the dark token set while it is on screen.
+  // index.html sets it before first paint; this keeps it in step on
+  // navigation. Layout effect so the canvas never paints in the wrong scheme.
+  const onLanding = pathname === '/';
+  useLayoutEffect(() => {
+    setLandingSurface(onLanding);
+    return () => setLandingSurface(false);
+  }, [onLanding]);
 
   return (
-    <div className="min-h-screen bg-[#0f1117]">
-      {/*
-        App-wide liquid-glass backdrop. Fixed + zIndex:0, so it paints behind the
-        content (which is lifted to zIndex:1 below) and behind the Sidebar
-        (zIndex:100). It never recolours the Sidebar and is subtle enough that
-        opaque, not-yet-glassified pages still read fine on top.
-      */}
-      <GlassBackground />
-      <Sidebar />
-      {/* Main content — offset by the fixed 240px sidebar ONLY at md+ via the
-          responsive class (`sidebar-offset` = 240px): below md the Sidebar is
-          off-canvas behind the hamburger topbar, so an inline marginLeft would
-          leave a 240px dead gutter on phones/tablets (2026-07 audit P0).
-          position:relative + zIndex:1 lifts the content above GlassBackground. */}
-      <main
-        className="min-h-screen flex flex-col sidebar-offset"
-        style={{ position: 'relative', zIndex: 1 }}
-      >
-        {/* Inner wrapper: fills main, centers content within the content column,
-            and owns the app-wide spacing standard (top offset + gutters + tail).
-            Pages render directly inside this — they never re-pad the top edge. */}
+    <div className="app-canvas">
+      <Sidebar collapsed={collapsed} />
+
+      {/* Collapse/expand tab (state persists under `sidebar_collapsed`). */}
+      <SidebarCollapseTab collapsed={collapsed} onToggle={toggleCollapsed} />
+
+      {/* Main content — offset by the fixed sidebar width while it is
+          expanded; the margin animates in sync with the sidebar slide. */}
+      <main className={cn('min-h-screen flex flex-col app-main', !collapsed && 'app-main--sidebar')}>
         <div
-          className="flex-1 flex flex-col"
-          style={{
-            maxWidth: contentMaxWidth,
-            width: '100%',
-            marginLeft: 'auto',
-            marginRight: 'auto',
-            paddingLeft: PAGE_PADDING_X,
-            paddingRight: PAGE_PADDING_X,
-            paddingTop: PAGE_PADDING_TOP,
-            paddingBottom: PAGE_PADDING_BOTTOM,
-          }}
+          className="flex-1 flex flex-col py-8 pb-20"
+          style={{ width: '100%', paddingLeft: 'clamp(24px, 3vw, 48px)', paddingRight: 'clamp(24px, 3vw, 48px)' }}
         >
           {/* Per-route error boundary: a crash in ONE page renders an in-place
               recoverable fallback while the sidebar + softphone (and an active
@@ -74,8 +55,8 @@ export function AppLayout() {
         </div>
       </main>
 
-      {/* Softphone overlay — self-gates on hasUcaas (renders null for rcf and
-          any account with no WebRTC extension), so RCF sees zero UCaaS chrome. */}
+      {/* Softphone overlay — self-gates on the UCaaS entitlement (renders null
+          for rcf and any account with no WebRTC extension). */}
       <SoftphoneWidget />
     </div>
   );

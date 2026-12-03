@@ -26,24 +26,24 @@ export const DOCS = {
   accent: GLASS.accent, // app blue #3b82f6
   amber: GLASS.warning, // #f59e0b — "coming soon" / planned features
   red: GLASS.danger, // #ef4444
-  green: '#4ade80', // success accents in code/copy affordances
+  green: 'var(--t-ok-solid)', // success accents in code/copy affordances
   text: GLASS.text, // #e2e8f0
   textMuted: GLASS.textMuted, // #94a3b8
   textFaint: GLASS.textFaint, // #475569
   // Reading scrim: a dark translucent backing so prose/tables/code stay legible
   // over the frosted surface. Kept darker than the glass fill for contrast.
-  scrim: 'rgba(10,13,22,0.55)',
-  scrimDeep: 'rgba(8,11,18,0.85)',
+  scrim: 'var(--t-surface-sunken)',
+  scrimDeep: 'var(--t-surface)',
   // Syntax-highlight palette (blue family)
   code: {
-    keyName: '#60a5fa',
-    string: '#93c5fd',
-    literal: '#818cf8',
-    number: '#38bdf8',
-    plain: '#94a3b8',
-    comment: '#475569',
-    path: '#93c5fd',
-    inline: '#79c0ff',
+    keyName: 'var(--t-accent-line)',
+    string: 'var(--t-accent-line)',
+    literal: 'var(--t-violet)',
+    number: 'var(--t-accent-line)',
+    plain: 'var(--t-text-dim)',
+    comment: 'var(--t-line-strong)',
+    path: 'var(--t-accent-line)',
+    inline: 'var(--t-accent-line)',
   },
 } as const;
 
@@ -94,7 +94,7 @@ export const h3: CSSProperties = {
 
 export const inlineCode: CSSProperties = {
   background: DOCS.scrimDeep,
-  border: '1px solid rgba(255,255,255,0.10)',
+  border: '1px solid var(--t-line)',
   borderRadius: 5,
   padding: '1px 6px',
   fontFamily: MONO,
@@ -118,7 +118,7 @@ export function callout(accent = DOCS.accent): CSSProperties {
     fontSize: '0.85rem',
     color: DOCS.textMuted,
     lineHeight: 1.7,
-    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)',
+    boxShadow: 'inset 0 1px 0 var(--t-line-soft)',
   };
 }
 
@@ -192,7 +192,7 @@ export const codeFrame: CSSProperties = {
   overflow: 'hidden',
   border: `1px solid ${hexToRgba(DOCS.accent, 0.22)}`,
   marginBottom: 16,
-  boxShadow: '0 10px 30px -16px rgba(0,0,0,0.6)',
+  boxShadow: '0 10px 30px -16px color-mix(in srgb, var(--u-shadow) 60%, transparent)',
 };
 
 export const codeBar: CSSProperties = {
@@ -248,11 +248,11 @@ export const reqResGrid: CSSProperties = {
 /* ─── Endpoint row ───────────────────────────────────────────────────────── */
 
 export const METHOD_COLORS: Record<HttpMethodKey, { bg: string; text: string }> = {
-  GET: { bg: hexToRgba('#3b82f6', 0.15), text: '#60a5fa' },
-  POST: { bg: 'rgba(34,197,94,0.12)', text: '#4ade80' },
-  PUT: { bg: 'rgba(245,158,11,0.12)', text: '#fbbf24' },
-  DELETE: { bg: 'rgba(239,68,68,0.12)', text: '#f87171' },
-  PATCH: { bg: 'rgba(168,85,247,0.12)', text: '#c084fc' },
+  GET: { bg: hexToRgba('var(--t-accent)', 0.15), text: 'var(--t-accent-line)' },
+  POST: { bg: 'color-mix(in srgb, var(--t-ok-solid) 12%, transparent)', text: 'var(--t-ok-solid)' },
+  PUT: { bg: 'color-mix(in srgb, var(--t-warn-solid) 12%, transparent)', text: 'var(--t-warn-solid)' },
+  DELETE: { bg: 'color-mix(in srgb, var(--t-danger-solid) 12%, transparent)', text: 'var(--t-danger-solid)' },
+  PATCH: { bg: 'color-mix(in srgb, var(--t-violet) 12%, transparent)', text: 'var(--t-violet)' },
 };
 type HttpMethodKey = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
 
@@ -331,12 +331,12 @@ export const th: CSSProperties = {
 };
 
 export function zebra(i: number): CSSProperties {
-  return { background: i % 2 === 0 ? 'transparent' : 'rgba(10,13,22,0.3)' };
+  return { background: i % 2 === 0 ? 'transparent' : 'var(--t-surface-sunken)' };
 }
 
 export const td: CSSProperties = {
   padding: '9px 14px',
-  borderBottom: '1px solid rgba(255,255,255,0.05)',
+  borderBottom: '1px solid var(--t-line-soft)',
   color: DOCS.textMuted,
   lineHeight: 1.55,
 };
@@ -367,7 +367,7 @@ export function requiredPill(required: boolean): CSSProperties {
     fontSize: '0.67rem',
     fontWeight: 700,
     letterSpacing: '0.05em',
-    background: required ? hexToRgba(DOCS.accent, 0.12) : 'rgba(71,85,105,0.2)',
+    background: required ? hexToRgba(DOCS.accent, 0.12) : 'var(--t-neutral-bg)',
     color: required ? DOCS.code.keyName : DOCS.textFaint,
   };
 }
@@ -439,11 +439,11 @@ export function headerEyebrow(accent = DOCS.accent): CSSProperties {
 export const headerTitle: CSSProperties = {
   fontSize: 'clamp(1.3rem, 2.6vw, 1.7rem)',
   fontWeight: 800,
-  color: '#ffffff',
+  color: 'var(--t-text-strong)',
   letterSpacing: '-0.025em',
   lineHeight: 1.15,
   margin: '0 0 8px',
-  textShadow: '0 1px 18px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 18px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const headerSubtitle: CSSProperties = {
@@ -481,7 +481,7 @@ export const stepCard: CSSProperties = {
   padding: '16px 18px',
   borderRadius: 12,
   background: DOCS.scrim,
-  border: '1px solid rgba(255,255,255,0.08)',
+  border: '1px solid var(--t-line)',
   backdropFilter: 'blur(8px)',
   WebkitBackdropFilter: 'blur(8px)',
 };
@@ -523,7 +523,7 @@ export const helpCard: CSSProperties = {
   padding: '12px 16px',
   borderRadius: 10,
   background: DOCS.scrim,
-  border: '1px solid rgba(255,255,255,0.08)',
+  border: '1px solid var(--t-line)',
   backdropFilter: 'blur(8px)',
   WebkitBackdropFilter: 'blur(8px)',
 };
@@ -668,14 +668,14 @@ export function ctaCard(accent = DOCS.accent): CSSProperties {
     border: `1px solid ${hexToRgba(accent, 0.32)}`,
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.1), 0 0 34px -14px ${hexToRgba(accent, 0.5)}`,
+    boxShadow: `inset 0 1px 0 var(--t-line-soft), 0 0 34px -14px ${hexToRgba(accent, 0.5)}`,
   };
 }
 
 export const ctaTitle: CSSProperties = {
   fontSize: '1.05rem',
   fontWeight: 800,
-  color: '#ffffff',
+  color: 'var(--t-text-strong)',
   letterSpacing: '-0.02em',
   marginBottom: 4,
 };
@@ -696,7 +696,7 @@ export function ctaButton(accent = DOCS.accent): CSSProperties {
     borderRadius: 10,
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.82)} 100%)`,
     border: 'none',
-    color: '#ffffff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.86rem',
     fontWeight: 700,
     letterSpacing: '-0.01em',
@@ -800,7 +800,7 @@ export const hubCardMeta: CSSProperties = {
   color: DOCS.textFaint,
   lineHeight: 1.5,
   paddingTop: 12,
-  borderTop: '1px solid rgba(255,255,255,0.07)',
+  borderTop: '1px solid var(--t-line-soft)',
 };
 
 export function hubCardLink(accent = DOCS.accent): CSSProperties {

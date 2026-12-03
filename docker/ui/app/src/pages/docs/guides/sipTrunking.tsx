@@ -62,7 +62,7 @@ export const sipTrunkingGuide: ProductGuideData = {
     { title: 'Provision your trunk', body: 'An admin provisions your trunk on the platform.' },
     { title: 'Add your authorized IP(s)', body: "Register the source IP address(es) of your PBX for IP authentication." },
     { title: 'Assign your DIDs', body: 'Have your inbound numbers assigned to the trunk.' },
-    { title: 'Point your PBX & test', body: 'Point your PBX at Shale and place a test call in each direction.' },
+    { title: 'Point your PBX & test', body: 'Point your PBX at CRAG and place a test call in each direction.' },
   ],
 
   ctaLabel: 'Talk to sales',

@@ -1,14 +1,66 @@
 """Authentication and user management endpoints."""
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel, field_validator
+import hashlib
 import re
 import logging
 from typing import Optional
 from datetime import datetime, timezone
 
 from db import database as db
-from auth.security import verify_password, hash_password, create_access_token
+from db import redis_client as cache
+from auth.security import (
+    verify_password, hash_password, create_access_token, create_typed_token,
+    TOKEN_TYPE_WS,
+)
 from auth.dependencies import get_current_user, require_admin
+
+#: Lifetime of a WebSocket ticket (contract C5).
+WS_TICKET_TTL_SECONDS = 60
+
+#: Login throttle: failed attempts per (client address, email) per window.
+LOGIN_THROTTLE_MAX = 10
+LOGIN_THROTTLE_WINDOW_SECONDS = 300
+
+_INVALID_LOGIN = "Invalid email or password"
+
+# A real bcrypt hash of a random value: verified against when the email is
+# unknown so a missing account costs the same time as a wrong password.
+_DUMMY_HASH = hash_password("timing-equaliser-not-a-credential")
+
+
+def _client_address(request: Request) -> str:
+    """The caller's address for throttling. nginx overwrites X-Real-IP with the
+    TCP peer, and the API itself is published on loopback only, so the header
+    is trustworthy; fall back to the socket peer."""
+    real_ip = (request.headers.get("x-real-ip") or "").strip()
+    if real_ip:
+        return real_ip[:64]
+    return request.client.host if request.client else "unknown"
+
+
+def _throttle_key(request: Request, email: str) -> str:
+    digest = hashlib.sha256(
+        f"{_client_address(request)}|{(email or '').strip().lower()}".encode()
+    ).hexdigest()[:32]
+    return f"auth:login_fail:{digest}"
+
+
+async def _login_attempts(key: str) -> int:
+    """Failed attempts in the current window (0 when Redis is unavailable —
+    the throttle then fails open rather than locking everyone out)."""
+    try:
+        raw = await cache.cache_get(key)
+        return int(raw) if raw else 0
+    except Exception:
+        return 0
+
+
+async def _record_login_failure(key: str) -> None:
+    try:
+        await cache.incr_with_ttl(key, LOGIN_THROTTLE_WINDOW_SECONDS)
+    except Exception:
+        logging.getLogger(__name__).debug("login throttle update failed", exc_info=True)
 
 logger = logging.getLogger(__name__)
 
@@ -81,27 +133,48 @@ class UserOut(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.post("/login")
-async def login(body: LoginRequest):
-    """Authenticate a user and return a JWT access token."""
+async def login(body: LoginRequest, request: Request):
+    """Authenticate a user and return a JWT access token.
+
+    * 401 for every credential failure — unknown email, wrong password and a
+      disabled account are indistinguishable (same status, same message), and
+      the password is checked BEFORE the account status so a disabled account
+      is not revealed to someone who does not know its password either.
+    * 429 after ``LOGIN_THROTTLE_MAX`` failed attempts for the same client
+      address + email within ``LOGIN_THROTTLE_WINDOW_SECONDS``.
+    """
+    email = (body.email or "").strip().lower()
+    throttle_key = _throttle_key(request, email)
+    if await _login_attempts(throttle_key) >= LOGIN_THROTTLE_MAX:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many sign-in attempts. Try again in a few minutes.",
+            headers={"Retry-After": str(LOGIN_THROTTLE_WINDOW_SECONDS)},
+        )
+
     row = await db.fetch_one(
         """SELECT u.id, u.email, u.password_hash, u.role, u.customer_id, u.name, u.status,
                   c.name AS customer_name, c.account_type, c.ucaas_enabled,
                   c.voicemail_enabled
            FROM users u
            LEFT JOIN customers c ON u.customer_id = c.id
-           WHERE u.email = $1""",
-        body.email,
+           WHERE lower(u.email) = $1::text""",
+        email,
     )
-    if not row:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+    user = dict(row) if row else None
 
-    user = dict(row)
+    # Password first (always one bcrypt verify, even for an unknown email).
+    password_ok = verify_password(
+        body.password or "", user["password_hash"] if user else _DUMMY_HASH
+    )
+    if not user or not password_ok or user["status"] != "active":
+        await _record_login_failure(throttle_key)
+        raise HTTPException(status_code=401, detail=_INVALID_LOGIN)
 
-    if user["status"] != "active":
-        raise HTTPException(status_code=403, detail="Account is disabled")
-
-    if not verify_password(body.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+    try:
+        await cache.cache_delete(throttle_key)
+    except Exception:
+        pass
 
     # Update last_login timestamp
     await db.execute(
@@ -194,7 +267,9 @@ async def update_me(body: UpdateMeRequest, user: dict = Depends(get_current_user
         if not row:
             raise HTTPException(status_code=404, detail="User not found")
         if not verify_password(body.current_password, row["password_hash"]):
-            raise HTTPException(status_code=401, detail="Current password is incorrect")
+            # 400, not 401: a 401 means "no valid session" and makes the UI
+            # sign the user out (contract C5).
+            raise HTTPException(status_code=400, detail="Current password is incorrect")
 
     # Build dynamic UPDATE
     updates = []
@@ -237,6 +312,25 @@ async def update_me(body: UpdateMeRequest, user: dict = Depends(get_current_user
                 or (account_type in ("api", "trunk", "hybrid") and bool(cust.get("ucaas_enabled")))
             )
     return result
+
+
+@router.post("/ws-ticket")
+async def ws_ticket(user: dict = Depends(get_current_user)):
+    """Mint a WebSocket ticket (contract C5).
+
+    ``/ws/chat`` and ``/ws/presence`` accept ONLY ``?ticket=<this>``: a
+    60-second token of type ``ws``. The session token is never put in a URL
+    (where it would end up in access logs and browser history), and a ticket
+    is not a session — the Bearer middleware rejects it."""
+    claims = {
+        "sub": str(user["sub"]),
+        "customer_id": user.get("customer_id"),
+        "role": user.get("role"),
+    }
+    return {
+        "ticket": create_typed_token(TOKEN_TYPE_WS, claims, WS_TICKET_TTL_SECONDS),
+        "expires_in": WS_TICKET_TTL_SECONDS,
+    }
 
 
 @router.post("/register")

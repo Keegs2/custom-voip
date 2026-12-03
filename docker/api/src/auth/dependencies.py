@@ -1,6 +1,25 @@
 """
 FastAPI dependency functions for authentication and authorization.
+
+Contract: docs/UNIFIED_REMEDIATION_CONTRACTS.md C5.
+
+* ``get_current_user`` / ``require_admin`` / ``get_customer_filter`` — session
+  and tenant scope (unchanged semantics).
+* ``require_writer`` — 403 for ``readonly`` (and any unknown role) on mutating
+  routes. ``mutations_require_writer`` is the router-level form: it applies the
+  same rule to every POST/PUT/PATCH/DELETE of a router except the short,
+  explicit list of read-like or personal routes in ``READONLY_ALLOWED``.
+* product gates — ``require_ucaas`` / ``require_api_product`` /
+  ``require_trunk_product`` / ``require_rcf_product``: 403
+  ``{"detail": "product_not_enabled"}`` when the caller's customer does not have
+  the product. Platform admins are exempt.
 """
+from __future__ import annotations
+
+import re
+import time
+from typing import Optional
+
 from fastapi import Request, HTTPException
 
 
@@ -27,6 +46,97 @@ async def require_admin(request: Request) -> dict:
     return user
 
 
+# ---------------------------------------------------------------------------
+# Writer role (C5)
+# ---------------------------------------------------------------------------
+
+#: Roles that may make changes on tenant-reachable write routes. ``readonly``
+#: never writes; unknown or missing roles fail closed.
+WRITER_ROLES = frozenset({"admin", "user"})
+MSG_READONLY_WRITE = "Read-only accounts can't change this."
+MSG_WRITE_NOT_ALLOWED = "Your account can't change this."
+
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+#: Mutating-METHOD routes a ``readonly`` login may still call: they are either
+#: read actions that use POST (short-lived playback tokens) or act only on the
+#: caller's own personal state (presence, chat messaging, read receipts, the
+#: caller's own calendar connection). Matched against the request path with the
+#: optional ``/v1`` prefix removed. Everything else that mutates is refused.
+READONLY_ALLOWED: tuple[tuple[str, "re.Pattern[str]"], ...] = (
+    # read actions that happen to be POST
+    ("POST", re.compile(r"^/recordings/\d+/playback-token$")),
+    ("POST", re.compile(r"^/voicemail/messages/\d+/playback-token$")),
+    ("POST", re.compile(r"^/voicemail/greetings/\d+/playback-token$")),
+    # own presence
+    ("PUT", re.compile(r"^/presence(/heartbeat)?$")),
+    # chat: messaging itself is not an admin-like action
+    ("POST", re.compile(r"^/chat/conversations$")),
+    ("POST", re.compile(r"^/chat/conversations/\d+/messages$")),
+    ("PUT", re.compile(r"^/chat/conversations/\d+/messages/\d+$")),
+    ("PUT", re.compile(r"^/chat/messages/\d+$")),
+    ("DELETE", re.compile(r"^/chat/conversations/\d+/messages/\d+$")),
+    ("PUT", re.compile(r"^/chat/conversations/\d+/read$")),
+    ("POST", re.compile(r"^/chat/conversations/\d+/typing$")),
+    ("POST", re.compile(r"^/chat/upload$")),
+    # the caller's own calendar connection
+    ("DELETE", re.compile(r"^/calendar/connections/[A-Za-z0-9_-]+$")),
+)
+
+
+def _strip_version(path: str) -> str:
+    return path[3:] if path.startswith("/v1/") else path
+
+
+def readonly_allowed(method: str, path: str) -> bool:
+    """True when a ``readonly`` login may call this mutating-method route."""
+    bare = _strip_version(path).rstrip("/") or "/"
+    return any(m == method and rx.match(bare) for m, rx in READONLY_ALLOWED)
+
+
+def _writer_denial(role) -> HTTPException:
+    detail = MSG_READONLY_WRITE if role == "readonly" else MSG_WRITE_NOT_ALLOWED
+    return HTTPException(status_code=403, detail=detail)
+
+
+async def require_writer(request: Request) -> dict:
+    """Require a role that may write (``admin`` or ``user``); 403 otherwise.
+
+    Use on a tenant-reachable mutation. It does not scope anything: ownership
+    stays with ``get_customer_filter`` / the route's own tenant predicate.
+    Returns the user dict.
+    """
+    user = await get_current_user(request)
+    role = user.get("role")
+    if role in WRITER_ROLES:
+        return user
+    raise _writer_denial(role)
+
+
+async def mutations_require_writer(request: Request) -> None:
+    """Router-level writer gate (mounted on every router in main.py).
+
+    * GET/HEAD/OPTIONS — never gated here.
+    * A request with no session only reaches a handler through one of the
+      middleware's explicit exemptions (login, FreeSWITCH ingest-secret routes,
+      signed-token streams, the public onboarding form); those authenticate
+      themselves and are not a tenant login, so there is no role to check.
+    * Otherwise a mutating method needs a writer role unless the route is on
+      ``READONLY_ALLOWED``. New mutating routes are therefore gated by default.
+    """
+    if request.method not in _MUTATING_METHODS:
+        return
+    user = getattr(request.state, "user", None)
+    if not user:
+        return
+    role = user.get("role")
+    if role in WRITER_ROLES:
+        return
+    if role == "readonly" and readonly_allowed(request.method, request.url.path):
+        return
+    raise _writer_denial(role)
+
+
 async def get_customer_filter(request: Request) -> int | None:
     """
     Return the customer_id the current user is scoped to.
@@ -51,3 +161,101 @@ async def get_customer_filter(request: Request) -> int | None:
             detail="Token is missing a customer scope",
         )
     return customer_id
+
+
+# ---------------------------------------------------------------------------
+# Server-side product gates (C5)
+# ---------------------------------------------------------------------------
+
+PRODUCT_NOT_ENABLED = "product_not_enabled"
+
+#: customer_id -> (monotonic expiry, entitlements dict | None). A short TTL so
+#: an entitlement change by an admin applies within seconds without a DB read
+#: on every request.
+_ENTITLEMENT_TTL_SECONDS = 10.0
+_entitlement_cache: dict[int, tuple[float, Optional[dict]]] = {}
+
+
+def clear_entitlement_cache() -> None:
+    """Drop cached entitlements (tests; and after an admin edits a customer)."""
+    _entitlement_cache.clear()
+
+
+async def get_customer_entitlements(customer_id: int) -> Optional[dict]:
+    """``{account_type, ucaas_enabled, voicemail_enabled, status}`` for a
+    customer, or None when the customer does not exist."""
+    now = time.monotonic()
+    hit = _entitlement_cache.get(customer_id)
+    if hit and hit[0] > now:
+        return hit[1]
+    from db import database as db
+    row = await db.fetch_one(
+        """SELECT account_type, ucaas_enabled, voicemail_enabled, status
+           FROM customers WHERE id = $1::int""",
+        int(customer_id),
+    )
+    ent = dict(row) if row else None
+    if len(_entitlement_cache) > 4096:
+        _entitlement_cache.clear()
+    _entitlement_cache[customer_id] = (now + _ENTITLEMENT_TTL_SECONDS, ent)
+    return ent
+
+
+def has_ucaas(ent: Optional[dict]) -> bool:
+    """UCaaS predicate — the single server-side definition (mirrors the UI's
+    ``entitlements.ts``): account type ``ucaas``/``hybrid`` or the add-on flag."""
+    if not ent:
+        return False
+    return ent.get("account_type") in ("ucaas", "hybrid") or bool(ent.get("ucaas_enabled"))
+
+
+def has_api_product(ent: Optional[dict]) -> bool:
+    return bool(ent) and ent.get("account_type") in ("api", "hybrid")
+
+
+def has_trunk_product(ent: Optional[dict]) -> bool:
+    return bool(ent) and ent.get("account_type") in ("trunk", "hybrid")
+
+
+def has_rcf_product(ent: Optional[dict]) -> bool:
+    return bool(ent) and ent.get("account_type") in ("rcf", "hybrid")
+
+
+def _product_gate(predicate):
+    async def gate(request: Request) -> None:
+        # No session: the request came through a middleware exemption that
+        # authenticates itself (FreeSWITCH ingest secret, a signed stream
+        # token, the OAuth callback). The product gate is about tenant logins.
+        user = getattr(request.state, "user", None)
+        if not user:
+            return
+        if user.get("role") == "admin":
+            return
+        customer_id = user.get("customer_id")
+        if customer_id is None:
+            raise HTTPException(status_code=403, detail=PRODUCT_NOT_ENABLED)
+        ent = await get_customer_entitlements(int(customer_id))
+        if not predicate(ent):
+            raise HTTPException(status_code=403, detail=PRODUCT_NOT_ENABLED)
+    return gate
+
+
+def has_voicemail(ent: Optional[dict]) -> bool:
+    """Voicemail keeps its own rule: the standalone ``voicemail_enabled``
+    entitlement, or UCaaS (whose extensions have mailboxes)."""
+    return bool(ent) and (bool(ent.get("voicemail_enabled")) or has_ucaas(ent))
+
+
+require_ucaas = _product_gate(has_ucaas)
+require_voicemail = _product_gate(has_voicemail)
+require_api_product = _product_gate(has_api_product)
+require_trunk_product = _product_gate(has_trunk_product)
+require_rcf_product = _product_gate(has_rcf_product)
+
+
+async def customer_has_ucaas(customer_id: Optional[int]) -> bool:
+    """Non-raising UCaaS check for code that is not a route dependency (the
+    WebSocket ticket handlers)."""
+    if customer_id is None:
+        return False
+    return has_ucaas(await get_customer_entitlements(int(customer_id)))

@@ -44,7 +44,7 @@ export function DocActionMenu({ doc, folders, onDownload, onEditDesc, onMove, on
       onClick={onClick}
       style={menuItem(danger)}
       onMouseEnter={(e) => {
-        e.currentTarget.style.background = danger ? hexToRgba(GLASS.danger, 0.1) : 'rgba(255,255,255,0.06)';
+        e.currentTarget.style.background = danger ? hexToRgba(GLASS.danger, 0.1) : 'var(--t-pressed)';
         if (!danger) e.currentTarget.style.color = GLASS.text;
       }}
       onMouseLeave={(e) => {
@@ -68,7 +68,7 @@ export function DocActionMenu({ doc, folders, onDownload, onEditDesc, onMove, on
           ...menuItem(),
           padding: '7px 14px 7px 22px',
           fontSize: '0.78rem',
-          color: active ? GLASS.accent : GLASS.textMuted,
+          color: active ? GLASS.accentText : GLASS.textMuted,
         }}
       >
         <Folder size={12} strokeWidth={2} /> {label}
@@ -84,7 +84,7 @@ export function DocActionMenu({ doc, folders, onDownload, onEditDesc, onMove, on
         type="button"
         onClick={() => setShowMove((v) => !v)}
         style={{ ...menuItem(), justifyContent: 'space-between' }}
-        onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.color = GLASS.text; }}
+        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--t-pressed)'; e.currentTarget.style.color = GLASS.text; }}
         onMouseLeave={(e) => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = GLASS.textMuted; }}
       >
         <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
@@ -94,12 +94,12 @@ export function DocActionMenu({ doc, folders, onDownload, onEditDesc, onMove, on
         <ChevronRight size={12} strokeWidth={2} style={{ transform: showMove ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s' }} />
       </button>
       {showMove && (
-        <div style={{ borderTop: '1px solid rgba(255,255,255,0.07)', paddingTop: 4 }}>
+        <div style={{ borderTop: '1px solid var(--t-line-soft)', paddingTop: 4 }}>
           {moveTarget(null, 'Root (All Documents)')}
           {folders.map((f) => moveTarget(f.id, f.name))}
         </div>
       )}
-      <div style={{ height: 1, background: 'rgba(255,255,255,0.07)', margin: '4px 0' }} />
+      <div style={{ height: 1, background: 'var(--t-pressed)', margin: '4px 0' }} />
       {item(() => { onDelete(); onClose(); }, 'Delete', <Trash2 size={13} strokeWidth={2} />, true)}
     </div>
   );

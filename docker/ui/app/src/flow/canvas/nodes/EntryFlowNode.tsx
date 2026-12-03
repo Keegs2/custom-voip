@@ -8,7 +8,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import type { RFNode } from '../../store/serialize';
 import { NEXT_HANDLE } from '../handles';
 
-const ACCENT = '#22d3ee';
+const ACCENT = 'var(--t-accent-line)';
 
 function EntryFlowNodeImpl({ data, selected }: NodeProps<RFNode>) {
   return (
@@ -17,12 +17,12 @@ function EntryFlowNodeImpl({ data, selected }: NodeProps<RFNode>) {
         minWidth: 160,
         borderRadius: 999,
         padding: '10px 18px',
-        background: `linear-gradient(135deg, ${ACCENT}22 0%, ${ACCENT}0d 100%)`,
-        border: `1px solid ${selected ? ACCENT : `${ACCENT}55`}`,
+        background: `linear-gradient(135deg, color-mix(in srgb, ${ACCENT} 13%, transparent) 0%, color-mix(in srgb, ${ACCENT} 5%, transparent) 100%)`,
+        border: `1px solid ${selected ? ACCENT : `color-mix(in srgb, ${ACCENT} 33%, transparent)`}`,
         boxShadow: selected
-          ? `0 0 0 1px ${ACCENT}, 0 6px 20px -6px ${ACCENT}66`
-          : `0 4px 14px -8px ${ACCENT}66`,
-        color: '#e2e8f0',
+          ? `0 0 0 1px ${ACCENT}, 0 6px 20px -6px color-mix(in srgb, ${ACCENT} 40%, transparent)`
+          : `0 4px 14px -8px color-mix(in srgb, ${ACCENT} 40%, transparent)`,
+        color: 'var(--t-text)',
         display: 'flex',
         alignItems: 'center',
         gap: 8,

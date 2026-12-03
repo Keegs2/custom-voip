@@ -1,4 +1,4 @@
-import { apiRequest } from './client';
+import { apiRequest, getAuthToken, handleUnauthorized } from './client';
 import { validateUpload, DOCUMENT_UPLOAD_CONSTRAINTS } from '../lib/uploadValidation';
 import type {
   DocumentFolder,
@@ -75,7 +75,7 @@ export async function uploadDocument(
     return Promise.reject(new Error(validation.error));
   }
 
-  const token = localStorage.getItem('auth_token');
+  const token = getAuthToken();
   const formData = new FormData();
   formData.append('file', file);
   if (options.folder_id !== undefined && options.folder_id !== null) {
@@ -104,6 +104,7 @@ export async function uploadDocument(
           reject(new Error('Invalid response from server'));
         }
       } else {
+        if (xhr.status === 401) handleUnauthorized('/documents/upload', token !== null);
         let message = 'Upload failed';
         try {
           const body = JSON.parse(xhr.responseText) as Record<string, unknown>;
@@ -128,11 +129,12 @@ export async function uploadDocument(
  * Opens the download URL in the same tab so the browser handles the save dialog.
  */
 export function downloadDocument(id: number, originalFilename?: string): void {
-  const token = localStorage.getItem('auth_token');
+  const token = getAuthToken();
   void (async () => {
     const response = await fetch(`/api/documents/${id}/download`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+    if (response.status === 401) handleUnauthorized(`/documents/${id}/download`, token !== null);
     if (!response.ok) return;
     const blob = await response.blob();
     // Use provided original filename, fall back to Content-Disposition header, then generic name

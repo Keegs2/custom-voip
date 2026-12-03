@@ -1,0 +1,100 @@
+-- conference_join.lua — join one of the customer's meeting rooms (*88<room>[*<pin>])
+--
+-- Run by the `conference_room` extension of the `default` dialplan context with:
+--   conf_room_number    digits dialed after *88
+--   conf_supplied_pin   digits dialed after the "*" separator ("" when none)
+--   customer_id         directory variable (authenticated extension)
+--
+-- The room must exist for THIS customer (conferences.customer_id + room_number,
+-- created through the API). Its PINs are the ones the API stored:
+--   pin            when set, the caller must have dialed it (*88<room>*<pin>)
+--   moderator_pin  when the caller dialed it, they join as moderator
+-- The comparison is done here, by lib/outbound_policy.decide_conference_join.
+-- The PIN is NOT passed to mod_conference as "+<pin>": that form makes the
+-- first caller's digits the room PIN and checks later callers against whatever
+-- they dialed themselves.
+--
+-- The room joins as  room_<customer_id>_<room>@video+flags{speak[|moderator]}
+-- (mod_conference syntax: name@profile+flags{...}). The conference application
+-- answers the channel itself; no explicit answer is issued before it (an
+-- explicit answer blocks a WebRTC channel).
+--
+-- Fail closed: no customer_id, an unknown room, a database that cannot be read
+-- or a wrong PIN ends the call; nothing is joined.
+
+local LOG = "[conference_join]"
+
+local function load_module(name)
+    local path = "/usr/local/freeswitch/scripts/lib/" .. name .. ".lua"
+    local func, err = loadfile(path)
+    if not func then
+        freeswitch.consoleLog("ERR", LOG .. " failed to load " .. name .. ": " .. tostring(err) .. "\n")
+        return nil
+    end
+    local ok, result = pcall(func)
+    if not ok then
+        freeswitch.consoleLog("ERR", LOG .. " failed to run " .. name .. ": " .. tostring(result) .. "\n")
+        return nil
+    end
+    return result
+end
+
+if not session then
+    freeswitch.consoleLog("ERR", LOG .. " no session object\n")
+    return
+end
+
+local function get_var(name)
+    local ok, val = pcall(function() return session:getVariable(name) end)
+    if ok and val and val ~= "" then return val end
+    return nil
+end
+
+local uuid = get_var("uuid") or "unknown"
+
+local function reject(cause, reason)
+    -- The reason is logged; a PIN never is.
+    freeswitch.consoleLog("WARNING", string.format("%s [%s] refused: %s\n", LOG, uuid, tostring(reason)))
+    pcall(function() session:setVariable("blocked_reason", "conference:" .. tostring(reason)) end)
+    pcall(function() session:hangup(cause) end)
+end
+
+local policy = load_module("outbound_policy")
+if not policy then
+    reject("CALL_REJECTED", "policy_unavailable")
+    return
+end
+
+local customer_id = policy.valid_customer_id(get_var("customer_id"))
+local room_number = get_var("conf_room_number")
+local supplied_pin = get_var("conf_supplied_pin") or ""
+
+local room = nil
+if customer_id and room_number then
+    local db = load_module("db_client")
+    if db and db.lookup_conference_room then
+        local ok, row, answered = pcall(db.lookup_conference_room, customer_id, room_number)
+        if ok and answered and type(row) == "table" then room = row end
+    end
+end
+
+local decision = policy.decide_conference_join({
+    customer_id = customer_id,
+    room_number = room_number,
+    supplied_pin = supplied_pin,
+    room = room,
+})
+
+if not decision.allow then
+    reject(decision.cause, decision.reason)
+    return
+end
+
+freeswitch.consoleLog("INFO", string.format(
+    "%s [%s] customer=%d room=%s moderator=%s\n",
+    LOG, uuid, customer_id, room_number, tostring(decision.moderator)))
+
+-- Keep every member able to speak in passthrough video mode (the channel
+-- variable carries the same flags as the data string).
+pcall(function() session:setVariable("conference_member_flags", decision.flags) end)
+pcall(function() session:execute("conference", decision.data) end)

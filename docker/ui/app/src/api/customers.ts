@@ -48,8 +48,9 @@ export async function createCustomer(data: CustomerCreate): Promise<Customer> {
   return apiRequest('POST', '/customers', data);
 }
 
+/** PUT /customers/{id} — partial update (only the fields sent change). */
 export async function updateCustomer(id: number, data: CustomerUpdate): Promise<Customer> {
-  return apiRequest('PATCH', `/customers/${id}`, data);
+  return apiRequest('PUT', `/customers/${id}`, data);
 }
 
 export async function deleteCustomer(id: number): Promise<void> {

@@ -122,6 +122,14 @@ local source_ip = get_var("sip_received_ip", get_var("network_addr", ""))
 -- Use the actual SIP Call-ID from the inbound INVITE for X-CID correlation.
 -- Allows Homer to correlate A-leg and B-leg captures. Fallback to uuid if not set.
 local sip_call_id = session:getVariable("sip_call_id") or uuid
+-- The Call-ID is supplied by the far end and is placed inside a dial string
+-- (sip_h_X-CID=...). Keep it only as a plain token: a value carrying a dial-string
+-- metacharacter is reduced to its safe characters (Homer correlation for that
+-- one call is lost; the call is not).
+if sip_call_id:find("[%s,%$%{%}`|%[%]]") then
+    sip_call_id = (sip_call_id:gsub("[^%w%-%._@]", ""))
+    if sip_call_id == "" then sip_call_id = "unknown" end
+end
 local trunk_id = get_var("trunk_id", nil)
 local customer_id_str = get_var("customer_id", nil)
 
@@ -171,6 +179,18 @@ local traffic_grade = get_var("traffic_grade", "standard")
 -- Set standard variables
 set_var("product_type", "trunk")
 set_var("direction", "outbound")
+
+-- RFC 4028 session timer for the A-leg (the PBX-facing inbound channel on the
+-- internal profile). sofia_session_timeout is the ONLY per-call knob mod_sofia
+-- reads for the interval it answers with, and it is read AFTER the
+-- aggressive-nat-detection override (SOFIA_NAT_SESSION_TIMEOUT 90, which
+-- sofia-sip raises to 120) in sofia_answer_channel. Without it FreeSWITCH
+-- answered the PBX "Session-Expires: 120" and — with Kamailio no longer
+-- rewriting FreeSWITCH's own replies — a UAC-refresher PBX that refreshes late
+-- would be cut at ~108 s. Same fix as inbound_router.lua. Plain set (NOT
+-- export): only the A-leg answer reads it. Set before the TEST_MODE answer and
+-- the bridge; harmless on the reject paths below. (Ported from production.)
+set_var("sofia_session_timeout", "1800")
 
 -- ============================================
 -- STEP 2: Validate Destination

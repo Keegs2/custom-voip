@@ -15,7 +15,7 @@
  * without throwing — that one uses a thin dedicated fetch mirroring `apiRequest`.
  */
 
-import { apiRequest, ApiError } from './client';
+import { apiRequest, ApiError, getAuthToken, handleUnauthorized } from './client';
 import { parseMoney, type MoneyInput } from '../components/payments/format';
 import type {
   AutoRechargeSettings,
@@ -44,8 +44,6 @@ import type {
   X402Challenge,
   X402Settlement,
 } from '../types/payments';
-
-const AUTH_TOKEN_KEY = 'auth_token';
 
 // ── Raw wire shapes (money as string|number) ─────────────────────────────────
 // Only the fields the UI reads are typed; the backend may send more.
@@ -320,6 +318,26 @@ function mapRevenue(r: RawRevenueSummary | undefined): RevenueSummary {
   };
 }
 
+// ── Payments status (who may use the simulated payments) ─────────────────────
+
+/**
+ * `GET /payments/status` — any signed-in user.
+ *   demo_mode  — the simulated payment providers are switched on.
+ *   can_mutate — THIS account may use them (admin, or a demo customer). Every
+ *                mutating /payments/* route answers 403 otherwise, so the page
+ *                shows its add-funds / card / auto-recharge / machine-payment
+ *                controls only when this is true.
+ */
+export interface PaymentsStatus {
+  demo_mode: boolean;
+  can_mutate: boolean;
+}
+
+export async function getPaymentsStatus(): Promise<PaymentsStatus> {
+  const r = await apiRequest<Partial<PaymentsStatus>>('GET', '/payments/status');
+  return { demo_mode: r.demo_mode === true, can_mutate: r.can_mutate === true };
+}
+
 // ── Wave-1 ledger ─────────────────────────────────────────────────────────────
 
 export async function getBalance(): Promise<BillingBalance> {
@@ -454,16 +472,14 @@ function mapSettlement(body: RawMeteredBody): X402Settlement | undefined {
  */
 export async function probeMetered(signature?: string): Promise<MeteredResponse> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  const token = getAuthToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
   // x402 v2 header (design §4 — PAYMENT-SIGNATURE supersedes legacy X-PAYMENT).
   if (signature) headers['PAYMENT-SIGNATURE'] = signature;
 
   const res = await fetch('/api/v1/payments/demo/metered', { method: 'GET', headers });
 
-  if (res.status === 401) {
-    localStorage.removeItem(AUTH_TOKEN_KEY);
-    window.location.replace('/');
+  if (res.status === 401 && handleUnauthorized('/payments/demo/metered', token !== null)) {
     throw new ApiError(401, 'Session expired. Please sign in again.');
   }
 

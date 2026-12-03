@@ -18,11 +18,11 @@ import { MONO } from '../styles';
 const SBC_COLORS: Record<number, string> = {
   0: GLASS.accent,          // blue   — SBC-1
   1: GLASS.accentSecondary, // cyan   — SBC-2
-  2: '#8b5cf6',             // purple — SBC-3+
+  2: 'var(--t-violet)',             // purple — SBC-3+
 };
 
 function sbcColor(index: number): string {
-  return SBC_COLORS[index] ?? '#8b5cf6';
+  return SBC_COLORS[index] ?? 'var(--t-violet)';
 }
 
 // ─── Pulsing live indicator ─────────────────────────────────────────────────
@@ -60,7 +60,7 @@ function fmtDurationMs(ms: number): string {
 
 function StackedBar({ sbcs }: { sbcs: SbcStat[] }) {
   if (sbcs.length === 0) {
-    return <div style={{ height: 10, borderRadius: 6, background: 'rgba(255,255,255,0.06)' }} />;
+    return <div style={{ height: 10, borderRadius: 6, background: 'var(--t-pressed)' }} />;
   }
   return (
     <div style={{ display: 'flex', height: 10, borderRadius: 6, overflow: 'hidden', gap: 2 }}>
@@ -84,7 +84,7 @@ function StackedBar({ sbcs }: { sbcs: SbcStat[] }) {
 function SbcRow({ sbc, colorIndex }: { sbc: SbcStat; colorIndex: number }) {
   const color = sbcColor(colorIndex);
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 0', borderBottom: '1px solid var(--t-line-soft)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', alignItems: 'center', gap: 16 }}>
         {/* SBC name + colour dot */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -114,7 +114,7 @@ function SbcRow({ sbc, colorIndex }: { sbc: SbcStat; colorIndex: number }) {
       </div>
 
       {/* Progress bar */}
-      <div style={{ height: 4, borderRadius: 4, background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
+      <div style={{ height: 4, borderRadius: 4, background: 'var(--t-pressed)', overflow: 'hidden' }}>
         <div style={{ height: '100%', width: `${sbc.percentage}%`, background: `linear-gradient(90deg, ${hexToRgba(color, 0.8)}, ${color})`, borderRadius: 4, transition: 'width 0.4s ease' }} />
       </div>
     </div>
@@ -166,16 +166,16 @@ export function SbcDistribution() {
       {isLoading && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {[1, 2].map((n) => (
-            <div key={n} style={{ height: 56, borderRadius: 10, background: 'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)', backgroundSize: '200% 100%', animation: 'glass-shimmer 1.4s ease-in-out infinite' }} />
+            <div key={n} style={{ height: 56, borderRadius: 10, background: 'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)', backgroundSize: '200% 100%', animation: 'glass-shimmer 1.4s ease-in-out infinite' }} />
           ))}
         </div>
       )}
 
       {/* ── Error state ── */}
       {isError && !isLoading && (
-        <div style={{ padding: '16px 20px', borderRadius: 12, background: hexToRgba(GLASS.danger, 0.12), border: `1px solid ${hexToRgba(GLASS.danger, 0.3)}`, color: '#fca5a5', fontSize: '0.8125rem' }}>
+        <div style={{ padding: '16px 20px', borderRadius: 12, background: hexToRgba(GLASS.danger, 0.12), border: `1px solid ${hexToRgba(GLASS.danger, 0.3)}`, color: 'var(--t-danger-fg)', fontSize: '0.8125rem' }}>
           <span style={{ fontWeight: 600 }}>SBC stats unavailable</span>
-          {error instanceof Error && <span style={{ color: '#f87171', marginLeft: 8 }}>— {error.message}</span>}
+          {error instanceof Error && <span style={{ color: 'var(--t-danger-fg)', marginLeft: 8 }}>— {error.message}</span>}
           <div style={{ color: GLASS.textMuted, marginTop: 4, fontSize: '0.75rem' }}>The endpoint will become available once the backend is deployed.</div>
         </div>
       )}

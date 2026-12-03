@@ -15,9 +15,9 @@ import type { ComplianceGate, ComplianceGateStatus } from '../../../../types/pay
 
 function statusMeta(status: ComplianceGateStatus): { color: string; label: string; icon: React.ReactNode } {
   if (status === 'green') {
-    return { color: GLASS.success, label: 'Verified', icon: <ShieldCheck size={22} strokeWidth={1.8} /> };
+    return { color: GLASS.successText, label: 'Verified', icon: <ShieldCheck size={22} strokeWidth={1.8} /> };
   }
-  return { color: GLASS.danger, label: 'Violation', icon: <ShieldX size={22} strokeWidth={1.8} /> };
+  return { color: GLASS.dangerText, label: 'Violation', icon: <ShieldX size={22} strokeWidth={1.8} /> };
 }
 
 /** Turn the backend evidence object into readable "key: value" bullet strings. */

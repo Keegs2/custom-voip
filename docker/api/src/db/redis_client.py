@@ -250,6 +250,52 @@ async def cal_pkce_pop(nonce: str) -> Optional[str]:
         return None
 
 
+# OAuth state record: the nonce of a calendar OAuth flow is stored SERVER-SIDE,
+# keyed to the user who started the flow. The callback consumes it exactly once
+# (GETDEL) and only for that user, so a state value is useless for any other
+# user, for a second callback, or after 10 minutes.
+
+async def cal_state_put(user_id: int, nonce: str, record: dict) -> bool:
+    """Store the flow record under cal:state:{user_id}:{nonce} (TTL 600s).
+    Returns False when Redis is unavailable (the flow then cannot complete)."""
+    if not client:
+        return False
+    try:
+        import json
+        await client.set(
+            f"cal:state:{int(user_id)}:{nonce}", json.dumps(record), ex=_CAL_PKCE_TTL_SEC
+        )
+        return True
+    except Exception as exc:
+        logger.warning("cal_state_put failed (%s)", type(exc).__name__)
+        return False
+
+
+async def cal_state_pop(user_id: int, nonce: str) -> Optional[dict]:
+    """Atomically GET+DEL the flow record for (user, nonce). None when it is
+    missing, expired, already used, keyed to another user, or Redis is down —
+    the router fails closed on None."""
+    if not client:
+        return None
+    key = f"cal:state:{int(user_id)}:{nonce}"
+    try:
+        try:
+            raw = await client.getdel(key)
+        except Exception:
+            pipe = client.pipeline()
+            pipe.get(key)
+            pipe.delete(key)
+            raw = (await pipe.execute())[0]
+        if not raw:
+            return None
+        import json
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except Exception as exc:
+        logger.warning("cal_state_pop failed (%s)", type(exc).__name__)
+        return None
+
+
 def _cal_cache_ttl() -> int:
     try:
         return int(os.getenv("CALENDAR_CACHE_TTL", "120"))

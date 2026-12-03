@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Sofia SIP Module Configuration
-  Main configuration file for the SIP stack
+  mod_sofia - SIP stack
 
-  Profile Definitions:
-  - internal: Traffic from Kamailio SBC (port 5080)
-  - Additional profiles can be added for direct carrier connections
+  Two profiles, both required:
+    internal (5080)  receives calls from the Kamailio SBC
+    external (5090)  places calls toward the SBC; it is the profile that applies
+                     ext-sip-ip to Via / Contact / SDP on outbound INVITEs
+  Browser softphones do not use SIP: they connect through mod_verto
+  (verto.conf.xml).
 -->
 <configuration name="sofia.conf" description="Sofia SIP Endpoint">
 
@@ -69,12 +71,6 @@
     <!-- Uses ext-sip-ip/ext-rtp-ip for proper public IP in Via/Contact/SDP -->
     <X-PRE-PROCESS cmd="include" data="../sofia/external.xml"/>
 
-    <!--
-      Additional profiles can be added here:
-
-      WebRTC profile for browser clients:
-      <X-PRE-PROCESS cmd="include" data="../sip_profiles/webrtc.xml"/>
-    -->
   </profiles>
 
 </configuration>

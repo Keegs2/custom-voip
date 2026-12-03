@@ -29,16 +29,16 @@ export function UserLookupPanel({ onSelectUser, customerId }: UserLookupPanelPro
   const users = customerId != null ? (allUsers ?? []).filter((u) => u.customer_id === customerId) : allUsers;
 
   return (
-    <GlassPanel accent="#a855f7" padding="20px">
+    <GlassPanel accent="var(--t-violet)" padding="20px">
       {/* Header + search row */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
         <div style={{ ...sectionHeader, marginBottom: 0, flexShrink: 0 }}>
-          <span style={sectionIcon('#a855f7')}><IconUsers /></span>
+          <span style={sectionIcon('var(--t-violet)')}><IconUsers /></span>
           <h3 style={sectionTitle}>All Users</h3>
         </div>
 
         <div style={searchWrap(focused)}>
-          <span style={{ color: focused ? GLASS.accent : GLASS.textFaint, display: 'flex', alignItems: 'center', transition: 'color 0.18s' }}>
+          <span style={{ color: focused ? GLASS.accentText : GLASS.textFaint, display: 'flex', alignItems: 'center', transition: 'color 0.18s' }}>
             <IconSearch />
           </span>
           <input

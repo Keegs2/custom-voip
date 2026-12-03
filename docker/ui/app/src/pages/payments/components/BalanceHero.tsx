@@ -20,7 +20,8 @@ interface BalanceHeroProps {
   balance: number;
   currency: string;
   autoRecharge?: AutoRechargeSettings;
-  onAddFunds: () => void;
+  /** Omit to hide "Add funds" (the account may not use simulated payments). */
+  onAddFunds?: () => void;
   isFetching?: boolean;
 }
 
@@ -54,7 +55,7 @@ export function BalanceHero({ balance, currency, autoRecharge, onAddFunds, isFet
                 justifyContent: 'center',
                 background: hexToRgba(GLASS.accent, 0.12),
                 border: `1px solid ${hexToRgba(GLASS.accent, 0.26)}`,
-                color: GLASS.accent,
+                color: GLASS.accentText,
               }}
             >
               <IconWallet />
@@ -80,20 +81,22 @@ export function BalanceHero({ balance, currency, autoRecharge, onAddFunds, isFet
             value={balance}
             format={(v) => fmtDollars(v)}
             style={heroBalanceValue}
-            flashColor="#bfdbfe"
+            flashColor="var(--t-accent-text)"
           />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
             <GlassChip label={chip.label} color={chip.color} dot />
-            {low && <GlassChip label="Below threshold — recharge pending" color={GLASS.warning} dot />}
+            {low && <GlassChip label="Below threshold — recharge pending" color={GLASS.warningText} dot />}
             <DemoBadge size="xs" />
           </div>
         </div>
 
-        <button type="button" onClick={onAddFunds} style={primaryBtn()}>
-          <IconPlus />
-          Add funds
-        </button>
+        {onAddFunds && (
+          <button type="button" onClick={onAddFunds} style={primaryBtn()}>
+            <IconPlus />
+            Add funds
+          </button>
+        )}
       </div>
     </GlassPanel>
   );

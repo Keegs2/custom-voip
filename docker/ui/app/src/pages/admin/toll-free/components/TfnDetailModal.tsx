@@ -46,7 +46,7 @@ export function TfnDetailModal({ tfn, customers, carriers, onClose }: TfnDetailM
           <Spinner size="sm" /> Loading…
         </div>
       )}
-      {isError && <p style={{ color: '#f87171', fontSize: '0.85rem' }}>Could not load this toll-free number.</p>}
+      {isError && <p style={{ color: 'var(--t-danger-fg)', fontSize: '0.85rem' }}>Could not load this toll-free number.</p>}
       {detail && <DetailForm detail={detail} cr={cr} customers={customers} carriers={carriers} onClose={onClose} />}
     </Modal>
   );
@@ -128,7 +128,7 @@ function DetailForm({ detail, cr, customers, carriers, onClose }: DetailFormProp
       </div>
 
       {/* CR workflow */}
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.07)', paddingTop: 18 }}>
+      <div style={{ borderTop: '1px solid var(--t-line-soft)', paddingTop: 18 }}>
         <div style={groupLabel()}>Customer Record (CR)</div>
         <div style={detailRow}>
           <span style={detailKey}>CR status</span>
@@ -149,7 +149,7 @@ function DetailForm({ detail, cr, customers, carriers, onClose }: DetailFormProp
         {cr?.cr_error && (
           <div style={detailRow}>
             <span style={detailKey}>Error</span>
-            <span style={{ ...detailVal, color: '#f87171' }}>{cr.cr_error}</span>
+            <span style={{ ...detailVal, color: 'var(--t-danger-fg)' }}>{cr.cr_error}</span>
           </div>
         )}
 

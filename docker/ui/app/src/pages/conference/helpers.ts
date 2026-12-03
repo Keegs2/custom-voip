@@ -28,3 +28,23 @@ export function formatDate(iso: string): string {
 export function dialCodeFor(roomNumber: string): string {
   return `*88${roomNumber}`;
 }
+
+/* ─── PINs ─────────────────────────────────────────────────────────────────
+ * A conference tells most viewers only THAT it has a PIN (`has_pin`), not the
+ * PIN (see types/conference.ts). These work for both response shapes. */
+
+type PinFields = { pin?: string | null; moderator_pin?: string | null; has_pin?: boolean; has_moderator_pin?: boolean };
+
+export function conferenceHasPin(conf: PinFields): boolean {
+  return conf.has_pin ?? (conf.pin != null && conf.pin !== '');
+}
+
+export function conferenceHasModeratorPin(conf: PinFields): boolean {
+  return conf.has_moderator_pin ?? (conf.moderator_pin != null && conf.moderator_pin !== '');
+}
+
+/** What to show for a PIN: the value when we were given it, else whether one is set. */
+export function pinDisplay(value: string | null | undefined, isSet: boolean): string {
+  if (value) return value;
+  return isSet ? 'PIN required' : 'None';
+}

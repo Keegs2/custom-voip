@@ -48,7 +48,7 @@ export const heroEyebrow: CSSProperties = {
   fontWeight: 700,
   letterSpacing: '0.14em',
   textTransform: 'uppercase',
-  color: GLASS.accent,
+  color: GLASS.accentText,
   opacity: 0.85,
   marginBottom: 6,
 };
@@ -61,7 +61,7 @@ export const heroTitle: CSSProperties = {
   lineHeight: 1.15,
   margin: '0 0 8px',
   // Scrim-free legibility: solid bright text over the blurred surface.
-  textShadow: '0 1px 12px rgba(0,0,0,0.45)',
+  textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 45%, transparent)',
 };
 
 export const heroSubtitle: CSSProperties = {
@@ -91,15 +91,15 @@ export function tabLink(active: boolean, hovered: boolean): CSSProperties {
     textDecoration: 'none',
     borderRadius: 10,
     fontFamily: 'inherit',
-    color: active ? GLASS.text : hovered ? '#cbd5e0' : GLASS.textMuted,
+    color: active ? GLASS.text : hovered ? 'var(--t-text)' : GLASS.textMuted,
     background: active
       ? `linear-gradient(135deg, ${hexToRgba(GLASS.accent, 0.2)} 0%, ${hexToRgba(GLASS.accent, 0.07)} 100%)`
       : hovered
-        ? 'rgba(255,255,255,0.05)'
+        ? 'var(--t-hover)'
         : 'transparent',
     border: active ? `1px solid ${hexToRgba(GLASS.accent, 0.4)}` : '1px solid transparent',
     boxShadow: active
-      ? `0 0 14px ${hexToRgba(GLASS.accent, 0.18)}, inset 0 1px 0 rgba(255,255,255,0.06)`
+      ? `0 0 14px ${hexToRgba(GLASS.accent, 0.18)}, inset 0 1px 0 var(--t-line-soft)`
       : 'none',
     transition: 'color 0.15s, background 0.15s, border-color 0.15s, box-shadow 0.15s',
     position: 'relative',

@@ -77,7 +77,7 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
         padding: '8px 14px',
         borderRadius: 8,
         background: isSelected
-          ? 'linear-gradient(135deg, rgba(59,130,246,0.16) 0%, rgba(59,130,246,0.08) 100%)'
+          ? 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 16%, transparent) 0%, color-mix(in srgb, var(--t-accent) 8%, transparent) 100%)'
           : 'transparent',
         border: 'none',
         cursor: 'pointer',
@@ -87,7 +87,7 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
       }}
       onMouseEnter={(e) => {
         if (!isSelected) {
-          e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
+          e.currentTarget.style.background = 'var(--t-hover)';
         }
       }}
       onMouseLeave={(e) => {
@@ -103,8 +103,8 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
             width: 40,
             height: 40,
             borderRadius: isGroup ? 11 : '50%',
-            background: `${avatarColor}1e`,
-            border: `1.5px solid ${avatarColor}38`,
+            background: `color-mix(in srgb, ${avatarColor} 12%, transparent)`,
+            border: `1.5px solid color-mix(in srgb, ${avatarColor} 22%, transparent)`,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -132,9 +132,9 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
               width: 11,
               height: 11,
               borderRadius: '50%',
-              background: '#3b82f6',
-              border: '2px solid #0c0e16',
-              boxShadow: '0 0 6px rgba(59,130,246,0.60)',
+              background: 'var(--t-accent)',
+              border: '2px solid var(--t-line)',
+              boxShadow: '0 0 6px color-mix(in srgb, var(--t-accent) 60%, transparent)',
             }}
           />
         )}
@@ -152,8 +152,8 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
                 width: 10,
                 height: 10,
                 borderRadius: '50%',
-                background: isOnline ? '#22c55e' : '#475569',
-                border: '2px solid #0c0e16',
+                background: isOnline ? 'var(--t-ok-solid)' : 'var(--t-line-strong)',
+                border: '2px solid var(--t-line)',
               }}
             />
           );
@@ -167,7 +167,7 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
             style={{
               fontSize: '0.825rem',
               fontWeight: (isSelected || unread > 0) ? 700 : 500,
-              color: isSelected ? '#e2e8f0' : (unread > 0 ? '#94a3b8' : '#64748b'),
+              color: isSelected ? 'var(--t-text)' : (unread > 0 ? 'var(--t-text-dim)' : 'var(--t-text-faint)'),
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -180,7 +180,7 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
           <span
             style={{
               fontSize: '0.68rem',
-              color: unread > 0 ? '#60a5fa' : '#475569',
+              color: unread > 0 ? 'var(--t-accent-text)' : 'var(--t-line-strong)',
               flexShrink: 0,
               fontVariantNumeric: 'tabular-nums',
               fontWeight: unread > 0 ? 600 : 400,
@@ -194,7 +194,7 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
           <span
             style={{
               fontSize: '0.775rem',
-              color: unread > 0 ? '#64748b' : '#3d4f63',
+              color: unread > 0 ? 'var(--t-text-dim)' : '#3d4f63',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -211,8 +211,8 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
                 minWidth: 19,
                 height: 19,
                 borderRadius: 10,
-                background: 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)',
-                color: '#fff',
+                background: 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-accent) 100%)',
+                color: 'var(--t-text-on-accent)',
                 fontSize: '0.62rem',
                 fontWeight: 700,
                 display: 'flex',
@@ -221,7 +221,7 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
                 padding: '0 5px',
                 flexShrink: 0,
                 letterSpacing: '0.02em',
-                boxShadow: '0 1px 6px rgba(59,130,246,0.45)',
+                boxShadow: '0 1px 6px color-mix(in srgb, var(--t-accent) 45%, transparent)',
               }}
             >
               {unread > 99 ? '99+' : unread}
@@ -272,7 +272,7 @@ export function ConversationList({
         style={{
           padding: '18px 16px 12px',
           flexShrink: 0,
-          borderBottom: '1px solid rgba(255,255,255,0.05)',
+          borderBottom: '1px solid var(--t-line-soft)',
         }}
       >
         {/* Title row */}
@@ -288,7 +288,7 @@ export function ConversationList({
             style={{
               fontSize: '0.7rem',
               fontWeight: 700,
-              color: '#334155',
+              color: 'var(--t-text-faint)',
               textTransform: 'uppercase',
               letterSpacing: '0.12em',
             }}
@@ -303,11 +303,11 @@ export function ConversationList({
             title="New conversation"
             aria-label="New conversation"
             style={{
-              background: 'rgba(59,130,246,0.12)',
-              border: '1px solid rgba(59,130,246,0.25)',
+              background: 'color-mix(in srgb, var(--t-accent) 12%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--t-accent) 25%, transparent)',
               borderRadius: 7,
               cursor: 'pointer',
-              color: '#60a5fa',
+              color: 'var(--t-accent-text)',
               display: 'flex',
               alignItems: 'center',
               gap: 5,
@@ -317,8 +317,8 @@ export function ConversationList({
               transition: 'background 0.15s',
               flexShrink: 0,
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.20)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.12)'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--t-accent) 20%, transparent)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--t-accent) 12%, transparent)'; }}
           >
             <Plus size={13} strokeWidth={2} />
             New
@@ -331,10 +331,10 @@ export function ConversationList({
             display: 'flex',
             alignItems: 'center',
             gap: 8,
-            background: searchFocused ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.04)',
+            background: searchFocused ? 'var(--t-pressed)' : 'var(--t-hover)',
             border: searchFocused
-              ? '1px solid rgba(59,130,246,0.30)'
-              : '1px solid rgba(255,255,255,0.06)',
+              ? '1px solid color-mix(in srgb, var(--t-accent) 30%, transparent)'
+              : '1px solid var(--t-line-soft)',
             borderRadius: 9,
             padding: '7px 11px',
             transition: 'border-color 0.15s, background 0.15s',
@@ -343,7 +343,7 @@ export function ConversationList({
           <Search
             size={13}
             strokeWidth={2}
-            style={{ color: searchFocused ? '#60a5fa' : '#475569', flexShrink: 0, transition: 'color 0.15s' }}
+            style={{ color: searchFocused ? 'var(--t-accent-text)' : 'var(--t-line-strong)', flexShrink: 0, transition: 'color 0.15s' }}
           />
           <input
             type="search"
@@ -358,7 +358,7 @@ export function ConversationList({
               background: 'transparent',
               border: 'none',
               outline: 'none',
-              color: '#f1f5f9',
+              color: 'var(--t-text)',
               fontSize: '0.8rem',
               fontFamily: 'inherit',
             }}
@@ -376,7 +376,7 @@ export function ConversationList({
           flexDirection: 'column',
           gap: 2,
           scrollbarWidth: 'thin',
-          scrollbarColor: 'rgba(255,255,255,0.06) transparent',
+          scrollbarColor: 'var(--t-text-faint) transparent',
         }}
       >
         {isLoading && (
@@ -385,8 +385,8 @@ export function ConversationList({
               style={{
                 width: 22,
                 height: 22,
-                border: '2px solid rgba(255,255,255,0.07)',
-                borderTopColor: '#3b82f6',
+                border: '2px solid var(--t-line-soft)',
+                borderTopColor: 'var(--t-accent-line)',
                 borderRadius: '50%',
                 animation: 'spin 0.8s linear infinite',
               }}
@@ -400,7 +400,7 @@ export function ConversationList({
               padding: '36px 16px',
               textAlign: 'center',
               fontSize: '0.8rem',
-              color: '#334155',
+              color: 'var(--t-text-faint)',
               lineHeight: 1.7,
             }}
           >

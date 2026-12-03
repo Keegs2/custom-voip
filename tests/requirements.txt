@@ -1,0 +1,10 @@
+# Test-only dependencies for tests/.
+# The API's own runtime requirements, plus the test runner.
+#   python3 -m pip install -r tests/requirements.txt
+-r ../docker/api/requirements.txt
+pytest>=8.0
+# tests/test_esl_consumer.py and tests/test_recordings.py use @pytest.mark.asyncio
+pytest-asyncio>=0.23
+# live-stack tests (test_multitenant_isolation.py, test_recordings.py) import it;
+# they still skip when the stack is not running
+requests>=2.31

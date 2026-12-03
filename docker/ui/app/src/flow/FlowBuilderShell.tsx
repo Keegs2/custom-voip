@@ -76,15 +76,15 @@ export function FlowBuilderShell() {
                 flexShrink: 0,
                 display: 'flex',
                 flexDirection: 'column',
-                background: '#13151d',
-                borderLeft: '1px solid rgba(42,47,69,0.6)',
+                background: 'var(--t-surface-sunken)',
+                borderLeft: '1px solid var(--t-line)',
                 minHeight: 0,
               }}
             >
               <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
                 <NodeConfigPanel />
               </div>
-              <div style={{ height: 220, flexShrink: 0, borderTop: '1px solid rgba(42,47,69,0.6)' }}>
+              <div style={{ height: 220, flexShrink: 0, borderTop: '1px solid var(--t-line)' }}>
                 <ValidationPanel />
               </div>
             </div>
@@ -280,7 +280,7 @@ function GuidedSetup() {
         padding: 32,
         overflowY: 'auto',
         background:
-          'radial-gradient(circle at 50% 0%, rgba(34,211,238,0.06) 0%, rgba(15,17,23,0) 60%), #0f1117',
+          'radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--t-accent-line) 6%, transparent) 0%, var(--t-surface-sunken) 60%), var(--t-canvas)',
       }}
     >
       <div
@@ -294,9 +294,9 @@ function GuidedSetup() {
           padding: '34px 32px',
           borderRadius: 18,
           textAlign: 'center',
-          background: 'linear-gradient(180deg, #161922 0%, #13151d 100%)',
-          border: '1px solid rgba(42,47,69,0.6)',
-          boxShadow: '0 24px 64px -24px rgba(0,0,0,0.8)',
+          background: 'linear-gradient(180deg, var(--t-surface-sunken) 0%, var(--t-surface-sunken) 100%)',
+          border: '1px solid var(--t-line)',
+          boxShadow: '0 24px 64px -24px color-mix(in srgb, var(--u-shadow) 80%, transparent)',
         }}
       >
         <span
@@ -308,20 +308,20 @@ function GuidedSetup() {
             alignItems: 'center',
             justifyContent: 'center',
             fontSize: '1.4rem',
-            color: '#22d3ee',
-            background: 'rgba(34,211,238,0.12)',
-            border: '1px solid rgba(34,211,238,0.35)',
-            boxShadow: '0 0 18px rgba(34,211,238,0.25)',
+            color: 'var(--t-accent-text)',
+            background: 'color-mix(in srgb, var(--t-accent-line) 12%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--t-accent-line) 35%, transparent)',
+            boxShadow: '0 0 18px color-mix(in srgb, var(--t-accent-line) 25%, transparent)',
           }}
         >
           ●
         </span>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#e2e8f0', letterSpacing: '-0.01em' }}>
+          <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: 'var(--t-text)', letterSpacing: '-0.01em' }}>
             {reopened ? 'Change this flow’s line' : 'Set up this flow'}
           </h2>
-          <p style={{ margin: 0, fontSize: '0.85rem', color: '#94a3b8', lineHeight: 1.6 }}>
+          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--t-text-dim)', lineHeight: 1.6 }}>
             Select a customer, product, and line to start building this flow. The line and
             product define which call-handling capabilities are available.
           </p>
@@ -406,9 +406,9 @@ function GuidedSetup() {
             Cancel — keep current flow
           </Button>
         ) : (
-          <p style={{ margin: 0, fontSize: '0.72rem', color: '#64748b', lineHeight: 1.5 }}>
+          <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--t-text-dim)', lineHeight: 1.5 }}>
             Already have a flow? Open it or import a legacy IVR from{' '}
-            <strong style={{ color: '#94a3b8' }}>More ▾</strong> in the bar above.
+            <strong style={{ color: 'var(--t-text-dim)' }}>More ▾</strong> in the bar above.
           </p>
         )}
       </div>
@@ -430,10 +430,10 @@ function GuidedSetup() {
           </>
         }
       >
-        <p style={{ margin: 0, fontSize: '0.82rem', color: '#94a3b8', lineHeight: 1.6 }}>
+        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--t-text-dim)', lineHeight: 1.6 }}>
           Binding this flow to{' '}
-          <strong style={{ color: '#22d3ee' }}>{pendingLine?.label}</strong> starts a{' '}
-          <strong style={{ color: '#e2e8f0' }}>fresh flow</strong> and clears the current canvas. This can’t be undone.
+          <strong style={{ color: 'var(--t-accent-text)' }}>{pendingLine?.label}</strong> starts a{' '}
+          <strong style={{ color: 'var(--t-text)' }}>fresh flow</strong> and clears the current canvas. This can’t be undone.
         </p>
       </Modal>
     </div>
@@ -498,12 +498,12 @@ function HydrationBanner() {
         flexShrink: 0,
         padding: '8px 16px',
         fontSize: '0.78rem',
-        color: '#e2e8f0',
-        background: 'rgba(34,211,238,0.08)',
-        borderBottom: '1px solid rgba(34,211,238,0.3)',
+        color: 'var(--t-text)',
+        background: 'color-mix(in srgb, var(--t-accent-line) 8%, transparent)',
+        borderBottom: '1px solid color-mix(in srgb, var(--t-accent-line) 30%, transparent)',
       }}
     >
-      <span style={{ color: '#22d3ee', flexShrink: 0 }}>●</span>
+      <span style={{ color: 'var(--t-accent-text)', flexShrink: 0 }}>●</span>
       <span style={{ flex: 1, minWidth: 0, lineHeight: 1.5 }}>{message}</span>
       <Button variant="ghost" size="xs" onClick={startFresh}>
         Start fresh
@@ -521,7 +521,7 @@ function HydrationBanner() {
           justifyContent: 'center',
           borderRadius: 6,
           cursor: 'pointer',
-          color: '#94a3b8',
+          color: 'var(--t-text-dim)',
           background: 'transparent',
           border: '1px solid transparent',
           lineHeight: 1,
@@ -552,8 +552,8 @@ function SetupStep({
   disabled?: boolean;
   children: React.ReactNode;
 }) {
-  const badgeColor = state === 'done' ? '#22d3ee' : disabled ? '#475569' : '#94a3b8';
-  const badgeBg = state === 'done' ? 'rgba(34,211,238,0.15)' : 'rgba(148,163,184,0.08)';
+  const badgeColor = state === 'done' ? 'var(--t-accent-line)' : disabled ? 'var(--t-line-strong)' : 'var(--t-text-dim)';
+  const badgeBg = state === 'done' ? 'color-mix(in srgb, var(--t-accent-line) 15%, transparent)' : 'var(--t-neutral-bg)';
   return (
     <div
       style={{
@@ -562,8 +562,8 @@ function SetupStep({
         padding: '12px 14px',
         borderRadius: 12,
         textAlign: 'left',
-        background: 'rgba(26,29,39,0.7)',
-        border: `1px solid ${state === 'done' ? 'rgba(34,211,238,0.3)' : 'rgba(42,47,69,0.6)'}`,
+        background: 'var(--t-tint)',
+        border: `1px solid ${state === 'done' ? 'color-mix(in srgb, var(--t-accent-line) 30%, transparent)' : 'var(--t-tint)'}`,
         opacity: disabled ? 0.6 : 1,
         transition: 'border-color 0.15s, opacity 0.15s',
       }}
@@ -582,15 +582,15 @@ function SetupStep({
           fontWeight: 800,
           color: badgeColor,
           background: badgeBg,
-          border: `1px solid ${badgeColor}66`,
+          border: `1px solid color-mix(in srgb, ${badgeColor} 40%, transparent)`,
         }}
       >
         {state === 'done' ? '✓' : n}
       </span>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, flex: 1 }}>
         <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}>{title}</span>
-          <span style={{ fontSize: '0.7rem', color: '#64748b' }}>{detail}</span>
+          <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--t-text)' }}>{title}</span>
+          <span style={{ fontSize: '0.7rem', color: 'var(--t-text-dim)' }}>{detail}</span>
         </span>
         {children}
       </div>
@@ -607,9 +607,9 @@ function cardSelectStyle(disabled: boolean): React.CSSProperties {
     padding: '0 12px',
     borderRadius: 8,
     fontSize: '0.82rem',
-    color: '#e2e8f0',
-    background: '#1e2130',
-    border: '1px solid #2a2f45',
+    color: 'var(--t-text)',
+    background: 'var(--t-surface-raised)',
+    border: '1px solid var(--t-line)',
     outline: 'none',
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.5 : 1,

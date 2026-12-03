@@ -19,7 +19,7 @@ export function PageHero({ isAdmin }: { isAdmin: boolean }) {
         <div style={{ minWidth: 0 }}>
           <div style={heroBadge()}>
             <span style={{ width: 7, height: 7, borderRadius: '50%', background: GLASS.accent, boxShadow: `0 0 8px ${GLASS.accent}` }} />
-            <span style={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accent }}>
+            <span style={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: GLASS.accentText }}>
               Number Management
             </span>
           </div>
@@ -33,7 +33,7 @@ export function PageHero({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       <div style={{ marginTop: 14 }}>
-        <GlassChip label="US DID Inventory · Bandwidth-powered" color={GLASS.cyan} icon={<MapPin size={11} />} />
+        <GlassChip label="US DID Inventory · Bandwidth-powered" color={GLASS.accentText} icon={<MapPin size={11} />} />
       </div>
     </header>
   );

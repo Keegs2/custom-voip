@@ -50,16 +50,16 @@ export function PaginationControls({
     fontSize: '0.78rem',
     fontWeight: active ? 700 : 500,
     cursor: disabled ? 'not-allowed' : 'pointer',
-    border: active ? '1px solid rgba(59,130,246,0.45)' : '1px solid rgba(255,255,255,0.06)',
+    border: active ? '1px solid color-mix(in srgb, var(--t-accent) 45%, transparent)' : '1px solid var(--t-pressed)',
     background: active
-      ? 'linear-gradient(135deg, rgba(59,130,246,0.22) 0%, rgba(59,130,246,0.10) 100%)'
-      : 'rgba(255,255,255,0.02)',
-    color: active ? '#60a5fa' : disabled ? '#1e293b' : GLASS.textFaint,
+      ? 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 22%, transparent) 0%, color-mix(in srgb, var(--t-accent) 10%, transparent) 100%)'
+      : 'var(--t-hover)',
+    color: active ? 'var(--t-accent-text)' : disabled ? 'var(--t-surface)' : GLASS.textFaint,
     opacity: disabled ? 0.4 : 1,
     transition: 'background 0.12s, color 0.12s, border-color 0.12s',
     userSelect: 'none',
     fontFamily: 'inherit',
-    boxShadow: active ? '0 0 10px rgba(59,130,246,0.15)' : 'none',
+    boxShadow: active ? '0 0 10px color-mix(in srgb, var(--t-accent) 15%, transparent)' : 'none',
   });
 
   return (
@@ -71,8 +71,8 @@ export function PaginationControls({
         flexWrap: 'wrap',
         gap: 12,
         padding: '14px 20px',
-        borderTop: '1px solid rgba(59,130,246,0.08)',
-        background: 'rgba(59,130,246,0.02)',
+        borderTop: '1px solid color-mix(in srgb, var(--t-accent) 8%, transparent)',
+        background: 'color-mix(in srgb, var(--t-accent) 2%, transparent)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -87,8 +87,8 @@ export function PaginationControls({
             onChange={(e) => { onPageSizeChange(Number(e.target.value)); onPageChange(1); }}
             style={{
               fontSize: '0.75rem',
-              background: 'rgba(15,17,23,0.8)',
-              border: '1px solid rgba(59,130,246,0.18)',
+              background: 'var(--t-surface)',
+              border: '1px solid color-mix(in srgb, var(--t-accent) 18%, transparent)',
               borderRadius: 7,
               color: GLASS.textMuted,
               padding: '4px 8px',
@@ -113,7 +113,7 @@ export function PaginationControls({
 
         {pageNumbers.map((p, i) =>
           p === 'ellipsis' ? (
-            <span key={`ell-${i}`} style={{ color: '#334155', padding: '0 4px', fontSize: '0.78rem' }}>…</span>
+            <span key={`ell-${i}`} style={{ color: 'var(--t-text-faint)', padding: '0 4px', fontSize: '0.78rem' }}>…</span>
           ) : (
             <button key={p} type="button" onClick={() => onPageChange(p)} style={btnStyle(currentPage === p, false)}>{p}</button>
           ),

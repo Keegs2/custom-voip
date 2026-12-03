@@ -1,3 +1,8 @@
+-- INIT TWIN: docker/postgres/init/34_rates_prefix_index.sql
+-- A fresh database applies that file automatically (init/ runs on first
+-- initdb). This migration is kept for existing databases and for its notes;
+-- both files hold the same idempotent statements.
+--
 -- Migration: ensure the rate-lookup composite index exists on production.
 --
 -- Why: get_rate(rate_table_id, destination) in 05_schema_cdr.sql does a

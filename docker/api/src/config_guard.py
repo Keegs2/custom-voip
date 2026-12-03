@@ -12,7 +12,8 @@ loud warning so local dev keeps working but the operator is told.
 Guarded secrets:
   * ``TURN_SECRET``        — dev sentinel ``dev-turn-secret-change-me`` (coturn REST creds)
   * ``STORAGE_SECRET_KEY`` — dev sentinel ``minioadmin`` (object storage)
-  * ``INGEST_SHARED_SECRET`` — unset (SEC-2 ingest auth) is a production hole
+  * ``INGEST_SHARED_SECRET`` — unset or shorter than 32 chars: the API fails
+    closed (503 on every FreeSWITCH-facing route), so it is reported here too
 """
 import os
 import logging
@@ -44,9 +45,12 @@ def find_offenders() -> list[str]:
             offenders.append(f"{var} is still the dev default")
     ingest = os.getenv("INGEST_SHARED_SECRET", "")
     if not ingest:
-        offenders.append("INGEST_SHARED_SECRET is unset (ingest endpoints unauthenticated)")
+        offenders.append("INGEST_SHARED_SECRET is unset (every FreeSWITCH-facing route answers 503)")
     elif ingest == INGEST_DEV_SENTINEL:
         offenders.append("INGEST_SHARED_SECRET is still the dev default")
+    elif len(ingest) < 32:
+        offenders.append("INGEST_SHARED_SECRET is shorter than 32 characters "
+                         "(every FreeSWITCH-facing route answers 503)")
     return offenders
 
 

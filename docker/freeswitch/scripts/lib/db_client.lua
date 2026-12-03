@@ -225,7 +225,7 @@ function M.get_connection()
         local port = os.getenv("DB_PORT") or "6432"  -- PgBouncer
         local db = os.getenv("DB_NAME") or "voip"
         local user = os.getenv("DB_USER") or "freeswitch"
-        local pass = os.getenv("DB_PASS") or "fs_secret"
+        local pass = os.getenv("DB_PASS") or ""   -- no default password
 
         connstring = string.format(
             "host=%s port=%s dbname=%s user=%s password=%s connect_timeout=5",
@@ -979,35 +979,132 @@ function M.lookup_attached_mailbox(attach_product, attach_ref)
     }
 end
 
--- Lookup assigned DID for an extension (for outbound caller ID)
-function M.lookup_did_for_extension(ext)
-    if not ext or ext == "" then
-        return nil
+-- Lookup the assigned DID of ONE customer's extension (outbound caller ID,
+-- contract C1). The lookup is keyed on customer_id + extension: extension
+-- numbers are unique per customer only (Customer A ext 100 != Customer B ext
+-- 100), so a lookup by extension alone would hand one tenant another tenant's
+-- number. Both arguments are required; with either missing nothing is queried.
+--
+-- Returns (row, answered):
+--   row      = { assigned_did = "<E.164>" } when the extension is active, its
+--              customer is active and a number is assigned; otherwise nil
+--   answered = true when the database answered the question (row may be nil =
+--              "no number assigned"), false when it could not be asked (bad
+--              input, connection or query error). Callers use it to tell "no
+--              number" from "don't know".
+function M.lookup_did_for_extension(ext, customer_id)
+    local clean_cust = sql_number(customer_id)
+    if clean_cust == "NULL" or not tostring(clean_cust):match("^%d+$") then
+        return nil, false
+    end
+    if ext == nil or ext == "" then
+        return nil, false
     end
 
-    -- Extensions are short digit strings (e.g., "1001"), sanitize
-    local clean_ext = tostring(ext):gsub("[^%d]", "")
-    if clean_ext == "" then
-        return nil
+    -- Extensions are short digit strings (e.g. "1001"). Anything else is not an
+    -- extension: refuse it rather than strip it into a different one.
+    local clean_ext = tostring(ext)
+    if not clean_ext:match("^%d+$") or #clean_ext > 10 then
+        return nil, false
     end
 
     local sql = string.format([[
-        SELECT assigned_did
-        FROM extensions
-        WHERE extension = %s AND assigned_did IS NOT NULL AND status = 'active'
+        SELECT e.assigned_did
+        FROM extensions e
+        JOIN customers c ON c.id = e.customer_id
+        WHERE e.customer_id = %s AND e.extension = %s
+          AND e.status = 'active' AND c.status = 'active'
+          AND e.assigned_did IS NOT NULL AND e.assigned_did <> ''
         LIMIT 1
-    ]], sql_string(clean_ext))
+    ]], clean_cust, sql_string(clean_ext))
 
     local cursor, err = execute_query(sql)
     if not cursor then
         freeswitch.consoleLog("ERR", "DID for extension lookup failed: " .. tostring(err) .. "\n")
-        return nil
+        return nil, false
     end
 
     local row = cursor:fetch({}, "a")
     cursor:close()
 
-    return row
+    return row, true
+end
+
+-- Does this customer own this number? (programmable-voice <Dial callerId>,
+-- contract C4.) A number is owned when it is one of the customer's RCF numbers,
+-- API numbers, trunk DIDs or an extension's assigned DID. The +1 / 1 / bare
+-- 10-digit spellings of a number are treated as the same number.
+--
+-- Returns (owned, answered): owned is true/false; answered is false when the
+-- database could not be asked (callers must then treat the number as NOT owned).
+function M.customer_owns_number(customer_id, did)
+    local clean_cust = sql_number(customer_id)
+    if clean_cust == "NULL" or not tostring(clean_cust):match("^%d+$") then
+        return false, false
+    end
+    local digits = tostring(did or ""):gsub("[^%d]", "")
+    if #digits == 11 and digits:sub(1, 1) == "1" then digits = digits:sub(2) end
+    if #digits ~= 10 then return false, false end
+    -- The three spellings a stored number can have; an IN list keeps every arm
+    -- of the query on its index (no per-row function call).
+    local forms = string.format("(%s, %s, %s)",
+        sql_string("+1" .. digits), sql_string("1" .. digits), sql_string(digits))
+
+    local sql = string.format([[
+        SELECT 1 AS owned FROM rcf_numbers
+         WHERE customer_id = %s AND did IN %s
+        UNION ALL
+        SELECT 1 FROM api_dids
+         WHERE customer_id = %s AND did IN %s
+        UNION ALL
+        SELECT 1 FROM trunk_dids d JOIN sip_trunks t ON t.id = d.trunk_id
+         WHERE t.customer_id = %s AND d.did IN %s
+        UNION ALL
+        SELECT 1 FROM extensions
+         WHERE customer_id = %s AND assigned_did IN %s
+        LIMIT 1
+    ]], clean_cust, forms, clean_cust, forms, clean_cust, forms, clean_cust, forms)
+
+    local cursor, err = execute_query(sql)
+    if not cursor then
+        freeswitch.consoleLog("ERR", "customer_owns_number lookup failed: " .. tostring(err) .. "\n")
+        return false, false
+    end
+    local row = cursor:fetch({}, "a")
+    cursor:close()
+    return row ~= nil, true
+end
+
+-- Lookup one customer's meeting room (UCaaS *88<room>). Keyed on customer_id +
+-- room_number (room numbers are unique per customer only). Returns the row
+-- { pin, moderator_pin, status, video_enabled, max_members } or nil when there
+-- is no such room, and a second value `answered` (false = could not be asked).
+-- The PINs are read here so the dialplan can check them; they are never logged.
+function M.lookup_conference_room(customer_id, room_number)
+    local clean_cust = sql_number(customer_id)
+    if clean_cust == "NULL" or not tostring(clean_cust):match("^%d+$") then
+        return nil, false
+    end
+    local room = tostring(room_number or "")
+    if not room:match("^%d+$") or #room > 10 then
+        return nil, false
+    end
+
+    local sql = string.format([[
+        SELECT pin, moderator_pin, status, video_enabled, max_members
+        FROM conferences
+        WHERE customer_id = %s AND room_number = %s
+        LIMIT 1
+    ]], clean_cust, sql_string(room))
+
+    local cursor, err = execute_query(sql)
+    if not cursor then
+        freeswitch.consoleLog("ERR", "conference room lookup failed: " .. tostring(err) .. "\n")
+        return nil, false
+    end
+    local row = cursor:fetch({}, "a")
+    cursor:close()
+    return row, true
 end
 
 -- Close connection explicitly (for cleanup)

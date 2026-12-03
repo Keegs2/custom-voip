@@ -30,6 +30,8 @@ from auth.dependencies import require_admin
 # REUSE the exact matchers + TwiML renderer the live runtime uses — do NOT
 # reimplement schedule/caller/first-match logic here (see ivr.py).
 from routers.ivr import _first_match, generate_xml
+from services import hosted_flows
+from services import number_ownership
 
 logger = logging.getLogger(__name__)
 
@@ -397,6 +399,16 @@ async def publish_call_flow(
     if isinstance(entry, dict) and entry.get("kind") == "did":
         did = entry.get("did")
 
+    # C4: a flow that publishes to the IVR sink is rendered to TwiML that
+    # FreeSWITCH executes. Validate it (character rules + caller-ID ownership
+    # for the flow's customer) BEFORE it is written to the sink.
+    if product in IVR_SINK_PRODUCTS and customer_id is not None:
+        try:
+            owned = await number_ownership.owned_numbers(customer_id)
+            hosted_flows.validate_flow_config(body.compiled, owned)
+        except hosted_flows.FlowValidationError as e:
+            raise HTTPException(status_code=422, detail=f"Invalid flow: {e}")
+
     pool = await db.get_pool()
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -439,15 +451,19 @@ async def publish_call_flow(
                 # this same transaction. ivr DIDs may have no api_dids row →
                 # UPDATE 0 → log + skip (never 500).
                 if did:
-                    webhook_url = f"http://api:8000/ivr/webhook/{sink_ref}"
+                    # C3: the base FreeSWITCH uses to reach this API
+                    # (FS_API_BASE_URL). Scoped to the flow's customer so a
+                    # flow can never repoint another customer's number.
+                    webhook_url = hosted_flows.ivr_webhook_url(sink_ref)
                     upd = await conn.execute(
-                        "UPDATE api_dids SET voice_url = $1 WHERE did = $2",
-                        webhook_url, did,
+                        "UPDATE api_dids SET voice_url = $1::text "
+                        "WHERE did = $2::text AND customer_id = $3::int",
+                        webhook_url, did, customer_id,
                     )
                     if upd == "UPDATE 0":
                         logger.info(
-                            "publish flow %s: DID %s has no api_dids row; "
-                            "voice_url not repointed (sink_ref=%s)",
+                            "publish flow %s: DID %s is not an API number of the "
+                            "flow's customer; voice_url not repointed (sink_ref=%s)",
                             flow_id, did, sink_ref,
                         )
                     else:

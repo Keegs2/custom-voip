@@ -71,7 +71,7 @@ export function RoomSidebar({
         </div>
 
         {/* Divider */}
-        <div style={{ margin: '0 16px', height: 1, flexShrink: 0, background: 'rgba(255,255,255,0.07)' }} />
+        <div style={{ margin: '0 16px', height: 1, flexShrink: 0, background: 'var(--t-pressed)' }} />
 
         {/* Scheduled Meetings */}
         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -99,7 +99,7 @@ export function RoomSidebar({
                   borderRadius: 9,
                   background: hexToRgba(GLASS.accent, 0.1),
                   border: `1px solid ${hexToRgba(GLASS.accent, 0.24)}`,
-                  color: '#93c5fd',
+                  color: 'var(--t-accent-text)',
                   fontSize: '0.78rem',
                   fontWeight: 600,
                   cursor: 'pointer',

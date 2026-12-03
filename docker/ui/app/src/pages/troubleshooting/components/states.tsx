@@ -43,7 +43,7 @@ export function LoadingState() {
 
 export function ErrorState({ message }: { message: string | null }) {
   return (
-    <div style={{ ...inlineStateRow, color: GLASS.danger }}>
+    <div style={{ ...inlineStateRow, color: GLASS.dangerText }}>
       <IconAlert />
       {message ?? 'Search failed. Is the Homer backend reachable?'}
     </div>

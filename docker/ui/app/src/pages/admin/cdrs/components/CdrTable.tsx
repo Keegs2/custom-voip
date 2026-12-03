@@ -38,7 +38,7 @@ function fmtDurationSec(sec: number): string {
 }
 
 function sbcBadge(sbcId: string | null | undefined) {
-  if (!sbcId) return <span className="text-[0.78rem] text-[#475569]">--</span>;
+  if (!sbcId) return <span className="text-[0.78rem] text-[color:var(--t-text-faint)]">--</span>;
   const variant = /2$/.test(sbcId) ? 'sbc2' : 'sbc1';
   const label = sbcId.replace(/^east-/, '');
   return <Badge variant={variant}>{label}</Badge>;
@@ -108,37 +108,37 @@ export function CdrTable({ cdrs, customerNames }: CdrTableProps) {
                   style={{
                     cursor: 'pointer',
                     transition: 'background 0.15s',
-                    background: isExpanded ? 'rgba(59,130,246,0.10)' : 'transparent',
+                    background: isExpanded ? 'color-mix(in srgb, var(--t-accent) 10%, transparent)' : 'transparent',
                   }}
                   onMouseEnter={(e) => {
-                    if (!isExpanded) (e.currentTarget as HTMLTableRowElement).style.background = 'rgba(255,255,255,0.03)';
+                    if (!isExpanded) (e.currentTarget as HTMLTableRowElement).style.background = 'var(--t-hover)';
                   }}
                   onMouseLeave={(e) => {
                     if (!isExpanded) (e.currentTarget as HTMLTableRowElement).style.background = 'transparent';
                   }}
                 >
                   <Td>
-                    <span className="font-mono text-[0.78rem] text-[#94a3b8] whitespace-nowrap">{fmtTime(cdr.start_time)}</span>
+                    <span className="font-mono text-[0.78rem] text-[color:var(--t-text-dim)] whitespace-nowrap">{fmtTime(cdr.start_time)}</span>
                   </Td>
                   <Td><Badge variant={cdr.direction}>{cdr.direction}</Badge></Td>
                   <Td>
-                    <span className="text-[0.82rem] text-[#e2e8f0] whitespace-nowrap">{fmt(cdr.caller_id) || cdr.caller_id || '--'}</span>
+                    <span className="text-[0.82rem] text-[color:var(--t-text)] whitespace-nowrap">{fmt(cdr.caller_id) || cdr.caller_id || '--'}</span>
                   </Td>
                   <Td>
-                    <span className="text-[0.82rem] text-[#e2e8f0] whitespace-nowrap">{fmt(cdr.destination) || cdr.destination || '--'}</span>
+                    <span className="text-[0.82rem] text-[color:var(--t-text)] whitespace-nowrap">{fmt(cdr.destination) || cdr.destination || '--'}</span>
                   </Td>
                   <Td>
-                    <span className="text-[0.82rem] text-[#94a3b8]">{customerNames?.[cdr.customer_id] ?? `#${cdr.customer_id}`}</span>
+                    <span className="text-[0.82rem] text-[color:var(--t-text-dim)]">{customerNames?.[cdr.customer_id] ?? `#${cdr.customer_id}`}</span>
                   </Td>
                   <Td><Badge variant={cdr.product_type as ProductType}>{cdr.product_type.toUpperCase()}</Badge></Td>
                   <Td>
-                    <span className="tabular-nums text-[0.82rem] text-[#e2e8f0] whitespace-nowrap">{fmtDurationSec(cdr.duration_seconds)}</span>
+                    <span className="tabular-nums text-[0.82rem] text-[color:var(--t-text)] whitespace-nowrap">{fmtDurationSec(cdr.duration_seconds)}</span>
                   </Td>
                   <Td>
                     <span className="tabular-nums text-[0.82rem] text-green-400">{fmtMoney4(cdr.total_cost)}</span>
                   </Td>
                   <Td>
-                    <span className="tabular-nums text-[0.82rem] text-[#94a3b8]">
+                    <span className="tabular-nums text-[0.82rem] text-[color:var(--t-text-dim)]">
                       {cdr.carrier_cost != null && cdr.carrier_cost > 0 ? fmtMoney4(cdr.carrier_cost) : '--'}
                     </span>
                   </Td>
@@ -149,7 +149,7 @@ export function CdrTable({ cdrs, customerNames }: CdrTableProps) {
                     <span className={cn('text-[0.78rem] whitespace-nowrap', hangupOk ? 'text-green-400' : 'text-red-400')}>{cdr.hangup_cause || '--'}</span>
                   </Td>
                   <Td>
-                    <span className="text-[0.78rem] text-[#94a3b8]">{cdr.carrier_used || '--'}</span>
+                    <span className="text-[0.78rem] text-[color:var(--t-text-dim)]">{cdr.carrier_used || '--'}</span>
                   </Td>
                   <Td>{sbcBadge(cdr.sbc_id)}</Td>
                   <Td>{isRated ? <Badge variant="pass">Rated</Badge> : <Badge variant="warn">Unrated</Badge>}</Td>

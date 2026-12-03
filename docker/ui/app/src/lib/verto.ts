@@ -22,9 +22,18 @@ function generateUUID(): string {
  *
  * This is intentionally written without any external dependencies — only native
  * browser WebSocket and RTCPeerConnection APIs are used.
+ *
+ * LOGGING RULE: nothing in this file logs the login, the password, an SDP, a
+ * phone number or a caller name. Diagnostics carry the call id and a state
+ * name only (`log()` below is silent in production builds).
  */
 
-import type { ActiveCall, CallState } from '../types/softphone';
+import type { ActiveCall, CallState, SoftphoneConnectionState } from '../types/softphone';
+
+/** Development-only diagnostics. Never pass credentials, numbers or SDP. */
+function log(message: string): void {
+  if (import.meta.env.DEV) console.debug(`[Verto] ${message}`);
+}
 
 /* ─── Internal Types ─────────────────────────────────────── */
 
@@ -68,24 +77,25 @@ interface VertoCallSession {
    * screen share stops. Null for audio-only calls.
    */
   cameraStream: MediaStream | null;
-  /**
-   * Detached Audio element used to play remote audio independently of the
-   * React render cycle. A detached element avoids the autoplay timing issue
-   * where the browser's user-gesture context has expired by the time the
-   * React <audio> node mounts (which happens asynchronously after makeCall
-   * resolves and the component re-renders). Created on first ontrack and
-   * reused for subsequent tracks on the same call.
-   */
-  audioElement: HTMLAudioElement | null;
-  audioPlayTimer: ReturnType<typeof setTimeout> | null;
 }
 
-export interface VertoConfig {
+/** What the client needs to register: from `GET /webrtc/credentials`. */
+export interface VertoCredentials {
   wsUrl: string;
   login: string;
   password: string;
   displayName: string;
   iceServers: RTCIceServer[];
+}
+
+export interface VertoConfig extends VertoCredentials {
+  /**
+   * Called before the next connection attempt after the server REJECTED the
+   * login (the softphone password was rotated, or the extension was removed).
+   * Resolve fresh credentials, or null when the user no longer has an
+   * extension — the client then stops for good.
+   */
+  refreshCredentials?: () => Promise<VertoCredentials | null>;
 }
 
 /* ─── Event Callback Types ───────────────────────────────── */
@@ -94,6 +104,7 @@ export type IncomingCallHandler = (call: ActiveCall) => void;
 export type CallStateChangeHandler = (callId: string, state: CallState) => void;
 export type RegistrationHandler = () => void;
 export type ErrorHandler = (error: Error) => void;
+export type ConnectionStateHandler = (state: SoftphoneConnectionState) => void;
 
 /* ─── Stream event callback ──────────────────────────────── */
 
@@ -109,7 +120,38 @@ export type StreamChangeHandler = (
 const RPC_TIMEOUT_MS = 30_000;
 
 /* ─── Reconnect back-off ─────────────────────────────────── */
+// Capped, and WITHOUT an attempt limit: a softphone that gives up after a
+// few tries stays dead until the page is reloaded (a laptop that slept, a
+// media server restart). It keeps trying every 30 s for as long as the user
+// is signed in.
 const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+
+/** How long one WebSocket open may take before the attempt is abandoned. */
+const CONNECT_TIMEOUT_MS = 15_000;
+
+/** Thrown by login() when FreeSWITCH refuses the credentials. */
+class VertoAuthError extends Error {
+  constructor() {
+    super('The softphone sign-in was refused');
+    this.name = 'VertoAuthError';
+  }
+}
+
+/** A JSON-RPC error reply from FreeSWITCH (as opposed to a transport failure). */
+class VertoRpcError extends Error {
+  readonly code: number;
+
+  constructor(code: number, message: string) {
+    super(`Verto RPC error ${code}: ${message}`);
+    this.name = 'VertoRpcError';
+    this.code = code;
+  }
+}
+
+/** Q.850 causes sent with verto.bye. */
+const CAUSE_NORMAL_CLEARING = { cause: 'NORMAL_CLEARING', causeCode: 16 } as const;
+const CAUSE_USER_BUSY = { cause: 'USER_BUSY', causeCode: 17 } as const;
+const CAUSE_CALL_REJECTED = { cause: 'CALL_REJECTED', causeCode: 21 } as const;
 
 /**
  * VertoClient — manages one WebSocket connection to a FreeSWITCH mod_verto
@@ -120,9 +162,24 @@ const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
  *   const client = new VertoClient(config);
  *   client.onIncomingCall = (call) => { ... };
  *   client.onCallStateChange = (id, state) => { ... };
- *   await client.connect();
- *   await client.login();
+ *   client.onConnectionState = (state) => { ... };
+ *   client.start();                       // connects and STAYS connected
  *   const call = await client.makeCall('1002');
+ *   client.stop();                        // sign-out / unmount: no reconnect
+ *
+ * Connection supervision: `start()` runs one loop — open the socket, log in,
+ * and on ANY loss (error, server close of any code including 1000, failed
+ * login) go through the single `scheduleReconnect()` with capped backoff,
+ * forever, until `stop()`. Coming back online or back to the tab retries
+ * immediately.
+ *
+ * One call at a time: while a call exists that has not ended, a second
+ * inbound invite is answered busy and never surfaces.
+ *
+ * Audio: ONE remote-audio sink (`remoteAudio`, a detached <audio>) plays the
+ * far end for every call; the selected speaker is applied to it with
+ * setSinkId, and the selected microphone is requested with
+ * `deviceId: { exact }`. No component renders its own <audio> for call audio.
  */
 export class VertoClient {
   /* Public event handlers — assign before connecting */
@@ -134,6 +191,16 @@ export class VertoClient {
   /** Fires when local/remote streams are updated — use this to wire up <video> elements */
   onStreamChange: StreamChangeHandler = () => undefined;
 
+  /**
+   * Something went wrong WITH A CALL or a device (media connection lost, the
+   * answer could not be applied, the selected microphone/speaker could not be
+   * used). Worth telling the user. Connection trouble is NOT reported here —
+   * it goes to onError / onConnectionState, and is retried automatically.
+   */
+  onCallError: ErrorHandler = () => undefined;
+  /** Connection lifecycle — drives the UI's connection indicator. */
+  onConnectionState: ConnectionStateHandler = () => undefined;
+
   private config: VertoConfig;
   private ws: WebSocket | null = null;
   private sessId: string;
@@ -141,9 +208,23 @@ export class VertoClient {
   private pendingRpcs = new Map<number, PendingRpc>();
   private sessions = new Map<string, VertoCallSession>();
   private isLoggedIn = false;
-  private destroyed = false;
+  /** start() was called and stop() was not: keep the connection alive. */
+  private running = false;
+  /** An open+login attempt is in flight (never run two at once). */
+  private attemptInFlight = false;
+  /** The last login was refused: refresh credentials before retrying. */
+  private credentialsRejected = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** The ONE remote-audio sink (created on first use, reused for every call). */
+  private remoteAudio: HTMLAudioElement | null = null;
+  private remoteAudioPlayTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Call whose audio the sink is playing. */
+  private remoteAudioCallId: string | null = null;
+  /** Selected devices (null = the system default). */
+  private audioInputId: string | null = null;
+  private audioOutputId: string | null = null;
 
   constructor(config: VertoConfig) {
     this.config = config;
@@ -153,64 +234,199 @@ export class VertoClient {
 
   /* ─── Connection management ────────────────────────────── */
 
-  connect(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      if (this.destroyed) {
-        reject(new Error('VertoClient has been destroyed'));
-        return;
+  /**
+   * Connect, log in, and stay connected until stop(). Safe to call once; all
+   * progress is reported through onConnectionState / onRegistered / onError.
+   */
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    window.addEventListener('online', this.handleWake);
+    document.addEventListener('visibilitychange', this.handleWake);
+    void this.attemptConnection();
+  }
+
+  /**
+   * Stop for good (sign-out, provider unmount): ends every call, closes the
+   * socket and never reconnects. A stopped client cannot be restarted.
+   */
+  stop(): void {
+    this.running = false;
+    window.removeEventListener('online', this.handleWake);
+    document.removeEventListener('visibilitychange', this.handleWake);
+    this.cancelReconnect();
+    // Hang up properly while the socket can still carry the message.
+    for (const [callId, session] of this.sessions) {
+      if (session.call.state !== 'ended') this.sendBye(callId, CAUSE_NORMAL_CLEARING);
+    }
+    this.endAllSessions();
+    this.closeSocket(1000, 'Client stopped');
+    this.isLoggedIn = false;
+    this.rejectAllPending(new Error('Client stopped'));
+    this.releaseRemoteAudio();
+  }
+
+  /** True between a successful login and the next loss of the socket. */
+  get registered(): boolean {
+    return this.isLoggedIn;
+  }
+
+  /* ─── Devices ──────────────────────────────────────────── */
+
+  /**
+   * Microphone for calls. Applied to the NEXT getUserMedia and, when a call
+   * is up, swapped into it right away.
+   */
+  setAudioInput(deviceId: string | null): void {
+    if (this.audioInputId === deviceId) return;
+    this.audioInputId = deviceId;
+    for (const [callId, session] of this.sessions) {
+      if (session.call.state !== 'ended' && session.localStream) {
+        void this.swapMicrophone(callId).catch(() => {
+          this.onCallError(new Error('Could not switch to the selected microphone'));
+        });
+      }
+    }
+  }
+
+  /** Speaker for calls — applied to the one remote-audio sink. */
+  setAudioOutput(deviceId: string | null): void {
+    this.audioOutputId = deviceId;
+    if (this.remoteAudio) void this.applySink(this.remoteAudio);
+  }
+
+  /**
+   * Call from a user gesture (Answer / Join click) to (re)start the sink:
+   * a track that arrived before any gesture may have been blocked by the
+   * browser's autoplay policy.
+   */
+  resumeRemoteAudio(): void {
+    this.remoteAudio?.play().catch(() => undefined);
+  }
+
+  /* ─── Private: one connection attempt ──────────────────── */
+
+  private async attemptConnection(): Promise<void> {
+    if (!this.running || this.attemptInFlight || this.isLoggedIn) return;
+    this.attemptInFlight = true;
+    this.cancelReconnect();
+    this.onConnectionState('connecting');
+
+    try {
+      // The server refused the last login: the password was rotated or the
+      // extension is gone. Ask for current credentials before trying again.
+      if (this.credentialsRejected && this.config.refreshCredentials) {
+        const fresh = await this.config.refreshCredentials();
+        if (!this.running) return;
+        if (!fresh) {
+          // No extension any more — nothing to register. Stop quietly.
+          this.running = false;
+          this.onConnectionState('disconnected');
+          return;
+        }
+        this.config = { ...this.config, ...fresh };
+        this.credentialsRejected = false;
       }
 
-      this.ws = new WebSocket(this.config.wsUrl, 'verto');
+      await this.openSocket();
+      if (!this.running) return;
+      this.onConnectionState('connected');
 
-      const onOpen = () => {
-        this.reconnectAttempt = 0;
+      await this.login();
+      if (!this.running) return;
+
+      this.reconnectAttempt = 0;
+      this.onConnectionState('registered');
+      this.onRegistered();
+    } catch (err) {
+      if (!this.running) return;
+      if (err instanceof VertoAuthError) this.credentialsRejected = true;
+      this.onConnectionState('error');
+      this.onError(err instanceof Error ? err : new Error('Softphone connection failed'));
+      // Drop the half-open socket; its close handler is detached first so
+      // this path schedules the ONE reconnect itself.
+      this.closeSocket(1000, 'Attempt failed');
+      this.scheduleReconnect();
+    } finally {
+      this.attemptInFlight = false;
+    }
+  }
+
+  private openSocket(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.closeSocket(1000, 'Reconnecting');
+
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(this.config.wsUrl, 'verto');
+      } catch {
+        reject(new Error('The softphone server address is not valid'));
+        return;
+      }
+      this.ws = ws;
+
+      let settled = false;
+      const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('Timed out connecting to the softphone server'));
+      }, CONNECT_TIMEOUT_MS);
+
+      ws.addEventListener('open', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
         resolve();
-      };
+      }, { once: true });
 
-      const onError = (ev: Event) => {
-        reject(new Error(`WebSocket connection failed: ${(ev as ErrorEvent).message ?? 'unknown'}`));
+      // Before the socket opens, an error/close fails this attempt. After
+      // it, `handleClose` owns the loss (it is the registered close handler).
+      const failBeforeOpen = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        reject(new Error('Could not reach the softphone server'));
       };
+      ws.addEventListener('error', failBeforeOpen, { once: true });
+      ws.addEventListener('close', failBeforeOpen, { once: true });
 
-      this.ws.addEventListener('open', onOpen, { once: true });
-      this.ws.addEventListener('error', onError, { once: true });
-      this.ws.addEventListener('message', this.handleMessage);
-      this.ws.addEventListener('close', this.handleClose);
+      ws.addEventListener('message', this.handleMessage);
+      ws.addEventListener('close', this.handleClose);
     });
   }
 
-  disconnect(): void {
-    this.destroyed = true;
-    this.cancelReconnect();
-    this.cleanupAllSessions();
-    if (this.ws) {
-      this.ws.removeEventListener('message', this.handleMessage);
-      this.ws.removeEventListener('close', this.handleClose);
-      this.ws.close(1000, 'Client disconnect');
-      this.ws = null;
+  /** Detach our handlers and close the current socket, if any. */
+  private closeSocket(code: number, reason: string): void {
+    const ws = this.ws;
+    if (!ws) return;
+    this.ws = null;
+    ws.removeEventListener('message', this.handleMessage);
+    ws.removeEventListener('close', this.handleClose);
+    try {
+      ws.close(code, reason);
+    } catch {
+      /* already closed */
     }
-    this.isLoggedIn = false;
-    this.rejectAllPending(new Error('Client disconnected'));
   }
 
   /* ─── Authentication ───────────────────────────────────── */
 
-  async login(): Promise<boolean> {
-    console.log(`[Verto] login → ${this.config.login}`);
+  private async login(): Promise<void> {
     try {
       await this.sendRpc('login', {
         login: this.config.login,
         passwd: this.config.password,
         sessid: this.sessId,
       });
-      this.isLoggedIn = true;
-      console.log(`[Verto] login succeeded for ${this.config.login}`);
-      this.onRegistered();
-      return true;
     } catch (err) {
-      console.error(`[Verto] login failed for ${this.config.login}:`, err);
-      this.onError(err instanceof Error ? err : new Error(String(err)));
-      return false;
+      // A JSON-RPC error reply to `login` is FreeSWITCH refusing the
+      // credentials. A dropped socket / timeout is a transport failure and
+      // is rethrown as-is (retry with the same credentials).
+      if (err instanceof VertoRpcError) throw new VertoAuthError();
+      throw err;
     }
+    this.isLoggedIn = true;
+    log('registered');
   }
 
   /* ─── Outbound call ────────────────────────────────────── */
@@ -219,51 +435,41 @@ export class VertoClient {
     destination: string,
     options?: { video?: boolean },
   ): Promise<ActiveCall> {
-    if (!this.isLoggedIn) throw new Error('Not logged in to Verto');
+    if (!this.isLoggedIn) throw new Error('The softphone is not connected');
+    if (this.hasLiveCall()) throw new Error('You are already on a call');
 
     const callId = generateUUID();
     const isVideo = options?.video === true;
 
-    console.log(`[Verto] makeCall → ${destination} (video=${isVideo}, callId=${callId})`);
-
-    const localStream = await this.acquireMedia(isVideo).catch((err: unknown) => {
-      console.error('[Verto] Failed to acquire local media:', err);
-      throw err;
-    });
-
-    const pc = this.createPeerConnection(callId);
+    // Everything acquired below is released on ANY failure before the session
+    // is registered: the microphone/camera tracks and the peer connection.
+    let localStream: MediaStream | null = null;
+    let pc: RTCPeerConnection | null = null;
+    let sdp: string;
     const remoteStream = new MediaStream();
-    pc.ontrack = (ev) => {
-      const stream = ev.streams[0];
-      if (stream) {
-        stream.getTracks().forEach((track) => remoteStream.addTrack(track));
-      } else {
-        // Some browsers don't include streams; add the track directly
-        remoteStream.addTrack(ev.track);
-      }
-      console.log(`[Verto] ontrack: kind=${ev.track.kind} streamTracks=${remoteStream.getTracks().length}`);
-      this.playRemoteAudio(callId, remoteStream);
-      // Create a new MediaStream instance so React's referential equality check
-      // in useState detects a change when subsequent tracks (e.g. audio after
-      // video) are added to the same underlying stream object.
-      const snapshot = new MediaStream(remoteStream.getTracks());
-      this.onStreamChange(callId, 'remote', snapshot);
-    };
 
-    localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+    try {
+      localStream = await this.acquireMedia(isVideo);
+      pc = this.createPeerConnection(callId);
+      pc.ontrack = (ev) => this.handleRemoteTrack(callId, remoteStream, ev);
 
-    const offer = await pc.createOffer({
-      offerToReceiveAudio: true,
-      offerToReceiveVideo: isVideo,
-    });
-    await pc.setLocalDescription(offer);
+      const stream = localStream;
+      stream.getTracks().forEach((track) => pc!.addTrack(track, stream));
 
-    // Wait for ICE gathering to complete before sending the SDP
-    const sdp = await this.gatherIceCandidates(pc);
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: isVideo,
+      });
+      await pc.setLocalDescription(offer);
 
-    const audioLines = sdp.match(/^m=audio.*/m)?.[0] ?? 'none';
-    const videoLines = sdp.match(/^m=video.*/m)?.[0] ?? 'none';
-    console.log(`[Verto] SDP offer ready — audio: ${audioLines} | video: ${videoLines}`);
+      // Wait for ICE gathering to complete before sending the SDP
+      sdp = await this.gatherIceCandidates(pc);
+      if (!sdp) throw new Error('Could not prepare the call (no media description)');
+    } catch (err) {
+      localStream?.getTracks().forEach((t) => t.stop());
+      pc?.close();
+      throw err;
+    }
 
     const call: ActiveCall = {
       id: callId,
@@ -285,8 +491,6 @@ export class VertoClient {
       localStream,
       remoteStream,
       cameraStream: isVideo ? localStream : null,
-      audioElement: null,
-      audioPlayTimer: null,
     });
 
     // Notify listener so the UI can attach the local stream to a <video> element
@@ -297,7 +501,6 @@ export class VertoClient {
     const [callerNumber, callerName] = this.parseLogin();
 
     try {
-      console.log(`[Verto] Sending verto.invite for callId=${callId}`);
       await this.sendRpc('verto.invite', {
         dialogParams: {
           callID: callId,
@@ -308,13 +511,11 @@ export class VertoClient {
         } satisfies VertoDialogParams,
         sdp,
       });
-      console.log(`[Verto] verto.invite acknowledged by FS for callId=${callId}`);
     } catch (err) {
-      // FS rejected the invite or the RPC timed out — clean up and propagate
-      console.error(`[Verto] verto.invite failed for callId=${callId}:`, err);
-      this.cleanupSession(callId);
-      this.sessions.delete(callId);
-      this.onCallStateChange(callId, 'ended');
+      // FS rejected the invite or the RPC timed out — release media + peer,
+      // tell the UI, and propagate.
+      log(`invite failed (callId=${callId})`);
+      this.endSession(callId);
       throw err;
     }
 
@@ -326,54 +527,76 @@ export class VertoClient {
 
   async answerCall(callId: string): Promise<void> {
     const session = this.sessions.get(callId);
-    if (!session) throw new Error(`No session for call ${callId}`);
+    if (!session) throw new Error('That call is no longer ringing');
 
-    // For incoming calls, answer with audio only unless the offer included video
-    const hasRemoteVideo = session.peerConnection
-      .getTransceivers()
-      .some((t) => t.receiver.track.kind === 'video');
+    // This runs inside the Answer click: (re)start the sink now, while the
+    // browser still counts it as a user gesture.
+    this.resumeRemoteAudio();
 
-    const localStream = await this.acquireMedia(hasRemoteVideo);
-    session.localStream = localStream;
-    if (hasRemoteVideo) {
-      session.cameraStream = localStream;
-    }
+    try {
+      // For incoming calls, answer with audio only unless the offer included video
+      const hasRemoteVideo = session.peerConnection
+        .getTransceivers()
+        .some((t) => t.receiver.track.kind === 'video');
 
-    const pc = session.peerConnection;
-    localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+      const localStream = await this.acquireMedia(hasRemoteVideo);
+      // The caller may have hung up while the permission prompt was open.
+      if (this.sessions.get(callId) !== session || session.call.state === 'ended') {
+        localStream.getTracks().forEach((t) => t.stop());
+        throw new Error('The caller hung up');
+      }
+      session.localStream = localStream;
+      if (hasRemoteVideo) {
+        session.cameraStream = localStream;
+      }
 
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-    const sdp = await this.gatherIceCandidates(pc);
+      const pc = session.peerConnection;
+      localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
 
-    await this.sendRpc('verto.answer', {
-      dialogParams: { callID: callId, login: this.config.login } satisfies VertoDialogParams,
-      sdp,
-    });
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      const sdp = await this.gatherIceCandidates(pc);
 
-    this.updateCallState(callId, 'active');
-    session.call.startTime = new Date();
+      await this.sendRpc('verto.answer', {
+        dialogParams: { callID: callId, login: this.config.login } satisfies VertoDialogParams,
+        sdp,
+      });
 
-    if (hasRemoteVideo) {
-      this.onStreamChange(callId, 'local', localStream);
+      this.updateCallState(callId, 'active');
+      session.call.startTime = new Date();
+
+      if (hasRemoteVideo) {
+        this.onStreamChange(callId, 'local', localStream);
+      }
+    } catch (err) {
+      // Could not answer (no microphone, negotiation or RPC failure): the
+      // call cannot proceed. Tell FreeSWITCH, stop the tracks, close the peer
+      // and report it ended, so nothing is left ringing or holding the mic.
+      if (this.sessions.get(callId) === session) {
+        this.hangupCall(callId, CAUSE_CALL_REJECTED);
+      }
+      throw err;
     }
   }
 
   /* ─── Hangup ───────────────────────────────────────────── */
 
-  hangupCall(callId: string): void {
+  hangupCall(callId: string, cause?: { cause: string; causeCode: number }): void {
     const session = this.sessions.get(callId);
     if (!session) return;
 
     // Fire and forget — we still clean up locally regardless of ws state
     void this.sendRpc('verto.bye', {
       dialogParams: { callID: callId, login: this.config.login } satisfies VertoDialogParams,
+      ...(cause ?? {}),
     }).catch(() => undefined);
 
-    this.cleanupSession(callId);
-    this.updateCallState(callId, 'ended');
-    // Remove after brief delay so listeners can process the 'ended' transition
-    setTimeout(() => this.sessions.delete(callId), 500);
+    this.endSession(callId);
+  }
+
+  /** Decline a ringing inbound call (the caller hears "rejected"). */
+  rejectCall(callId: string): void {
+    this.hangupCall(callId, CAUSE_CALL_REJECTED);
   }
 
   /* ─── Hold / Unhold ────────────────────────────────────── */
@@ -558,7 +781,7 @@ export class VertoClient {
       this.pendingRpcs.delete(msg.id as number);
 
       if (msg.error) {
-        pending.reject(new Error(`Verto RPC error ${msg.error.code}: ${msg.error.message}`));
+        pending.reject(new VertoRpcError(msg.error.code, msg.error.message));
       } else {
         pending.resolve(msg.result);
       }
@@ -568,23 +791,19 @@ export class VertoClient {
   private handleServerEvent(msg: JsonRpcRequest): void {
     const params = msg.params ?? {};
 
-    // Log all server-pushed events so we can trace the call lifecycle
-    if (msg.method !== 'verto.event') {
-      const callID = (params['dialogParams'] as VertoDialogParams | undefined)?.callID ?? 'n/a';
-      console.log(`[Verto] ← server event: ${msg.method} (callId=${callID})`);
-    }
-
     switch (msg.method) {
       case 'verto.invite': {
-        // Incoming call from FreeSWITCH
-        void this.handleIncomingInvite(params);
+        // Incoming call from FreeSWITCH. Never let a failure in here become
+        // an unhandled rejection (and leave a half-built peer behind).
+        this.handleIncomingInvite(params).catch(() => {
+          log('incoming invite could not be processed');
+        });
         break;
       }
       case 'verto.answer': {
         // Remote party answered our outbound call
-        this.handleRemoteAnswer(params, 'verto.answer').catch((err) => {
-          console.error('[Verto] Failed to process verto.answer:', err);
-          this.onError(err instanceof Error ? err : new Error(String(err)));
+        this.handleRemoteAnswer(params, 'verto.answer').catch(() => {
+          this.onCallError(new Error('The call could not be connected'));
         });
         break;
       }
@@ -594,33 +813,24 @@ export class VertoClient {
         // Apply the same three-step callID resolution used in handleRemoteAnswer —
         // mod_verto conferences may omit dialogParams.callID here too.
         let byeCallId: string | undefined;
-        let byeCallIdSource: string;
 
         if (dp?.callID) {
           byeCallId = dp.callID;
-          byeCallIdSource = 'dialogParams.callID';
         } else if (typeof params['callID'] === 'string' && params['callID']) {
           byeCallId = params['callID'];
-          byeCallIdSource = 'params.callID (top-level)';
         } else {
           const pendingEntries = Array.from(this.sessions.entries()).filter(
             ([, s]) => s.call.direction === 'outbound' && (s.call.state === 'dialing' || s.call.state === 'ringing' || s.call.state === 'active'),
           );
           if (pendingEntries.length === 1) {
             byeCallId = pendingEntries[0][0];
-            byeCallIdSource = 'single outbound session (conference fallback)';
-          } else {
-            byeCallIdSource = 'unresolvable';
           }
         }
 
         if (byeCallId) {
-          console.log(`[Verto] verto.bye received — callId=${byeCallId} (resolved via ${byeCallIdSource})`);
-          this.cleanupSession(byeCallId);
-          this.updateCallState(byeCallId, 'ended');
-          setTimeout(() => this.sessions.delete(byeCallId!), 500);
+          this.endSession(byeCallId);
         } else {
-          console.warn(`[Verto] verto.bye received without resolvable callID (strategy: ${byeCallIdSource})`);
+          log('bye without a resolvable call id');
         }
         break;
       }
@@ -628,9 +838,8 @@ export class VertoClient {
         // Early media from FS — carries an SDP answer so we can set up the media path
         // before the far end formally answers. For conferences, this is the primary
         // path: FS sends verto.media with the SDP answer, then verto.answer to confirm.
-        this.handleRemoteAnswer(params, 'verto.media').catch((err) => {
-          console.error('[Verto] Failed to process verto.media:', err);
-          this.onError(err instanceof Error ? err : new Error(String(err)));
+        this.handleRemoteAnswer(params, 'verto.media').catch(() => {
+          this.onCallError(new Error('The call could not be connected'));
         });
         break;
       }
@@ -657,30 +866,29 @@ export class VertoClient {
       callId = params['callID'];
     }
 
-    console.log(`[Verto] handleIncomingInvite: callId=${callId ?? 'MISSING'}, hasSdp=${!!remoteSdp}, params keys=${Object.keys(params).join(',')}`);
-
     if (!callId || !remoteSdp) {
-      console.warn('[Verto] Dropping inbound invite — missing callId or SDP', { callId, hasSdp: !!remoteSdp });
+      log('dropping inbound invite (no call id or no media description)');
+      return;
+    }
+    const inviteId = callId;
+
+    // ONE call at a time. While any call exists that has not ended — ringing,
+    // dialing, active or held — a second caller gets "busy" and nothing
+    // changes on screen: the call in progress is never replaced.
+    if (this.hasLiveCall()) {
+      this.sendBye(inviteId, CAUSE_USER_BUSY);
       return;
     }
 
-    const pc = this.createPeerConnection(callId);
+    const pc = this.createPeerConnection(inviteId);
     const remoteStream = new MediaStream();
-    pc.ontrack = (ev) => {
-      ev.streams[0]?.getTracks().forEach((track) => remoteStream.addTrack(track));
-      this.playRemoteAudio(callId!, remoteStream);
-      // Snapshot so React sees a new reference on every track arrival.
-      const snapshot = new MediaStream(remoteStream.getTracks());
-      this.onStreamChange(callId!, 'remote', snapshot);
-    };
-
-    await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: remoteSdp }));
+    pc.ontrack = (ev) => this.handleRemoteTrack(inviteId, remoteStream, ev);
 
     // Detect whether the remote party offered video
     const offersVideo = remoteSdp.includes('m=video');
 
     const call: ActiveCall = {
-      id: callId,
+      id: inviteId,
       direction: 'inbound',
       state: 'ringing',
       remoteNumber: dp?.remote_caller_id_number ?? dp?.caller_id_number ?? (params['caller_id_number'] as string | undefined) ?? 'Unknown',
@@ -693,17 +901,28 @@ export class VertoClient {
       isScreenSharing: false,
     };
 
-    console.log(`[Verto] Inbound call: ${call.remoteName} <${call.remoteNumber}> -> callId=${callId}`);
-
-    this.sessions.set(callId, {
+    // Register the session BEFORE the first await so a second invite racing
+    // in during setRemoteDescription sees this call and is answered busy.
+    this.sessions.set(inviteId, {
       call,
       peerConnection: pc,
       localStream: null,
       remoteStream,
       cameraStream: null,
-      audioElement: null,
-      audioPlayTimer: null,
     });
+
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: remoteSdp }));
+    } catch (err) {
+      // Unusable offer: close the peer, drop the session, decline the call.
+      this.sessions.delete(inviteId);
+      pc.close();
+      this.sendBye(inviteId, CAUSE_CALL_REJECTED);
+      throw err;
+    }
+
+    // The caller gave up while the offer was being applied.
+    if (this.sessions.get(inviteId)?.call !== call || call.state === 'ended') return;
 
     this.onIncomingCall(call);
   }
@@ -716,16 +935,13 @@ export class VertoClient {
     // application sometimes sends verto.media / verto.answer without populating
     // dialogParams.callID, so we need alternative ways to identify the session.
     let callId: string | undefined;
-    let callIdSource: string;
 
     if (dp?.callID) {
       // Step 1 (normal path): callID is in dialogParams
       callId = dp.callID;
-      callIdSource = 'dialogParams.callID';
     } else if (typeof params['callID'] === 'string' && params['callID']) {
       // Step 2: FreeSWITCH placed it at the top level of params
       callId = params['callID'];
-      callIdSource = 'params.callID (top-level)';
     } else {
       // Step 3: No callID anywhere in the message. If there is exactly one
       // outbound session that is still pending (dialing or ringing), this
@@ -735,55 +951,36 @@ export class VertoClient {
       );
       if (pendingEntries.length === 1) {
         callId = pendingEntries[0][0];
-        callIdSource = 'single pending outbound session (conference fallback)';
-      } else {
-        callIdSource = 'unresolvable';
       }
     }
 
     if (!callId) {
-      console.warn(`[Verto] ${eventName} received without callID (resolution strategy: ${callIdSource})`);
+      log(`${eventName} without a resolvable call id`);
       return;
     }
 
-    console.log(`[Verto] ${eventName} callID resolved via ${callIdSource} → ${callId}`);
-
     const session = this.sessions.get(callId);
     if (!session) {
-      console.warn(`[Verto] ${eventName} for unknown callId=${callId} (session not found)`);
+      log(`${eventName} for an unknown call (callId=${callId})`);
       return;
     }
 
     const { peerConnection: pc } = session;
 
-    console.log(
-      `[Verto] ${eventName} received — callId=${callId}` +
-      ` signalingState=${pc.signalingState}` +
-      ` iceConnectionState=${pc.iceConnectionState}` +
-      ` hasSDP=${Boolean(remoteSdp)}`,
-    );
-
     if (!remoteSdp) {
       // Some early-media notifications carry no SDP (just a state change signal).
       // Treat this as a ringing confirmation — the actual SDP answer comes later.
-      console.log(`[Verto] ${eventName} has no SDP — treating as ringing confirmation`);
       return;
     }
-
-    // Log the remote SDP m-lines so we can see what FS is sending back
-    const remoteAudio = remoteSdp.match(/^m=audio.*/m)?.[0] ?? 'none';
-    const remoteVideo = remoteSdp.match(/^m=video.*/m)?.[0] ?? 'none';
-    console.log(`[Verto] Remote SDP — audio: ${remoteAudio} | video: ${remoteVideo}`);
 
     if (pc.signalingState === 'have-local-offer') {
       // Normal path: we have our offer pending, apply the answer
       try {
         await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: remoteSdp }));
-        console.log(`[Verto] setRemoteDescription succeeded for callId=${callId}`);
         this.updateCallState(callId, 'active');
         session.call.startTime = new Date();
       } catch (err) {
-        console.error(`[Verto] setRemoteDescription failed for callId=${callId}:`, err);
+        log(`applying the answer failed (callId=${callId})`);
         // SDP negotiation failed — tear down the call so the UI doesn't hang
         this.hangupCall(callId);
         throw err;
@@ -791,56 +988,53 @@ export class VertoClient {
     } else if (pc.signalingState === 'stable') {
       // verto.answer sometimes arrives after verto.media already moved us to 'stable'.
       // The SDP is already applied — just ensure the call is marked active.
-      console.log(`[Verto] ${eventName} received in 'stable' state — SDP already applied, ensuring active state`);
       if (session.call.state !== 'active') {
         this.updateCallState(callId, 'active');
         session.call.startTime = new Date();
       }
     } else {
-      console.warn(
-        `[Verto] ${eventName} received in unexpected signalingState=${pc.signalingState}` +
-        ` for callId=${callId} — skipping setRemoteDescription`,
-      );
+      log(`${eventName} in signaling state ${pc.signalingState} — ignored (callId=${callId})`);
     }
   }
 
-  /* ─── Private: WebSocket close handling ────────────────── */
+  /* ─── Private: connection loss + the ONE reconnect path ─── */
 
+  /**
+   * The socket closed after it had opened — whatever the code. A clean 1000
+   * from the server (media server restart, idle timeout at a proxy) is as
+   * much a lost registration as an abnormal close, so it reconnects too; the
+   * only thing that does not is `stop()` (sign-out), which detaches this
+   * handler before closing.
+   */
   private handleClose = (ev: CloseEvent): void => {
+    if (ev.target !== this.ws) return; // a superseded socket closing late
+    this.ws = null;
+    const wasRegistered = this.isLoggedIn;
     this.isLoggedIn = false;
-    this.rejectAllPending(new Error('WebSocket closed'));
-    this.onUnregistered();
+    this.rejectAllPending(new Error('The softphone connection was lost'));
 
-    if (this.destroyed) return;
+    // Calls ride on this socket's session: without it FreeSWITCH hangs them
+    // up, so end them here rather than leave a dead call on screen.
+    this.endAllSessions();
 
-    // Attempt to reconnect unless it was a clean close we initiated
-    if (ev.code !== 1000) {
-      this.scheduleReconnect();
-    }
+    if (wasRegistered) this.onUnregistered();
+    if (!this.running) return;
+
+    this.onConnectionState('disconnected');
+    // While an attempt is in flight it owns the outcome (and the reconnect).
+    if (!this.attemptInFlight) this.scheduleReconnect();
   };
 
+  /** THE reconnect path: every loss of connection ends up here. */
   private scheduleReconnect(): void {
-    this.cancelReconnect();
-
-    // Max 5 reconnect attempts to prevent infinite loops
-    if (this.reconnectAttempt >= 5) {
-      console.warn('[Verto] Max reconnect attempts reached, giving up');
-      this.onError?.(new Error('Max reconnect attempts reached'));
-      return;
-    }
+    if (!this.running || this.reconnectTimer !== null) return;
 
     const delay = RECONNECT_DELAYS_MS[Math.min(this.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)];
     this.reconnectAttempt++;
 
-    this.reconnectTimer = setTimeout(async () => {
-      if (this.destroyed) return;
-      try {
-        await this.connect();
-        await this.login();
-        this.reconnectAttempt = 0; // Reset on success
-      } catch {
-        this.scheduleReconnect();
-      }
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.attemptConnection();
     }, delay);
   }
 
@@ -850,6 +1044,19 @@ export class VertoClient {
       this.reconnectTimer = null;
     }
   }
+
+  /**
+   * The network came back, or the tab became visible again (timers are
+   * throttled in background tabs and stop during sleep): if we are waiting
+   * out a backoff, try now instead.
+   */
+  private handleWake = (): void => {
+    if (!this.running || this.isLoggedIn || this.attemptInFlight) return;
+    if (document.visibilityState === 'hidden') return;
+    if (!navigator.onLine) return;
+    this.reconnectAttempt = 0;
+    void this.attemptConnection();
+  };
 
   /* ─── Private: RPC helpers ─────────────────────────────── */
 
@@ -896,7 +1103,6 @@ export class VertoClient {
     });
 
     pc.oniceconnectionstatechange = () => {
-      console.log(`[Verto] ICE state → ${pc.iceConnectionState} (callId=${callId})`);
       const session = this.sessions.get(callId);
       if (!session) return;
 
@@ -905,37 +1111,23 @@ export class VertoClient {
         case 'completed':
           // ICE succeeded — if signaling already completed (stable) but the call
           // state wasn't flipped to active yet (e.g. setRemoteDescription raced
-          // ahead of the state update), flip it now as a safety net.
-          if (session.call.state !== 'active') {
-            console.log(`[Verto] ICE connected — promoting callId=${callId} to active`);
+          // ahead of the state update), flip it now as a safety net. Never
+          // promote a call that is still ringing inbound (not answered yet).
+          if (session.call.state !== 'active' && session.call.state !== 'held' && session.localStream) {
             this.updateCallState(callId, 'active');
             if (!session.call.startTime) session.call.startTime = new Date();
           }
           break;
         case 'failed':
-          console.error(`[Verto] ICE failed for callId=${callId}`);
-          this.onError(new Error(`ICE connection failed for call ${callId}`));
+          log(`ICE failed (callId=${callId})`);
+          this.onCallError(new Error('The call lost its media connection'));
           this.hangupCall(callId);
           break;
-        case 'disconnected':
-          // May recover — wait for 'failed' before tearing down
-          console.warn(`[Verto] ICE disconnected for callId=${callId} — waiting for recovery`);
-          break;
         default:
+          // 'disconnected' may recover — wait for 'failed' before tearing down
           break;
       }
     };
-
-    pc.onsignalingstatechange = () => {
-      console.log(`[Verto] Signaling state → ${pc.signalingState} (callId=${callId})`);
-    };
-
-    // Note: onicegatheringstatechange property is NOT set here because
-    // gatherIceCandidates() adds its own listener via addEventListener.
-    // Using addEventListener from both places avoids handler overwriting.
-    pc.addEventListener('icegatheringstatechange', () => {
-      console.log(`[Verto] ICE gathering → ${pc.iceGatheringState} (callId=${callId})`);
-    });
 
     return pc;
   }
@@ -969,20 +1161,14 @@ export class VertoClient {
       };
 
       // Hard timeout — safety net if no candidates arrive at all
-      const timeout = setTimeout(() => {
-        console.warn('[Verto] ICE gathering timed out — using partial SDP');
-        finish();
-      }, 3_000);
+      const timeout = setTimeout(finish, 3_000);
 
       const onCandidate = (ev: RTCPeerConnectionIceEvent) => {
         if (ev.candidate && !hasCandidate) {
           hasCandidate = true;
           // Got first candidate — wait a short window for more host candidates
           // then resolve immediately without waiting for STUN/TURN
-          candidateTimer = setTimeout(() => {
-            console.log(`[Verto] ICE fast-resolve: sending SDP after first candidates`);
-            finish();
-          }, 200);
+          candidateTimer = setTimeout(finish, 200);
         }
       };
 
@@ -1000,6 +1186,11 @@ export class VertoClient {
   /**
    * Acquire local media. When video is true, requests camera + mic with
    * HD constraints suitable for video calls.
+   *
+   * The SELECTED microphone is requested with `deviceId: { exact }` — a bare
+   * or `ideal` id lets the browser silently fall back to another device. If
+   * that exact device is gone (unplugged headset), the request is retried
+   * once with the system default so the call can still be made.
    */
   private async acquireMedia(video: boolean): Promise<MediaStream> {
     // getUserMedia requires a secure context (HTTPS or localhost).
@@ -1011,66 +1202,191 @@ export class VertoClient {
       );
     }
 
-    if (video) {
+    const videoConstraints: MediaTrackConstraints | false = video
+      ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
+      : false;
+
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: this.audioConstraints(this.audioInputId),
+        video: videoConstraints,
+      });
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
+      const deviceGone = name === 'OverconstrainedError' || name === 'NotFoundError';
+      if (this.audioInputId === null || !deviceGone) throw err;
+      // The selected microphone no longer exists: use the default one.
+      this.audioInputId = null;
       return navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: {
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          frameRate: { ideal: 30 },
-        },
+        audio: this.audioConstraints(null),
+        video: videoConstraints,
       });
     }
-    return navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
+  }
+
+  private audioConstraints(deviceId: string | null): MediaTrackConstraints {
+    return {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    };
+  }
+
+  /** Replace a live call's microphone track with the newly selected device. */
+  private async swapMicrophone(callId: string): Promise<void> {
+    const session = this.sessions.get(callId);
+    if (!session?.localStream) return;
+
+    const fresh = await navigator.mediaDevices.getUserMedia({
+      audio: this.audioConstraints(this.audioInputId),
       video: false,
     });
+    const next = fresh.getAudioTracks()[0];
+    // The call may have ended while the device was opening.
+    if (!next || this.sessions.get(callId) !== session || session.call.state === 'ended') {
+      fresh.getTracks().forEach((t) => t.stop());
+      return;
+    }
+
+    const sender = session.peerConnection.getSenders().find((s) => s.track?.kind === 'audio');
+    if (!sender) {
+      fresh.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    await sender.replaceTrack(next);
+
+    // Keep mute state, then retire the old track.
+    next.enabled = !session.call.muted;
+    for (const old of session.localStream.getAudioTracks()) {
+      session.localStream.removeTrack(old);
+      old.stop();
+    }
+    session.localStream.addTrack(next);
+  }
+
+  /* ─── Private: remote media ────────────────────────────── */
+
+  private handleRemoteTrack(callId: string, remoteStream: MediaStream, ev: RTCTrackEvent): void {
+    const stream = ev.streams[0];
+    if (stream) {
+      stream.getTracks().forEach((track) => remoteStream.addTrack(track));
+    } else {
+      // Some browsers don't include streams; add the track directly
+      remoteStream.addTrack(ev.track);
+    }
+    this.playRemoteAudio(callId, remoteStream);
+    // Create a new MediaStream instance so React's referential equality check
+    // in useState detects a change when subsequent tracks (e.g. audio after
+    // video) are added to the same underlying stream object. The UI uses it
+    // for (muted) <video> only — audio comes from the sink below.
+    this.onStreamChange(callId, 'remote', new MediaStream(remoteStream.getTracks()));
   }
 
   /**
-   * Play remote audio via a detached Audio element that lives on the session
-   * object rather than in the React DOM. This sidesteps the autoplay timing
-   * problem: by the time the conference <audio> element mounts (after the
-   * lobby→joined transition and a React re-render), the browser's user-gesture
-   * context has already expired, so .play() throws NotAllowedError. A
-   * detached Audio() created synchronously inside the ontrack handler — which
-   * fires while makeCall's RTCPeerConnection is still being negotiated — runs
-   * close enough to the original "Join Meeting" click gesture to be allowed.
+   * THE remote-audio sink: one detached <audio>, owned here, reused for every
+   * call. Components never render their own element for call audio — two
+   * sinks on one stream play it twice, and only one of them would follow the
+   * speaker selection.
+   *
+   * Detached (not in the React tree) on purpose: it exists the moment the
+   * first track arrives, independent of what is mounted, and it can be
+   * (re)started from a user gesture via resumeRemoteAudio().
    */
   private playRemoteAudio(callId: string, stream: MediaStream): void {
-    const session = this.sessions.get(callId);
-    if (!session) return;
+    if (!this.sessions.has(callId)) return;
 
-    if (!session.audioElement) {
-      session.audioElement = new Audio();
-      session.audioElement.autoplay = true;
+    if (!this.remoteAudio) {
+      this.remoteAudio = new Audio();
+      this.remoteAudio.autoplay = true;
+      void this.applySink(this.remoteAudio);
     }
+    const sink = this.remoteAudio;
 
     // Set srcObject to the latest stream (accumulates tracks as ontrack fires)
-    session.audioElement.srcObject = stream;
+    this.remoteAudioCallId = callId;
+    sink.srcObject = stream;
 
     // Debounce .play() — ontrack fires once per track (audio then video).
     // If we call .play() on the first ontrack and srcObject changes on the
     // second ontrack before the first .play() resolves, the browser aborts it
     // with "AbortError: The play() request was interrupted by a new load request".
     // Waiting 150ms lets both tracks arrive before we call .play() once.
-    if (session.audioPlayTimer) clearTimeout(session.audioPlayTimer);
-    session.audioPlayTimer = setTimeout(() => {
-      session.audioElement?.play().catch((err: unknown) => {
-        console.warn('[Verto] Remote audio play failed:', err);
-      });
+    if (this.remoteAudioPlayTimer) clearTimeout(this.remoteAudioPlayTimer);
+    this.remoteAudioPlayTimer = setTimeout(() => {
+      this.remoteAudioPlayTimer = null;
+      // Blocked by autoplay policy until a gesture: resumeRemoteAudio()
+      // (Answer / Join) starts it.
+      sink.play().catch(() => undefined);
     }, 150);
   }
 
-  private cleanupSession(callId: string): void {
+  /** Route the sink to the selected speaker (where the browser supports it). */
+  private async applySink(sink: HTMLAudioElement): Promise<void> {
+    if (typeof sink.setSinkId !== 'function') return; // e.g. Firefox without the pref, Safari
+    try {
+      // '' = the system default output.
+      await sink.setSinkId(this.audioOutputId ?? '');
+    } catch {
+      // The device is gone or not permitted: fall back to the default output.
+      if (this.audioOutputId !== null) {
+        this.audioOutputId = null;
+        await sink.setSinkId('').catch(() => undefined);
+      }
+      this.onCallError(new Error('Could not use the selected speaker; using the default one'));
+    }
+  }
+
+  /** Stop the sink playing a call's audio (the element itself is kept). */
+  private silenceRemoteAudio(callId: string): void {
+    if (this.remoteAudioCallId !== callId || !this.remoteAudio) return;
+    if (this.remoteAudioPlayTimer) {
+      clearTimeout(this.remoteAudioPlayTimer);
+      this.remoteAudioPlayTimer = null;
+    }
+    this.remoteAudio.pause();
+    this.remoteAudio.srcObject = null;
+    this.remoteAudioCallId = null;
+  }
+
+  private releaseRemoteAudio(): void {
+    if (this.remoteAudioPlayTimer) {
+      clearTimeout(this.remoteAudioPlayTimer);
+      this.remoteAudioPlayTimer = null;
+    }
+    if (this.remoteAudio) {
+      this.remoteAudio.pause();
+      this.remoteAudio.srcObject = null;
+      this.remoteAudio = null;
+    }
+    this.remoteAudioCallId = null;
+  }
+
+  /* ─── Private: session teardown ────────────────────────── */
+
+  /** Any call that has not ended (ringing, dialing, active, held)? */
+  private hasLiveCall(): boolean {
+    for (const session of this.sessions.values()) {
+      if (session.call.state !== 'ended') return true;
+    }
+    return false;
+  }
+
+  /** verto.bye for a call id, with or without a local session. */
+  private sendBye(callId: string, cause: { cause: string; causeCode: number }): void {
+    void this.sendRpc('verto.bye', {
+      dialogParams: { callID: callId, login: this.config.login } satisfies VertoDialogParams,
+      ...cause,
+    }).catch(() => undefined);
+  }
+
+  /**
+   * End one call locally: stop every local track, close the peer, silence
+   * the sink, report `ended`, forget the session. Idempotent — every way a
+   * call can finish (hangup, remote bye, failure, lost socket) goes through
+   * here, so nothing can be left holding the microphone.
+   */
+  private endSession(callId: string): void {
     const session = this.sessions.get(callId);
     if (!session) return;
 
@@ -1079,22 +1395,24 @@ export class VertoClient {
     if (session.cameraStream && session.cameraStream !== session.localStream) {
       session.cameraStream.getTracks().forEach((t) => t.stop());
     }
+    // Screen-share tracks live on the sender, not in localStream.
+    session.peerConnection.getSenders().forEach((sender) => sender.track?.stop());
+    session.peerConnection.ontrack = null;
+    session.peerConnection.oniceconnectionstatechange = null;
     session.peerConnection.close();
-    // Clear debounced play timer
-    if (session.audioPlayTimer) clearTimeout(session.audioPlayTimer);
-    // Stop the detached audio element so the speaker is released immediately.
-    if (session.audioElement) {
-      session.audioElement.pause();
-      session.audioElement.srcObject = null;
-      session.audioElement = null;
-    }
+    this.silenceRemoteAudio(callId);
+
+    session.call.state = 'ended';
+    this.sessions.delete(callId);
+    this.onStreamChange(callId, 'local', null);
+    this.onStreamChange(callId, 'remote', null);
+    this.onCallStateChange(callId, 'ended');
   }
 
-  private cleanupAllSessions(): void {
-    for (const callId of this.sessions.keys()) {
-      this.cleanupSession(callId);
+  private endAllSessions(): void {
+    for (const callId of Array.from(this.sessions.keys())) {
+      this.endSession(callId);
     }
-    this.sessions.clear();
   }
 
   private updateCallState(callId: string, state: CallState): void {

@@ -28,7 +28,7 @@ export function heroBadge(accent = GLASS.accent): CSSProperties {
   };
 }
 
-export function heroTitle(accent = GLASS.accent): CSSProperties {
+export function heroTitle(_accent = GLASS.accent): CSSProperties {
   return {
     fontSize: 'clamp(2rem, 4vw, 2.9rem)',
     fontWeight: 800,
@@ -36,7 +36,7 @@ export function heroTitle(accent = GLASS.accent): CSSProperties {
     lineHeight: 1.05,
     margin: 0,
     color: GLASS.text,
-    background: `linear-gradient(120deg, #ffffff 0%, ${GLASS.text} 35%, ${hexToRgba(accent, 0.85)} 110%)`,
+    background: 'linear-gradient(0deg, var(--t-text-strong), var(--t-text-strong))',
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
@@ -76,7 +76,7 @@ export const secretBlurb: CSSProperties = {
 
 export const secretCode: CSSProperties = {
   fontFamily: MONO,
-  color: '#cbd5e1',
+  color: 'var(--t-text)',
 };
 
 export const secretBox: CSSProperties = {
@@ -86,9 +86,9 @@ export const secretBox: CSSProperties = {
   padding: '10px 14px',
   borderRadius: 12,
   marginBottom: 12,
-  background: 'rgba(8,10,15,0.55)',
-  border: '1px solid rgba(255,255,255,0.10)',
-  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)',
+  background: 'var(--t-surface-sunken)',
+  border: '1px solid var(--t-line)',
+  boxShadow: 'inset 0 1px 0 var(--t-line-soft)',
 };
 
 export const secretValue: CSSProperties = {
@@ -105,7 +105,7 @@ export function iconBtn(active = false): CSSProperties {
   return {
     background: 'transparent',
     border: 'none',
-    color: active ? GLASS.success : GLASS.textMuted,
+    color: active ? GLASS.successText : GLASS.textMuted,
     cursor: 'pointer',
     display: 'flex',
     padding: 2,
@@ -117,14 +117,14 @@ export const noticeBox: CSSProperties = {
   color: GLASS.textMuted,
   padding: '10px 14px',
   borderRadius: 12,
-  background: 'rgba(255,255,255,0.03)',
-  border: '1px solid rgba(255,255,255,0.10)',
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line)',
   lineHeight: 1.55,
 };
 
 export const errBox: CSSProperties = {
   fontSize: '0.75rem',
-  color: '#fca5a5',
+  color: 'var(--t-danger-fg)',
   marginBottom: 12,
   padding: '8px 12px',
   borderRadius: 10,
@@ -171,7 +171,7 @@ export function urlInput(dirty: boolean, invalid: boolean, accent = GLASS.accent
     ? hexToRgba(GLASS.danger, 0.55)
     : dirty
       ? hexToRgba(accent, 0.55)
-      : 'rgba(255,255,255,0.12)';
+      : 'var(--t-pressed)';
   return {
     flex: '1 1 220px',
     minWidth: 0,
@@ -181,10 +181,10 @@ export function urlInput(dirty: boolean, invalid: boolean, accent = GLASS.accent
     padding: '8px 12px',
     borderRadius: 10,
     border: `1px solid ${border}`,
-    background: 'rgba(8,10,15,0.5)',
+    background: 'var(--t-surface-sunken)',
     color: GLASS.text,
     outline: 'none',
-    boxShadow: dirty && !invalid ? `0 0 0 3px ${hexToRgba(accent, 0.16)}` : 'inset 0 1px 0 rgba(255,255,255,0.04)',
+    boxShadow: dirty && !invalid ? `0 0 0 3px ${hexToRgba(accent, 0.16)}` : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(8px)',
     WebkitBackdropFilter: 'blur(8px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -197,8 +197,8 @@ export const copyBtn: CSSProperties = {
   gap: 5,
   padding: '7px 11px',
   borderRadius: 10,
-  border: '1px solid rgba(255,255,255,0.12)',
-  background: 'rgba(255,255,255,0.04)',
+  border: '1px solid var(--t-line)',
+  background: 'var(--t-hover)',
   color: GLASS.textMuted,
   cursor: 'pointer',
   fontSize: '0.72rem',
@@ -212,7 +212,7 @@ export function fieldHint(invalid: boolean): CSSProperties {
     gap: 6,
     marginTop: 8,
     fontSize: '0.72rem',
-    color: invalid ? '#fca5a5' : GLASS.textMuted,
+    color: invalid ? 'var(--t-danger-fg)' : GLASS.textMuted,
   };
 }
 
@@ -223,7 +223,7 @@ export const infoDot: CSSProperties = {
   width: 14,
   height: 14,
   borderRadius: '50%',
-  border: '1px solid rgba(148,163,184,0.5)',
+  border: '1px solid var(--t-neutral-border)',
   fontSize: '0.55rem',
   fontWeight: 700,
   flexShrink: 0,
@@ -251,7 +251,7 @@ export const cardDid: CSSProperties = {
   fontFamily: MONO,
   color: GLASS.text,
   letterSpacing: '0.01em',
-  textShadow: '0 1px 12px rgba(0,0,0,0.5)',
+  textShadow: '0 1px 12px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -267,13 +267,13 @@ export const cardSub: CSSProperties = {
 export const cardSection: CSSProperties = {
   marginTop: 16,
   paddingTop: 16,
-  borderTop: '1px solid rgba(255,255,255,0.06)',
+  borderTop: '1px solid var(--t-line-soft)',
 };
 
 export const cardActions: CSSProperties = {
   marginTop: 18,
   paddingTop: 16,
-  borderTop: '1px solid rgba(255,255,255,0.06)',
+  borderTop: '1px solid var(--t-line-soft)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -309,11 +309,11 @@ export function searchWrap(focused: boolean, accent = GLASS.accent): CSSProperti
     gap: 8,
     padding: '9px 14px',
     borderRadius: 12,
-    background: 'rgba(255,255,255,0.04)',
-    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'rgba(255,255,255,0.10)'}`,
+    background: 'var(--t-hover)',
+    border: `1px solid ${focused ? hexToRgba(accent, 0.45) : 'var(--t-pressed)'}`,
     boxShadow: focused
-      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 rgba(255,255,255,0.08)`
-      : 'inset 0 1px 0 rgba(255,255,255,0.06)',
+      ? `0 0 0 3px ${hexToRgba(accent, 0.12)}, inset 0 1px 0 var(--t-line-soft)`
+      : 'inset 0 1px 0 var(--t-line-soft)',
     backdropFilter: 'blur(12px)',
     WebkitBackdropFilter: 'blur(12px)',
     transition: 'border-color 0.18s, box-shadow 0.18s',
@@ -403,15 +403,15 @@ export function contractBox(accent = GLASS.accent): CSSProperties {
     maxWidth: 620,
     margin: '28px auto',
     textAlign: 'left',
-    background: 'rgba(8,10,15,0.55)',
-    border: '1px solid rgba(255,255,255,0.10)',
+    background: 'var(--t-surface-sunken)',
+    border: '1px solid var(--t-line)',
     borderRadius: 14,
     padding: '16px 20px',
     fontFamily: MONO,
     fontSize: '0.78rem',
     lineHeight: 1.7,
     color: GLASS.textMuted,
-    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)',
+    boxShadow: 'inset 0 1px 0 var(--t-line-soft)',
     accentColor: accent,
   };
 }
@@ -424,7 +424,7 @@ export function shimmerLine(w: string | number, h: number, mb = 0): CSSPropertie
     height: h,
     marginBottom: mb,
     borderRadius: 6,
-    background: 'linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.10) 37%, rgba(255,255,255,0.04) 63%)',
+    background: 'linear-gradient(90deg, var(--t-hover) 25%, var(--t-pressed) 37%, var(--t-hover) 63%)',
     backgroundSize: '200% 100%',
     animation: 'glass-shimmer 1.4s ease-in-out infinite',
   };

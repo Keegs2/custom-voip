@@ -75,7 +75,7 @@ function SortHeader({ label, field, currentField, currentDir, onSort }: SortHead
         {isActive ? (
           <span style={{ color: BLUE, fontSize: '0.75rem', lineHeight: 1 }}>{currentDir === 'asc' ? '↑' : '↓'}</span>
         ) : (
-          <span style={{ color: '#334155', fontSize: '0.75rem', lineHeight: 1 }}>↕</span>
+          <span style={{ color: 'var(--t-text-faint)', fontSize: '0.75rem', lineHeight: 1 }}>↕</span>
         )}
       </span>
     </th>
@@ -113,12 +113,12 @@ function ForwardToCell({ entry, canEdit, pendingValue, onPendingChange }: Forwar
             fontSize: '0.82rem',
             padding: '5px 9px',
             borderRadius: 7,
-            border: `1px solid ${ed.isDirty ? BLUE : 'rgba(59,130,246,0.25)'}`,
-            background: 'rgba(15,17,23,0.85)',
+            border: `1px solid ${ed.isDirty ? BLUE : 'color-mix(in srgb, var(--t-accent) 25%, transparent)'}`,
+            background: 'var(--t-surface)',
             color: GLASS.text,
             fontFamily: MONO,
             outline: 'none',
-            boxShadow: ed.isDirty ? '0 0 0 3px rgba(59,130,246,0.18)' : '0 0 0 2px rgba(59,130,246,0.1)',
+            boxShadow: ed.isDirty ? '0 0 0 3px color-mix(in srgb, var(--t-accent) 18%, transparent)' : '0 0 0 2px color-mix(in srgb, var(--t-accent) 10%, transparent)',
             opacity: ed.isPending ? 0.5 : 1,
             transition: 'border-color 0.15s, box-shadow 0.15s',
           }}
@@ -133,8 +133,8 @@ function ForwardToCell({ entry, canEdit, pendingValue, onPendingChange }: Forwar
             padding: '5px 11px',
             borderRadius: 5,
             border: 'none',
-            background: ed.isDirty && !ed.isPending ? 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)' : 'rgba(59,130,246,0.25)',
-            color: '#fff',
+            background: ed.isDirty && !ed.isPending ? 'linear-gradient(135deg, var(--t-accent) 0%, var(--t-accent-hover) 100%)' : 'color-mix(in srgb, var(--t-accent) 25%, transparent)',
+            color: 'var(--t-text-on-accent)',
             cursor: ed.isDirty && !ed.isPending ? 'pointer' : 'not-allowed',
             flexShrink: 0,
             lineHeight: 1,
@@ -147,7 +147,7 @@ function ForwardToCell({ entry, canEdit, pendingValue, onPendingChange }: Forwar
         <button
           type="button"
           onMouseDown={(e) => { e.preventDefault(); ed.cancel(); }}
-          style={{ fontSize: '0.65rem', fontWeight: 500, padding: '5px 9px', borderRadius: 5, border: 'none', background: 'transparent', color: '#64748b', cursor: 'pointer', flexShrink: 0, lineHeight: 1 }}
+          style={{ fontSize: '0.65rem', fontWeight: 500, padding: '5px 9px', borderRadius: 5, border: 'none', background: 'transparent', color: 'var(--t-text-dim)', cursor: 'pointer', flexShrink: 0, lineHeight: 1 }}
         >
           Cancel
         </button>
@@ -199,13 +199,13 @@ interface TableRowProps {
 
 function TableRow({ entry, isAdmin, canEdit, pendingValue, onPendingChange, last }: TableRowProps) {
   return (
-    <tr style={{ borderBottom: last ? 'none' : '1px solid rgba(59,130,246,0.06)', transition: 'background 0.18s ease' }}>
+    <tr style={{ borderBottom: last ? 'none' : '1px solid color-mix(in srgb, var(--t-accent) 6%, transparent)', transition: 'background 0.18s ease' }}>
       <td style={{ padding: '14px 16px' }}>
         <div style={{ fontSize: '0.9rem', fontWeight: 700, color: GLASS.text, fontFamily: MONO, letterSpacing: '0.02em', lineHeight: 1.2 }}>{fmt(entry.did)}</div>
-        <div style={{ fontSize: '0.63rem', color: '#334155', fontFamily: MONO, marginTop: 3, letterSpacing: '0.01em' }}>{entry.did}</div>
+        <div style={{ fontSize: '0.63rem', color: 'var(--t-text-faint)', fontFamily: MONO, marginTop: 3, letterSpacing: '0.01em' }}>{entry.did}</div>
       </td>
       <td style={{ padding: '14px 16px' }}>
-        <span style={{ fontSize: '0.83rem', color: entry.name ? '#cbd5e0' : '#2d3748', fontStyle: entry.name ? 'normal' : 'italic' }}>{entry.name ?? 'No label'}</span>
+        <span style={{ fontSize: '0.83rem', color: entry.name ? 'var(--t-text)' : 'var(--t-line-strong)', fontStyle: entry.name ? 'normal' : 'italic' }}>{entry.name ?? 'No label'}</span>
       </td>
       <td style={{ padding: '10px 16px' }}>
         <ForwardToCell entry={entry} canEdit={canEdit} pendingValue={pendingValue} onPendingChange={onPendingChange} />
@@ -223,7 +223,7 @@ function TableRow({ entry, isAdmin, canEdit, pendingValue, onPendingChange, last
       </td>
       {isAdmin && (
         <td style={{ padding: '14px 16px' }}>
-          <span style={{ fontSize: '0.78rem', color: '#64748b', background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.12)', borderRadius: 6, padding: '2px 8px', whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)', background: 'color-mix(in srgb, var(--t-accent) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--t-accent) 12%, transparent)', borderRadius: 6, padding: '2px 8px', whiteSpace: 'nowrap' }}>
             {entry.customer_name ?? `ID ${entry.customer_id}`}
           </span>
         </td>

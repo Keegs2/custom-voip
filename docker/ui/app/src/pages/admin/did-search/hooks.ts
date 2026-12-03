@@ -23,7 +23,6 @@ import {
   assignDid,
   unassignDid,
   setDidAllocation,
-  requestDid,
 } from '../../../api/didInventory';
 import { listCustomers } from '../../../api/customers';
 import { useToast } from '../../../components/ui/Toast';
@@ -204,20 +203,6 @@ export function useAvailableData(search: string, stateFilter: string) {
     placeholderData: (prev) => prev,
   });
   return { items: data ?? [], isLoading };
-}
-
-export function useRequestDid() {
-  const { toastOk, toastErr } = useToast();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (did: string) => requestDid(did),
-    onSuccess: (_data, did) => {
-      toastOk(`${fmt(did)} has been requested`);
-      void qc.invalidateQueries({ queryKey: ['did-available'] });
-      void qc.invalidateQueries({ queryKey: ['did-my'] });
-    },
-    onError: (err: Error) => toastErr(err.message ?? 'Request failed'),
-  });
 }
 
 // ── Assignments tab ───────────────────────────────────────────────────────────

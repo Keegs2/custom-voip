@@ -51,7 +51,7 @@ function ApiDidUrlInput({
   const [focused, setFocused] = useState(false);
 
   const mutation = useMutation({
-    mutationFn: (url: string) => updateApiDid(did.id, { voice_url: url }),
+    mutationFn: (url: string) => updateApiDid(did.did, { voice_url: url }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['customerApiDids', customerId] });
       setSaved(true);
@@ -90,7 +90,7 @@ function ApiDidUrlInput({
         width: '100%',
         maxWidth: 220,
         ...(saved
-          ? { borderColor: hexToRgba(GLASS.success, 0.55), color: '#4ade80' }
+          ? { borderColor: hexToRgba(GLASS.success, 0.55), color: 'var(--t-ok-fg)' }
           : null),
         opacity: mutation.isPending ? 0.5 : 1,
       }}
@@ -98,7 +98,7 @@ function ApiDidUrlInput({
   );
 }
 
-export function CustomerApiSection({ customerId, accent = '#a855f7' }: CustomerApiSectionProps) {
+export function CustomerApiSection({ customerId, accent = 'var(--t-violet)' }: CustomerApiSectionProps) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { toastOk, toastErr } = useToast();
@@ -119,8 +119,8 @@ export function CustomerApiSection({ customerId, accent = '#a855f7' }: CustomerA
   });
 
   const toggleMutation = useMutation({
-    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) =>
-      updateApiDid(id, { enabled }),
+    mutationFn: ({ did, enabled }: { did: string; enabled: boolean }) =>
+      updateApiDid(did, { enabled }),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ['customerApiDids', customerId] });
       toastOk(vars.enabled ? 'DID enabled' : 'DID disabled');
@@ -129,7 +129,7 @@ export function CustomerApiSection({ customerId, accent = '#a855f7' }: CustomerA
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => deleteApiDid(id),
+    mutationFn: (did: string) => deleteApiDid(did),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['customerApiDids', customerId] });
       toastOk('API DID deleted');
@@ -163,11 +163,11 @@ export function CustomerApiSection({ customerId, accent = '#a855f7' }: CustomerA
 
   function handleDelete(did: ApiDid) {
     if (!confirm(`Delete API DID ${did.did}?\n\nThis cannot be undone.`)) return;
-    deleteMutation.mutate(did.id);
+    deleteMutation.mutate(did.did);
   }
 
   const entries = data?.items ?? [];
-  const tier = tierData?.tier;
+  const tier = tierData?.api_tier ?? null;
 
   return (
     <div>
@@ -214,7 +214,7 @@ export function CustomerApiSection({ customerId, accent = '#a855f7' }: CustomerA
 
       {!isLoading && entries.length > 0 && (
         <div style={{ ...tableShell, marginBottom: 16 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', color: '#cbd5e0' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', color: 'var(--t-text)' }}>
             <thead>
               <tr>
                 {['DID', 'Voice URL', 'Status', ''].map((h, i) => (
@@ -229,8 +229,8 @@ export function CustomerApiSection({ customerId, accent = '#a855f7' }: CustomerA
                 <tr
                   key={did.id}
                   style={{
-                    borderBottom: '1px solid rgba(255,255,255,0.04)',
-                    background: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)',
+                    borderBottom: '1px solid var(--t-line-soft)',
+                    background: idx % 2 === 0 ? 'transparent' : 'var(--t-line-soft)',
                   }}
                 >
                   <td style={{ padding: '8px 12px', fontFamily: 'monospace', whiteSpace: 'nowrap', color: GLASS.text }}>
@@ -242,7 +242,7 @@ export function CustomerApiSection({ customerId, accent = '#a855f7' }: CustomerA
                   <td style={{ padding: '8px 12px' }}>
                     <GlassChip
                       label={did.enabled ? 'Active' : 'Off'}
-                      color={did.enabled ? GLASS.success : GLASS.textFaint}
+                      color={did.enabled ? GLASS.successText : GLASS.textFaint}
                       dot={did.enabled}
                     />
                   </td>
@@ -253,7 +253,7 @@ export function CustomerApiSection({ customerId, accent = '#a855f7' }: CustomerA
                         size="xs"
                         onClick={(e) => {
                           e.stopPropagation();
-                          toggleMutation.mutate({ id: did.id, enabled: !did.enabled });
+                          toggleMutation.mutate({ did: did.did, enabled: !did.enabled });
                         }}
                       >
                         {did.enabled ? 'Disable' : 'Enable'}

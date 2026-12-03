@@ -34,15 +34,3 @@ export async function getDirectory(customerId?: number): Promise<Extension[]> {
   if (customerId !== undefined) query.set('customer_id', String(customerId));
   return apiRequest<Extension[]>('GET', `/extensions/directory?${query.toString()}`);
 }
-
-/**
- * Get the extension assigned to the currently authenticated user.
- */
-export async function getMyExtension(): Promise<Extension | null> {
-  try {
-    return await apiRequest<Extension>('GET', '/extensions/me');
-  } catch {
-    // User may not have an extension — treat 404 as null rather than error
-    return null;
-  }
-}

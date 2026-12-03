@@ -349,25 +349,26 @@ async def delete_policy(policy_id: int, admin: dict = Depends(require_admin)):
 
 
 # ---------------------------------------------------------------------------
-# Transparent LCO savings report (tenant-scoped)
+# Transparent LCO savings report (admin-only)
 # ---------------------------------------------------------------------------
 
 @router.get("/savings")
 async def lco_savings(
     start: datetime = Query(..., description="Window start (ISO 8601)"),
     end: datetime = Query(..., description="Window end (ISO 8601)"),
-    user: dict = Depends(get_current_user),
-    customer_filter: Optional[int] = Depends(get_customer_filter),
-    customer_id: Optional[int] = Query(None, description="Admin-only cross-tenant filter"),
+    admin: dict = Depends(require_admin),
+    customer_id: Optional[int] = Query(None, description="Limit the report to one customer"),
     limit: int = Query(25, ge=1, le=200, description="Top-N prefixes in the breakdown"),
 ):
     """Transparent LCO savings for a period: for each destination prefix, compare
     what we actually paid (LCO-chosen carrier, `cdrs.carrier_cost`) against a
     baseline = the most expensive carrier's longest-match rate for that prefix.
-    savings = baseline_cost − actual_cost. Tenant-scoped + time-bounded (one
+    savings = baseline_cost − actual_cost. Admin-only + time-bounded (one
     aggregate over the CDR hypertable, then a bounded per-prefix baseline lookup).
     """
-    scope = customer_filter if customer_filter is not None else customer_id
+    # Admin-only (contract C6): carrier cost, margin and the baseline carrier
+    # rates are platform internals and are never returned to a tenant.
+    scope = customer_id
     if end <= start:
         raise HTTPException(status_code=400, detail="end must be after start")
     if (end - start) > _MAX_SAVINGS_WINDOW:
@@ -445,7 +446,7 @@ async def lco_savings(
 
 
 # ---------------------------------------------------------------------------
-# Rated-CDR billing-feed export (tenant-scoped, streaming)
+# Rated-CDR billing-feed export (admin-only, streaming)
 # ---------------------------------------------------------------------------
 
 _BILLING_COLUMNS = [
@@ -467,16 +468,17 @@ async def billing_export(
     start: datetime = Query(..., description="Window start (ISO 8601)"),
     end: datetime = Query(..., description="Window end (ISO 8601)"),
     fmt: str = Query("csv", pattern="^(csv|jsonl)$", description="csv or jsonl"),
-    user: dict = Depends(get_current_user),
-    customer_filter: Optional[int] = Depends(get_customer_filter),
-    customer_id: Optional[int] = Query(None, description="Admin-only cross-tenant filter"),
+    admin: dict = Depends(require_admin),
+    customer_id: Optional[int] = Query(None, description="Limit the export to one customer"),
 ):
     """Stream a rated-CDR billing feed (the wholesale billing-feed contract).
-    Tenant-scoped + time-bounded (max 31 days). Streams via a server-side cursor
+    Admin-only + time-bounded (max 31 days). Streams via a server-side cursor
     so a large export stays memory-bounded. Scheduling (cron/systemd hitting this
     endpoint) is infra's lane; this provides the query + export shape.
     """
-    scope = customer_filter if customer_filter is not None else customer_id
+    # Admin-only (contract C6): carrier cost, margin and the baseline carrier
+    # rates are platform internals and are never returned to a tenant.
+    scope = customer_id
     if end <= start:
         raise HTTPException(status_code=400, detail="end must be after start")
     if (end - start) > _MAX_EXPORT_WINDOW:

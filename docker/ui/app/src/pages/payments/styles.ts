@@ -34,7 +34,7 @@ export const heroBalanceValue: CSSProperties = {
   letterSpacing: '-0.02em',
   lineHeight: 1,
   color: GLASS.text,
-  textShadow: '0 2px 24px rgba(0,0,0,0.5)',
+  textShadow: '0 2px 24px color-mix(in srgb, var(--u-shadow) 50%, transparent)',
 };
 
 export const heroBalanceLabel: CSSProperties = {
@@ -92,7 +92,7 @@ export const td: CSSProperties = {
   padding: '12px 16px',
   fontSize: '0.82rem',
   color: GLASS.text,
-  borderTop: '1px solid rgba(255,255,255,0.05)',
+  borderTop: '1px solid var(--t-line-soft)',
   verticalAlign: 'middle',
 };
 
@@ -111,8 +111,8 @@ export function methodCard(isDefault: boolean, accent = GLASS.accent): CSSProper
     gap: 14,
     padding: '16px 18px',
     borderRadius: 14,
-    background: isDefault ? hexToRgba(accent, 0.06) : 'rgba(255,255,255,0.03)',
-    border: `1px solid ${isDefault ? hexToRgba(accent, 0.28) : 'rgba(255,255,255,0.08)'}`,
+    background: isDefault ? hexToRgba(accent, 0.06) : 'var(--t-hover)',
+    border: `1px solid ${isDefault ? hexToRgba(accent, 0.28) : 'var(--t-pressed)'}`,
   };
 }
 
@@ -123,8 +123,8 @@ export const cardBrandGlyph: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  background: 'linear-gradient(135deg, rgba(255,255,255,0.14), rgba(255,255,255,0.04))',
-  border: '1px solid rgba(255,255,255,0.12)',
+  background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-text) 14%, transparent), var(--t-hover))',
+  border: '1px solid var(--t-line)',
   fontSize: '0.6rem',
   fontWeight: 800,
   letterSpacing: '0.04em',
@@ -144,7 +144,7 @@ export function primaryBtn(accent = GLASS.accent, disabled = false): CSSProperti
     borderRadius: 12,
     border: 'none',
     background: `linear-gradient(135deg, ${accent} 0%, ${hexToRgba(accent, 0.78)} 100%)`,
-    color: '#fff',
+    color: 'var(--t-text-on-accent)',
     fontSize: '0.82rem',
     fontWeight: 700,
     fontFamily: 'inherit',
@@ -164,8 +164,8 @@ export function ghostBtn(accent = GLASS.accent, active = false): CSSProperties {
     gap: 7,
     padding: '9px 15px',
     borderRadius: 11,
-    border: `1px solid ${active ? hexToRgba(accent, 0.4) : 'rgba(255,255,255,0.12)'}`,
-    background: active ? hexToRgba(accent, 0.1) : 'rgba(255,255,255,0.03)',
+    border: `1px solid ${active ? hexToRgba(accent, 0.4) : 'var(--t-pressed)'}`,
+    background: active ? hexToRgba(accent, 0.1) : 'var(--t-line-soft)',
     color: active ? accent : GLASS.text,
     fontSize: '0.8rem',
     fontWeight: 600,
@@ -196,15 +196,15 @@ export function textInput(accent = GLASS.accent): CSSProperties {
     boxSizing: 'border-box',
     padding: '10px 13px',
     borderRadius: 10,
-    border: '1px solid rgba(255,255,255,0.12)',
-    background: 'rgba(8,10,15,0.55)',
+    border: '1px solid var(--t-line)',
+    background: 'var(--t-surface-sunken)',
     color: GLASS.text,
     fontSize: '0.9rem',
     fontFamily: MONO,
     outline: 'none',
     transition: 'border-color 0.15s, box-shadow 0.15s',
     // focus styling applied inline by the component via onFocus/onBlur where needed
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.05)`,
+    boxShadow: `inset 0 1px 0 var(--t-line-soft)`,
     // accent referenced so callers can theme; used by focus ring below
     caretColor: accent,
   };
@@ -217,8 +217,8 @@ export function toggleTrack(on: boolean, accent = GLASS.accent): CSSProperties {
     width: 46,
     height: 26,
     borderRadius: 999,
-    background: on ? accent : 'rgba(255,255,255,0.12)',
-    border: `1px solid ${on ? hexToRgba(accent, 0.5) : 'rgba(255,255,255,0.14)'}`,
+    background: on ? accent : 'var(--t-pressed)',
+    border: `1px solid ${on ? hexToRgba(accent, 0.5) : 'color-mix(in srgb, var(--t-text) 14%, transparent)'}`,
     position: 'relative',
     cursor: 'pointer',
     transition: 'background 0.2s ease, border-color 0.2s ease',
@@ -237,6 +237,6 @@ export function toggleKnob(on: boolean): CSSProperties {
     borderRadius: '50%',
     background: '#fff',
     transition: 'left 0.2s cubic-bezier(0.2,0.7,0.3,1)',
-    boxShadow: '0 2px 6px rgba(0,0,0,0.4)',
+    boxShadow: '0 2px 6px color-mix(in srgb, var(--u-shadow) 40%, transparent)',
   };
 }

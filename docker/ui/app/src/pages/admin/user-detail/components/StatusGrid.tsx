@@ -93,7 +93,7 @@ export function StatusGrid({ data }: StatusGridProps) {
     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
       <StatCard
         index={0}
-        accent="#0ea5e9"
+        accent="var(--t-accent-line)"
         label="Calls"
         primary={callPrimary}
         secondary={callSecondary}
@@ -102,7 +102,7 @@ export function StatusGrid({ data }: StatusGridProps) {
         icon={<IconPhone />}
       />
       <StatCard index={1} accent={GLASS.warning} label="Voicemail" primary={vmPrimary} secondary={vmSecondary} icon={<IconVoicemail />} />
-      <StatCard index={2} accent="#8b5cf6" label="Chat" primary={chatPrimary} secondary={chatSecondary} icon={<IconChat />} />
+      <StatCard index={2} accent="var(--t-violet)" label="Chat" primary={chatPrimary} secondary={chatSecondary} icon={<IconChat />} />
       <StatCard
         index={3}
         accent={devices.length > 0 ? GLASS.success : GLASS.textFaint}

@@ -11,22 +11,22 @@ import { GLASS } from '../../../../components/glass/glass';
 /** Product-type accent colours mirror the per-product hues used app-wide. */
 const PRODUCT_COLOR: Record<string, string> = {
   rcf: GLASS.green,
-  api: '#c084fc',
-  trunk: '#fbbf24',
+  api: 'var(--t-violet)',
+  trunk: 'var(--t-warn-solid)',
 };
 
 export function EnabledBadge({ enabled }: { enabled: boolean }) {
   return enabled
-    ? <GlassChip label="Enabled" color={GLASS.success} dot />
+    ? <GlassChip label="Enabled" color={GLASS.successText} dot />
     : <GlassChip label="Disabled" color={GLASS.textMuted} />;
 }
 
 export function PrimaryBadge() {
-  return <GlassChip label="Primary" color={GLASS.accent} dot />;
+  return <GlassChip label="Primary" color={GLASS.accentText} dot />;
 }
 
 export function FailoverBadge() {
-  return <GlassChip label="Failover" color={GLASS.cyan} />;
+  return <GlassChip label="Failover" color={GLASS.accentText} />;
 }
 
 export function ProductTypeBadge({ type }: { type: string }) {

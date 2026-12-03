@@ -4,7 +4,7 @@
 -- (extensions.assigned_did) is handled here. Two modes:
 --
 --   1. NO ring plan (extensions.ring_plan is NULL)  -> LEGACY single bridge to
---      the extension identity (verto.rtc/...|user/...), and on bridge
+--      the extension's softphone (verto.rtc/<ext>@<domain>), and on bridge
 --      failure/no-answer a self-contained voicemail recording flow. This path is
 --      byte-for-byte behavior-preserving and pinned by tests/lua/spec/
 --      ucaas_inbound_spec.lua. A SUCCESSFULLY answered call does NOT record
@@ -28,6 +28,8 @@
 --   get_domain, to_10digit, normalize_did
 --   external_sip_ip, sbc_proxy_ip
 --   dialstring, caller_id, session_timer        (shared lib modules)
+--   sanitize, outbound_policy                   (contract C4: ring-plan leg targets)
+--   db                                          (international-calling flag)
 --
 -- `freeswitch` is the mod_lua global.
 
@@ -71,6 +73,14 @@ return function(ctx)
     -- Real SIP Call-ID for Homer A/B-leg correlation on carrier (PSTN) legs
     -- (mirrors handlers/rcf.lua). Falls back to the FS session uuid.
     local sip_call_id = session:getVariable("sip_call_id") or uuid
+    -- The Call-ID is supplied by the far end and is placed inside a dial string
+    -- (sip_h_X-CID=...). Keep it only as a plain token: a value carrying a dial-string
+    -- metacharacter is reduced to its safe characters (Homer correlation for that
+    -- one call is lost; the call is not).
+    if sip_call_id:find("[%s,%$%{%}`|%[%]]") then
+        sip_call_id = (sip_call_id:gsub("[^%w%-%._@]", ""))
+        if sip_call_id == "" then sip_call_id = "unknown" end
+    end
 
     freeswitch.consoleLog("INFO", string.format(
         "[%s] UCaaS inbound: DID %s -> ext %s (%s) @ %s%s\n",
@@ -79,11 +89,12 @@ return function(ctx)
     ))
 
     -- Common A-leg setup shared by BOTH paths (ring tone, teardown, caller ID).
-    -- NOTE: proxy_media is intentionally NOT set here. It is set ONLY on the
-    -- legacy internal-extension path below. The find-me/follow-me path can ring
-    -- PSTN carrier legs, and the hard-won CLAUDE.md lesson is that the carrier
-    -- media path must use DEFAULT media (no proxy_media) — proxy_media there
-    -- reintroduced one-way audio pre-Cloud-NAT-fix.
+    -- MEDIA: default media mode on every path here — proxy_media is never set.
+    -- The A-leg is a carrier leg (plain RTP, G.711) and the B-leg is usually a
+    -- WebRTC softphone (DTLS-SRTP, Opus): FreeSWITCH has to terminate SRTP and
+    -- transcode, which proxy_media (packet pass-through) cannot do. Default
+    -- media is also what lets the no-answer fallback answer the A-leg and
+    -- record a voicemail on it as an ordinary media channel.
     set_var("ringback", "%(2000,4000,440,480)")
     set_var("transfer_ringback", "%(2000,4000,440,480)")
     set_var("hangup_after_bridge", "true")
@@ -188,21 +199,28 @@ return function(ctx)
         or type(ring_plan.legs) ~= "table"
         or #ring_plan.legs == 0 then
 
-        -- proxy_media is fine here: this leg only ever targets an internal
-        -- verto/SIP extension (the carrier-media caveat does not apply).
-        set_var("proxy_media", "true")
+        -- (No proxy_media: see the MEDIA note above.)
+        -- The extension number comes from the extensions table; it is still
+        -- checked to be digits before it becomes part of a dial string.
+        if not tostring(ext):match("^%d+$") then
+            freeswitch.consoleLog("ERR", string.format(
+                "[%s] UCaaS extension value is not numeric — refusing to bridge\n", uuid))
+            hangup("NORMAL_TEMPORARY_FAILURE")
+            return
+        end
 
-        -- Verto (WebRTC) users don't appear in sofia registrations — they
-        -- connect via mod_verto's WebSocket. "user/" does a sofia lookup and
-        -- fails. "verto.rtc/" reaches the Verto endpoint directly. Fall back to
-        -- "user/" for any future SIP-registered extensions.
+        -- A softphone is a mod_verto endpoint: "verto.rtc/<ext>@<domain>" finds
+        -- it by its authenticated login (no directory dial-string is involved).
+        -- There is no "user/" leg: this stack has no SIP-registered extensions
+        -- (FreeSWITCH accepts SIP from the SBC only), and the directory the API
+        -- serves carries no dial-string for one.
         local dial_string = string.format(
-            "{ignore_early_media=false,call_timeout=30}verto.rtc/%s@%s|user/%s@%s",
-            ext, customer_domain, ext, customer_domain
+            "{ignore_early_media=false,call_timeout=30}verto.rtc/%s@%s",
+            ext, customer_domain
         )
 
         freeswitch.consoleLog("INFO", string.format(
-            "[%s] UCaaS Bridge: %s -> verto.rtc/%s@%s (fallback user/)\n",
+            "[%s] UCaaS Bridge: %s -> verto.rtc/%s@%s\n",
             uuid, normalized_did, ext, customer_domain
         ))
 
@@ -220,33 +238,67 @@ return function(ctx)
     -- ========================================================================
     -- PATH 2 — FIND-ME / FOLLOW-ME ring plan.
     -- ========================================================================
+    local sanitize = ctx.sanitize
+    local policy = ctx.outbound_policy
+    local function bounded(v, default)
+        if sanitize then return sanitize.bounded_int(v, 1, 600, default) end
+        local n = tonumber(v)
+        if not n then return default end
+        n = math.floor(n)
+        if n < 1 then return 1 end
+        if n > 600 then return 600 end
+        return n
+    end
+
     local strategy = ring_plan.strategy
     if strategy ~= "parallel" then strategy = "sequential" end   -- default sequential
-    local plan_timeout = tonumber(ring_plan.ring_timeout) or 30
+    local plan_timeout = bounded(ring_plan.ring_timeout, 30)
     local legs = ring_plan.legs
     local fb = (type(ring_plan.fallback) == "table") and ring_plan.fallback or {}
     local fb_type = fb.type or "voicemail"
 
-    -- Classify a leg destination: a short digit string (1-6 digits, no leading
-    -- "+") is an internal EXTENSION; anything with a "+" or 10+ digits is a
-    -- PSTN/E.164 number routed out the carrier. (Matches the builder's
-    -- "E.164 or 3-6 digit ext" contract — CALL_FLOW_BUILDER_PLAN §6.1.)
-    local function leg_is_extension(to)
-        if not to or to == "" then return false end
-        local s = tostring(to)
-        if s:match("^%+") then return false end
-        local digits = s:gsub("[^%d]", "")
-        if digits == "" then return false end
-        return #digits <= 6
+    -- The customer's international-calling flag, read once and only when a
+    -- PSTN leg needs it. Unreadable -> false (fail closed).
+    local intl_cached = nil
+    local function intl_enabled()
+        if intl_cached ~= nil then return intl_cached end
+        intl_cached = false
+        if ctx.db and ctx.db.get_customer_fraud_policy then
+            local ok, p = pcall(ctx.db.get_customer_fraud_policy, customer_id)
+            if ok and type(p) == "table" and p.intl_enabled == true then intl_cached = true end
+        end
+        return intl_cached
     end
 
-    -- Extension leg dial string (single sequential bridge): Verto first, SIP
-    -- user/ fallback — the same proven string as the legacy path. call_timeout
-    -- caps this leg's total ring time so a no-answer advances to the next leg.
-    local function ext_dialstring(to, leg_timeout)
+    -- Classify + validate a leg target (contract C4). A ring plan is customer
+    -- data, so a target is never copied into a dial string as written:
+    --   * 1-6 digits, nothing else           -> ("extension", <ext>)
+    --   * a phone number, nothing else, that passes the destination policy
+    --     (NANP, not premium rate, US/Canada unless the customer has
+    --     international calling; non-NANP only with that flag)
+    --                                         -> ("pstn", <digits to dial>)
+    --   * anything else                       -> nil, reason  (the leg is skipped)
+    local function classify_leg(to)
+        if not (sanitize and policy) then return nil, "policy_unavailable" end
+        if to == nil or to == "" then return nil, "empty" end
+        local ext = sanitize.extension(to)
+        if ext then return "extension", ext end
+        local digits, why = sanitize.digits(to)
+        if not digits then return nil, why end
+        local dest = policy.check_destination(digits, {
+            intl_enabled = intl_enabled(), allow_non_nanp = true,
+        })
+        if not dest.ok then return nil, dest.reason end
+        return "pstn", dest.dial
+    end
+
+    -- Extension leg dial string (single sequential bridge): the softphone's
+    -- mod_verto endpoint, as on the legacy path. call_timeout caps this leg's
+    -- total ring time so a no-answer advances to the next leg.
+    local function ext_dialstring(ext_no, leg_timeout)
         return string.format(
-            "{ignore_early_media=false,call_timeout=%d}verto.rtc/%s@%s|user/%s@%s",
-            leg_timeout, to, customer_domain, to, customer_domain
+            "{ignore_early_media=false,call_timeout=%d}verto.rtc/%s@%s",
+            leg_timeout, ext_no, customer_domain
         )
     end
 
@@ -257,20 +309,23 @@ return function(ctx)
     -- the cell for N seconds, then move on. (The RCF carrier loop deliberately
     -- avoids originate/call_timeout because there a still-ringing forwarded call
     -- must not be cancelled; find-me is the opposite requirement.)
-    local function pstn_dialstring(to, leg_timeout)
-        local dest = ctx.to_10digit(ctx.normalize_did(to))
+    local function pstn_dialstring(dial_digits, leg_timeout)
         local inner = string.format(
             "ignore_early_media=false,call_timeout=%d,sip_h_X-Carrier=primary,sip_h_X-CID=%s,%s",
             leg_timeout, sip_call_id, ctx.session_timer.BRIDGE_OPTS
         )
-        return ctx.dialstring.bridge(inner, dest, ctx.sbc_proxy_ip)
+        return ctx.dialstring.bridge(inner, dial_digits, ctx.sbc_proxy_ip)
     end
 
+    -- build_leg(to, timeout) -> dial_string, kind | nil, reason
     local function build_leg(to, leg_timeout)
-        if leg_is_extension(to) then
-            return ext_dialstring(to, leg_timeout)
+        local kind, value = classify_leg(to)
+        if kind == "extension" then
+            return ext_dialstring(value, leg_timeout), kind
+        elseif kind == "pstn" then
+            return pstn_dialstring(value, leg_timeout), kind
         end
-        return pstn_dialstring(to, leg_timeout)
+        return nil, value
     end
 
     -- One-time carrier caller-ID/identity setup for PSTN legs, mirroring the
@@ -305,44 +360,53 @@ return function(ctx)
     local function ring_sequential()
         multileg.sequential(session, get_var, legs, function(leg, idx)
             local to = leg and leg.to
-            if not to or to == "" then return nil end   -- skip empty leg
-            local leg_timeout = tonumber(leg.timeout) or plan_timeout
-            local ds = build_leg(to, leg_timeout)
+            if to == nil or to == "" then return nil end   -- skip empty leg
+            local leg_timeout = bounded(leg.timeout, plan_timeout)
+            local ds, kind = build_leg(to, leg_timeout)
+            if not ds then
+                freeswitch.consoleLog("WARNING", string.format(
+                    "[%s] FMFM sequential leg %d/%d refused (%s) — skipping\n",
+                    uuid, idx, #legs, tostring(kind)))
+                return nil
+            end
             freeswitch.consoleLog("INFO", string.format(
-                "[%s] FMFM sequential leg %d/%d -> %s (timeout=%ds, %s)\n",
-                uuid, idx, #legs, tostring(to), leg_timeout,
-                leg_is_extension(to) and "extension" or "pstn"
+                "[%s] FMFM sequential leg %d/%d (timeout=%ds, %s)\n",
+                uuid, idx, #legs, leg_timeout, kind
             ))
             return ds
         end)
     end
 
     -- PARALLEL: ring all legs simultaneously up to the overall ring_timeout via
-    -- a single comma-separated dial string. An extension contributes TWO
-    -- simultaneous channels (verto.rtc + user) rather than the sequential
-    -- "verto|user" form, so the dial string never mixes "," and "|" (that
-    -- mixing has ambiguous grouping in FreeSWITCH). A PSTN leg contributes one
+    -- a single comma-separated dial string. An extension contributes one
+    -- verto.rtc channel; the dial string never mixes "," and "|" (that mixing
+    -- has ambiguous grouping in FreeSWITCH). A PSTN leg contributes one
     -- carrier channel with its X-Carrier/X-CID/session-timer vars in a per-leg
     -- [..] block. Optional per-leg timeout becomes a per-channel [leg_timeout=N].
+    -- Every target is validated by classify_leg first; a refused leg is dropped
+    -- from the simring.
     local function ring_parallel()
         local endpoints = {}
-        for _, leg in ipairs(legs) do
+        for idx, leg in ipairs(legs) do
             local to = leg and leg.to
-            if to and to ~= "" then
-                local lt = tonumber(leg.timeout)
-                if leg_is_extension(to) then
-                    local pfx = lt and ("[leg_timeout=" .. lt .. "]") or ""
-                    endpoints[#endpoints + 1] = pfx .. string.format("verto.rtc/%s@%s", to, customer_domain)
-                    endpoints[#endpoints + 1] = pfx .. string.format("user/%s@%s", to, customer_domain)
-                else
-                    local dest = ctx.to_10digit(ctx.normalize_did(to))
+            if to ~= nil and to ~= "" then
+                local lt = (leg.timeout ~= nil) and bounded(leg.timeout, plan_timeout) or nil
+                local kind, value = classify_leg(to)
+                if kind == "extension" then
+                    local pfx = lt and string.format("[leg_timeout=%d]", lt) or ""
+                    endpoints[#endpoints + 1] = pfx .. string.format("verto.rtc/%s@%s", value, customer_domain)
+                elseif kind == "pstn" then
                     local lv = {}
-                    if lt then lv[#lv + 1] = "leg_timeout=" .. lt end
+                    if lt then lv[#lv + 1] = string.format("leg_timeout=%d", lt) end
                     lv[#lv + 1] = "sip_h_X-Carrier=primary"
                     lv[#lv + 1] = "sip_h_X-CID=" .. sip_call_id
                     lv[#lv + 1] = ctx.session_timer.BRIDGE_OPTS
                     endpoints[#endpoints + 1] = "[" .. table.concat(lv, ",") .. "]" ..
-                        string.format("sofia/external/%s@%s:5060", dest, ctx.sbc_proxy_ip)
+                        string.format("sofia/external/%s@%s:5060", value, ctx.sbc_proxy_ip)
+                else
+                    freeswitch.consoleLog("WARNING", string.format(
+                        "[%s] FMFM parallel leg %d/%d refused (%s) — dropped\n",
+                        uuid, idx, #legs, tostring(value)))
                 end
             end
         end
@@ -366,20 +430,29 @@ return function(ctx)
             return
         elseif fb_type == "forward" then
             local to = fb.to
-            if to and to ~= "" then
-                local t = tonumber(fb.timeout) or plan_timeout
+            if to ~= nil and to ~= "" then
+                local t = bounded(fb.timeout, plan_timeout)
+                local ds, kind = build_leg(to, t)
+                if not ds then
+                    -- A forward target that is not a valid extension / allowed
+                    -- number is not dialed; the caller still gets voicemail.
+                    freeswitch.consoleLog("WARNING", string.format(
+                        "[%s] FMFM fallback=forward target refused (%s) -> recording voicemail\n",
+                        uuid, tostring(kind)))
+                    record_voicemail()
+                    return
+                end
                 freeswitch.consoleLog("INFO", string.format(
-                    "[%s] FMFM all legs failed -> fallback=forward to %s (timeout=%ds)\n",
-                    uuid, tostring(to), t))
+                    "[%s] FMFM all legs failed -> fallback=forward (%s, timeout=%ds)\n",
+                    uuid, kind, t))
                 -- If the forward target is PSTN and no earlier leg already set
                 -- up carrier CID, do it now (idempotent — safe to call again).
-                if not leg_is_extension(to) then setup_pstn_caller_id() end
-                local ds = build_leg(to, t)
+                if kind == "pstn" then setup_pstn_caller_id() end
                 pcall(function() session:execute("bridge", ds) end)
                 if bridged_ok() then return end
                 freeswitch.consoleLog("WARNING", string.format(
-                    "[%s] FMFM forward fallback to %s also failed (disposition=%s)\n",
-                    uuid, tostring(to), get_var("originate_disposition", "")))
+                    "[%s] FMFM forward fallback also failed (disposition=%s)\n",
+                    uuid, get_var("originate_disposition", "")))
                 hangup("NORMAL_TEMPORARY_FAILURE",
                     "[" .. uuid .. "] FMFM forward fallback failed, returning 503")
                 return
@@ -400,13 +473,13 @@ return function(ctx)
     -- terminates to the carrier. Harmless for all-extension plans (skipped).
     local needs_pstn = false
     for _, leg in ipairs(legs) do
-        if leg and leg.to and not leg_is_extension(leg.to) then
+        if leg and leg.to ~= nil and leg.to ~= "" and classify_leg(leg.to) == "pstn" then
             needs_pstn = true
             break
         end
     end
-    if not needs_pstn and fb_type == "forward" and fb.to and fb.to ~= ""
-        and not leg_is_extension(fb.to) then
+    if not needs_pstn and fb_type == "forward" and fb.to ~= nil and fb.to ~= ""
+        and classify_leg(fb.to) == "pstn" then
         needs_pstn = true
     end
     if needs_pstn then setup_pstn_caller_id() end

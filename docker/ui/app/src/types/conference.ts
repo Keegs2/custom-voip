@@ -3,8 +3,18 @@ export interface Conference {
   customer_id: number;
   name: string;
   room_number: string;
-  pin: string | null;
-  moderator_pin: string | null;
+  /**
+   * The PIN VALUES are only sent by `GET /conferences/{id}`, and only to the
+   * room's creator, its moderator participants and admins. Every other
+   * response (the list, and the detail for everyone else) carries the
+   * `has_pin` / `has_moderator_pin` booleans instead. Read them through
+   * `conferenceHasPin()` / `conferenceHasModeratorPin()`
+   * (pages/conference/helpers.ts), never by testing `pin` alone.
+   */
+  pin?: string | null;
+  moderator_pin?: string | null;
+  has_pin?: boolean;
+  has_moderator_pin?: boolean;
   max_members: number;
   recording_enabled: boolean;
   video_enabled: boolean;

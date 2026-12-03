@@ -19,6 +19,8 @@ from typing import Optional
 from db import database as db
 from db import redis_client as cache
 from auth.dependencies import get_customer_filter, require_admin
+from services import number_ownership
+from services.tenant_redaction import redact_customer_fields
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -61,14 +63,21 @@ INVENTORY_GUARD_ENFORCE = (
 async def _enforce_allocation_guard(did: str) -> None:
     """Reject configuring routing for a DID owned by a different environment.
 
-    Reads did_inventory via the INVENTORY pool (the replica/source-of-truth when
-    INVENTORY_READ_URL is set, otherwise the primary). Decision table:
+    Reads ONLY ``did_inventory`` via the INVENTORY pool (the shared
+    source-of-truth replica when INVENTORY_READ_URL is set, otherwise the
+    primary) — never a tenant table: on a replica those rows belong to another
+    environment's customers. Decision table:
 
       - guard disabled (INVENTORY_GUARD_ENFORCE=false) -> ALLOW (debug log)
-      - inventory lookup errors (replica unreachable)  -> ALLOW (fail open + warn)
+      - inventory lookup errors (replica unreachable)  -> REJECT (HTTP 503)
       - no inventory row for the DID                    -> ALLOW (untracked/local DID)
       - row.allocated_env == DEPLOY_ENV                 -> ALLOW
       - row.allocated_env != DEPLOY_ENV                 -> REJECT (HTTP 409)
+
+    FAIL CLOSED: when the guard cannot answer it does not guess. Provisioning a
+    number that another environment owns would hijack that environment's
+    calls, so an unreachable inventory blocks the change (503, retry later).
+    The explicit escape hatch for an operator is INVENTORY_GUARD_ENFORCE=false.
     """
     if not INVENTORY_GUARD_ENFORCE:
         logger.debug(
@@ -79,15 +88,17 @@ async def _enforce_allocation_guard(did: str) -> None:
 
     try:
         row = await db.fetch_one_inventory(
-            "SELECT allocated_env FROM did_inventory WHERE did = $1", did
+            "SELECT allocated_env FROM did_inventory WHERE did = $1::text", did
         )
     except Exception as e:
-        # Never let a replica/inventory hiccup block provisioning — fail open.
-        logger.warning(
-            "Inventory allocation guard lookup failed for did=%s (%s); failing open (allow)",
-            did, e,
+        logger.error(
+            "Inventory allocation guard lookup failed for did=%s (%s); failing closed (503)",
+            did, type(e).__name__,
         )
-        return
+        raise HTTPException(
+            status_code=503,
+            detail="Number ownership could not be verified right now. Try again shortly.",
+        )
 
     if not row:
         # Untracked DID: not in the shared inventory, so we cannot enforce
@@ -330,6 +341,12 @@ async def create_rcf(rcf: RCFCreate, admin: dict = Depends(require_admin)):
     # to a different environment. rcf.did is already validated to E.164.
     await _enforce_allocation_guard(rcf.did)
 
+    # Contract C6: the number must be ASSIGNED to this customer in inventory.
+    # A number the customer only requested ('reserved', pending approval) or
+    # one another customer holds cannot be given a forward. An admin may still
+    # provision a number that is not tracked in inventory at all.
+    await number_ownership.require_assigned(rcf.did, rcf.customer_id, is_admin=True)
+
     try:
         result = await db.fetch_one(
             """
@@ -366,6 +383,9 @@ async def get_rcf(
     )
     if not result:
         raise HTTPException(status_code=404, detail="RCF number not found")
+    if customer_filter is not None:
+        # C6: the internal routing grade is never returned to a tenant.
+        return redact_customer_fields(result)
     return dict(result)
 
 

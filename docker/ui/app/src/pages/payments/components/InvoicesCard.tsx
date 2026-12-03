@@ -12,10 +12,10 @@ import { IconInvoice } from './icons';
 import type { Invoice, InvoiceStatus } from '../../../types/payments';
 
 const STATUS_META: Record<InvoiceStatus, { color: string; label: string }> = {
-  paid: { color: GLASS.success, label: 'Paid' },
-  open: { color: GLASS.accent, label: 'Open' },
+  paid: { color: GLASS.successText, label: 'Paid' },
+  open: { color: GLASS.accentText, label: 'Open' },
   draft: { color: GLASS.textMuted, label: 'Draft' },
-  past_due: { color: GLASS.danger, label: 'Past due' },
+  past_due: { color: GLASS.dangerText, label: 'Past due' },
   void: { color: GLASS.textFaint, label: 'Void' },
 };
 
@@ -33,7 +33,7 @@ export function InvoicesCard({ invoices }: { invoices: Invoice[] }) {
       <div style={{ padding: '22px 24px 14px' }}>
         <div style={sectionEyebrow()}>Monthly billing</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ color: GLASS.accent }}><IconInvoice /></span>
+          <span style={{ color: GLASS.accentText }}><IconInvoice /></span>
           <h2 style={sectionTitle}>Invoices</h2>
         </div>
         <p style={sectionDesc}>Plan fees and metered usage, invoiced monthly via Stripe. Your prepaid ledger stays authoritative.</p>

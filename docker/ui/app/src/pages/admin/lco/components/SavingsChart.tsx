@@ -62,8 +62,8 @@ export function SavingsChart({ prefixes }: { prefixes: SavingsPrefix[] }) {
 
           {grid.map(({ y, value }) => (
             <g key={value}>
-              <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="rgba(255,255,255,0.06)" strokeWidth={1} />
-              <text x={PAD_L - 6} y={y + 4} textAnchor="end" fontSize={9} fill="#94a3b8" fontFamily="ui-monospace, monospace">
+              <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="var(--t-line-soft)" strokeWidth={1} />
+              <text x={PAD_L - 6} y={y + 4} textAnchor="end" fontSize={9} fill="var(--t-text-dim)" fontFamily="ui-monospace, monospace">
                 {fmtY(value)}
               </text>
             </g>
@@ -78,13 +78,13 @@ export function SavingsChart({ prefixes }: { prefixes: SavingsPrefix[] }) {
             const floor = PAD_T + chartH;
             return (
               <g key={r.prefix}>
-                <rect x={baseX} y={baseY} width={barW} height={Math.max(0, floor - baseY)} rx={2} fill="rgba(148,163,184,0.35)">
+                <rect x={baseX} y={baseY} width={barW} height={Math.max(0, floor - baseY)} rx={2} fill="var(--t-neutral-bg)">
                   <title>{r.prefix} baseline: {fmtY(r.baseline_cost)}</title>
                 </rect>
                 <rect x={actX} y={actY} width={barW} height={Math.max(0, floor - actY)} rx={2} fill={`url(#${gradId})`}>
                   <title>{r.prefix} actual: {fmtY(r.actual_cost)} · saved {fmtY(r.savings)}</title>
                 </rect>
-                <text x={cx} y={H - 22} textAnchor="middle" fontSize={8.5} fill="#94a3b8" fontFamily="ui-monospace, monospace">
+                <text x={cx} y={H - 22} textAnchor="middle" fontSize={8.5} fill="var(--t-text-dim)" fontFamily="ui-monospace, monospace">
                   {r.prefix}
                 </text>
               </g>
@@ -96,7 +96,7 @@ export function SavingsChart({ prefixes }: { prefixes: SavingsPrefix[] }) {
       {/* Legend */}
       <div style={{ display: 'flex', gap: 18, marginTop: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ width: 12, height: 12, borderRadius: 3, background: 'rgba(148,163,184,0.35)', display: 'inline-block' }} />
+          <span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--t-neutral-bg)', display: 'inline-block' }} />
           <span style={{ fontSize: '0.66rem', color: GLASS.textFaint }}>Baseline (most-expensive carrier)</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

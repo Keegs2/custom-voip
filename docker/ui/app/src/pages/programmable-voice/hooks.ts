@@ -75,7 +75,7 @@ export function useApiDids({ customerId, search }: UseApiDidsArgs): UseApiDidsRe
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => deleteApiDid(id),
+    mutationFn: (d: ApiDid) => deleteApiDid(d.did),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['api-dids'] }); },
   });
 
@@ -97,7 +97,7 @@ export function useApiDids({ customerId, search }: UseApiDidsArgs): UseApiDidsRe
   const removeDid = useCallback(
     (d: ApiDid) => {
       if (!confirm(`Delete programmable number ${d.did}? This removes its webhook routing. This cannot be undone.`)) return;
-      deleteMutation.mutate(d.id, {
+      deleteMutation.mutate(d, {
         onSuccess: () => toastOk(`Number ${d.did} deleted`),
         onError: (err: Error) => toastErr(err.message),
       });
@@ -111,7 +111,7 @@ export function useApiDids({ customerId, search }: UseApiDidsArgs): UseApiDidsRe
     activeCount,
     isLoading,
     isError,
-    deletingId: deleteMutation.isPending ? (deleteMutation.variables as number) : undefined,
+    deletingId: deleteMutation.isPending ? deleteMutation.variables?.id : undefined,
     removeDid,
   };
 }
@@ -158,19 +158,19 @@ export function useApiDidEditor(did: ApiDid): UseApiDidEditorResult {
   const invalidate = () => qc.invalidateQueries({ queryKey: ['api-dids'] });
 
   const voiceMutation = useMutation({
-    mutationFn: (v: string) => updateApiDid(did.id, { voice_url: v }),
+    mutationFn: (v: string) => updateApiDid(did.did, { voice_url: v }),
     onSuccess: () => { void invalidate(); toastOk('Voice URL saved'); },
     onError: (err: Error) => toastErr(err.message),
   });
 
   const callbackMutation = useMutation({
-    mutationFn: (v: string) => updateApiDid(did.id, { status_callback: v.trim() || null }),
+    mutationFn: (v: string) => updateApiDid(did.did, { status_callback: v.trim() || null }),
     onSuccess: () => { void invalidate(); toastOk('Status callback saved'); },
     onError: (err: Error) => toastErr(err.message),
   });
 
   const toggleMutation = useMutation({
-    mutationFn: (enabled: boolean) => updateApiDid(did.id, { enabled }),
+    mutationFn: (enabled: boolean) => updateApiDid(did.did, { enabled }),
     onSuccess: (_d, enabled) => { void invalidate(); toastOk(enabled ? 'Number enabled' : 'Number disabled'); },
     onError: (err: Error) => toastErr(err.message),
   });

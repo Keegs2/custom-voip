@@ -3,8 +3,7 @@
  *
  * This is the single source of truth for every frosted-glass surface in the
  * SPA. It reuses the existing app palette (see UI CLAUDE.md §15) rather than
- * inventing a new scheme, and leads with the APP BLUE accent (#3b82f6) with
- * cyan (#22d3ee) as the secondary glow.
+ * inventing a new scheme, and now resolves every colour to a production theme token.
  *
  * Theming model
  * -------------
@@ -18,30 +17,38 @@
  */
 
 export const GLASS = {
-  // ── Base page background (matches AppLayout / palette §15) ────────────────
-  bg: '#0f1117',
+  // Every value is a production theme token (src/styles/theme.css), so each
+  // surface follows the light/dark theme. The names are kept from the old
+  // liquid-glass kit so call sites did not have to change.
 
-  // ── Accents ──────────────────────────────────────────────────────────────
-  /** Canonical app accent — APP BLUE. The default for every glass primitive. */
-  accent: '#3b82f6',
-  /** Secondary glow — cyan. Pairs with the accent in glows + the backdrop. */
-  accentSecondary: '#22d3ee',
+  // ── Base page background ─────────────────────────────────────────────────
+  bg: 'var(--t-canvas)',
 
-  // Named palette entries (available for local `accent` overrides) ───────────
-  blue: '#3b82f6',
-  cyan: '#22d3ee',
-  green: '#4ade80', // legacy RCF accent — kept for opt-in overrides
-  success: '#22c55e',
-  warning: '#f59e0b',
-  danger: '#ef4444',
+  // ── Accents (one blue family, as in production) ──────────────────────────
+  /** Fills, borders, indicators. For accent TEXT use `accentText`. */
+  accent: 'var(--t-accent)',
+  /** Accent text / links / accent icons (AA on both themes). */
+  accentText: 'var(--t-accent-text)',
+  /** Secondary glow — the bright azure line colour (was cyan). */
+  accentSecondary: 'var(--t-accent-line)',
+
+  blue: 'var(--t-accent)',
+  cyan: 'var(--t-accent-line)',
+  green: 'var(--t-ok-solid)',
+  /** Status fills / dots / bars. For status TEXT use the `*Text` twins. */
+  success: 'var(--t-ok-solid)',
+  warning: 'var(--t-warn-solid)',
+  danger: 'var(--t-danger-solid)',
+  successText: 'var(--t-ok-fg)',
+  warningText: 'var(--t-warn-fg)',
+  dangerText: 'var(--t-danger-fg)',
 
   // ── Text ─────────────────────────────────────────────────────────────────
-  text: '#e2e8f0',
-  textMuted: '#94a3b8',
-  textFaint: '#475569',
+  text: 'var(--t-text)',
+  textMuted: 'var(--t-text-dim)',
+  textFaint: 'var(--t-text-faint)',
   // NOTE: deliberately NOT `as const` — tokens must be typed `string` so helper
-  // params that default to e.g. `GLASS.accent` infer `string` (not the literal
-  // '#3b82f6'), letting any accent flow through. Keys are still type-checked.
+  // params that default to e.g. `GLASS.accent` infer `string`.
 };
 
 /**
@@ -67,30 +74,57 @@ export interface GlassSurfaceOptions {
  * shadow, and (when interactive) a hover lift + accent glow.
  */
 export function glassSurface(opts: GlassSurfaceOptions = {}): React.CSSProperties {
-  const { accent = GLASS.accent, interactive = false, hovered = false, radius = 20, blur = 18 } = opts;
+  // Production panel recipe (docker/ui/CLAUDE.md "Theming" rule 12): an opaque
+  // panel with a hairline border and the card shadow; interactive panels take
+  // the accent border + lifted shadow on hover. `accent` and `blur` are kept in
+  // the signature for the existing call sites; the panel no longer blurs.
+  const { accent, interactive = false, hovered = false, radius = 14 } = opts;
   const lifted = interactive && hovered;
+  const tinted = accent !== undefined && accent !== GLASS.accent;
   return {
     position: 'relative',
-    borderRadius: radius,
-    background:
-      'linear-gradient(160deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 55%, rgba(255,255,255,0.012) 100%)',
-    backdropFilter: `blur(${blur}px) saturate(160%)`,
-    WebkitBackdropFilter: `blur(${blur}px) saturate(160%)`,
-    border: `1px solid ${lifted ? hexToRgba(accent, 0.34) : 'rgba(255,255,255,0.10)'}`,
-    boxShadow: lifted
-      ? `0 24px 60px -18px rgba(0,0,0,0.66), 0 0 44px -10px ${hexToRgba(accent, 0.33)}, inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.03)`
-      : '0 14px 40px -18px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.10)',
-    transform: lifted ? 'translateY(-3px)' : 'translateY(0)',
-    transition: 'transform 0.32s cubic-bezier(0.2,0.7,0.3,1), box-shadow 0.32s ease, border-color 0.32s ease',
+    borderRadius: Math.min(radius, 14),
+    background: 'var(--t-panel-bg)',
+    border: `1px solid ${
+      lifted ? (tinted ? hexToRgba(accent, 0.4) : 'var(--t-accent-border)') : 'var(--t-line)'
+    }`,
+    boxShadow: lifted ? 'var(--t-shadow-card-hover)' : 'var(--t-shadow-card)',
+    transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
     overflow: 'hidden',
   };
 }
 
-/** Small helper — expand a #rrggbb hex into an rgba() string. */
-export function hexToRgba(hex: string, alpha: number): string {
-  const h = hex.replace('#', '');
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+/**
+ * A colour at the given opacity. Kept under its old name for the call sites;
+ * it now accepts ANY CSS colour (a `var(--t-*)` token, a hex, an rgb()), which
+ * is what lets every caller pass theme tokens.
+ */
+export function hexToRgba(color: string, alpha: number): string {
+  const pct = Math.max(0, Math.min(100, Math.round(alpha * 1000) / 10));
+  if (pct >= 100) return color;
+  return `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+}
+
+/** `${color}22`-style two-digit hex alpha suffix, for any CSS colour. */
+export function alphaHex(color: string, hexAlpha: string): string {
+  return hexToRgba(color, parseInt(hexAlpha, 16) / 255);
+}
+
+/**
+ * The readable TEXT twin of a fill token: status `*-solid` → `*-fg`, accent
+ * fills → accent text. Anything else is returned unchanged. Use it when one
+ * colour value drives both a fill and the label on top of a tinted surface.
+ */
+export function textTone(color: string): string {
+  switch (color) {
+    case 'var(--t-ok-solid)': return 'var(--t-ok-fg)';
+    case 'var(--t-warn-solid)': return 'var(--t-warn-fg)';
+    case 'var(--t-danger-solid)': return 'var(--t-danger-fg)';
+    case 'var(--t-info-solid)': return 'var(--t-info-fg)';
+    case 'var(--t-neutral-solid)': return 'var(--t-neutral-fg)';
+    case 'var(--t-accent)':
+    case 'var(--t-accent-line)':
+    case 'var(--t-accent-hover)': return 'var(--t-accent-text)';
+    default: return color;
+  }
 }

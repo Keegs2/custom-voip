@@ -56,13 +56,13 @@ export function getMimeCategory(mime: string): MimeCategory {
 /** The accent colour for a mime category (file-type icon tint). */
 export function mimeColor(cat: MimeCategory): string {
   switch (cat) {
-    case 'image':       return '#a78bfa';
-    case 'pdf':         return '#f87171';
-    case 'spreadsheet': return '#4ade80';
-    case 'video':       return '#f59e0b';
-    case 'audio':       return '#38bdf8';
-    case 'doc':         return '#60a5fa';
-    default:            return '#94a3b8';
+    case 'image':       return 'var(--t-violet)';
+    case 'pdf':         return 'var(--t-danger-solid)';
+    case 'spreadsheet': return 'var(--t-ok-solid)';
+    case 'video':       return 'var(--t-warn-solid)';
+    case 'audio':       return 'var(--t-accent-line)';
+    case 'doc':         return 'var(--t-accent-line)';
+    default:            return 'var(--t-text-dim)';
   }
 }
 

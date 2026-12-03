@@ -18,8 +18,13 @@ from pydantic import BaseModel, field_validator
 
 from db import database as db
 from db import redis_client as cache
-from auth.dependencies import require_admin, get_current_user, get_customer_filter
+from auth.dependencies import (
+    require_admin, get_current_user, get_customer_filter,
+    get_customer_entitlements, has_rcf_product, has_api_product,
+    has_trunk_product, has_voicemail, PRODUCT_NOT_ENABLED,
+)
 from services.bandwidth_client import get_all_tns, _credentials_configured
+from services import number_ownership
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +44,17 @@ DEPLOY_ENV = (os.getenv("DEPLOY_ENV", "prod").strip().lower() or "prod")
 # Pydantic models
 # ---------------------------------------------------------------------------
 
+#: Products a customer may request a number for, and the entitlement each
+#: needs (the same predicates as the server-side product gates).
+REQUESTABLE_PRODUCTS = ("rcf", "api", "trunk", "voicemail")
+_PRODUCT_ENTITLEMENT = {
+    "rcf": has_rcf_product,
+    "api": has_api_product,
+    "trunk": has_trunk_product,
+    "voicemail": has_voicemail,
+}
+
+
 class AssignRequest(BaseModel):
     customer_id: int
     product_type: str
@@ -47,7 +63,7 @@ class AssignRequest(BaseModel):
     @field_validator("product_type")
     @classmethod
     def validate_product_type(cls, v: str) -> str:
-        allowed = ("rcf", "trunk", "api", "ucaas")
+        allowed = ("rcf", "trunk", "api", "ucaas", "voicemail")
         if v not in allowed:
             raise ValueError(f"product_type must be one of {allowed}")
         return v
@@ -64,7 +80,7 @@ class NumberRequest(BaseModel):
     @field_validator("product_type")
     @classmethod
     def validate_product_type(cls, v: str) -> str:
-        allowed = ("rcf", "trunk", "api")
+        allowed = REQUESTABLE_PRODUCTS
         if v not in allowed:
             raise ValueError(f"product_type must be one of {allowed}")
         return v
@@ -242,18 +258,34 @@ async def get_inventory(
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
 ):
-    """Return the full DID inventory with filters and pagination. Admin only."""
-    query = """
-        SELECT d.*,
-               d.allocated_env,
-               c.name AS customer_name,
-               u.name AS assigned_by_name,
-               COUNT(*) OVER() AS total_count
-          FROM did_inventory d
-          LEFT JOIN customers c ON d.customer_id = c.id
-          LEFT JOIN users u ON d.assigned_by = u.id
-         WHERE 1=1
-    """
+    """Return the full DID inventory with filters and pagination. Admin only.
+
+    Replica mode (INVENTORY_READ_URL set): ONLY ``did_inventory`` is read from
+    the replica. ``customers`` / ``users`` on a replica are another
+    environment's tenants, so they are never joined there — the names are
+    returned as null and the ids are that environment's ids."""
+    if db.inventory_is_separate():
+        query = """
+            SELECT d.*,
+                   d.allocated_env,
+                   NULL::text AS customer_name,
+                   NULL::text AS assigned_by_name,
+                   COUNT(*) OVER() AS total_count
+              FROM did_inventory d
+             WHERE 1=1
+        """
+    else:
+        query = """
+            SELECT d.*,
+                   d.allocated_env,
+                   c.name AS customer_name,
+                   u.name AS assigned_by_name,
+                   COUNT(*) OVER() AS total_count
+              FROM did_inventory d
+              LEFT JOIN customers c ON d.customer_id = c.id
+              LEFT JOIN users u ON d.assigned_by = u.id
+             WHERE 1=1
+        """
     values = []
     idx = 1
 
@@ -619,6 +651,8 @@ async def assign_did(
                 e164,
             )
 
+    await _clear_release_request(e164)
+
     # Invalidate relevant caches
     await cache.cache_delete("bandwidth:tns")
 
@@ -675,6 +709,12 @@ async def unassign_did(
                 await conn.execute("DELETE FROM api_dids WHERE did = $1", e164)
             elif product_type == "trunk":
                 await conn.execute("DELETE FROM trunk_dids WHERE did = $1", e164)
+            elif product_type == "voicemail":
+                await conn.execute(
+                    "DELETE FROM voicemail_box_bindings "
+                    "WHERE binding_type = 'dedicated_did' AND did = $1",
+                    e164,
+                )
 
             # Reset did_inventory
             now = datetime.now(timezone.utc)
@@ -695,6 +735,8 @@ async def unassign_did(
                 now,
                 e164,
             )
+
+    await _clear_release_request(e164)
 
     # Invalidate caches
     if inv["product_type"] == "rcf":
@@ -788,7 +830,11 @@ async def get_available(
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ):
-    """Browse available DIDs. Accessible by any authenticated user."""
+    """Browse available DIDs. Accessible by any authenticated user.
+
+    Reads ``did_inventory`` only. In replica mode (INVENTORY_READ_URL set) the
+    inventory is shared between environments, so only numbers allocated to
+    THIS environment are offered."""
     query = """
         SELECT did, city, state, rate_center,
                COUNT(*) OVER() AS total_count
@@ -797,6 +843,11 @@ async def get_available(
     """
     values = []
     idx = 1
+
+    if db.inventory_is_separate():
+        query += f" AND allocated_env = ${idx}"
+        values.append(DEPLOY_ENV)
+        idx += 1
 
     if state is not None:
         query += f" AND state = ${idx}"
@@ -838,6 +889,36 @@ async def get_available(
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
+# did_inventory.release_requested_at arrives with init/46_did_release_request.sql,
+# which is applied by hand on an existing database. True is cached for good; a
+# False answer is re-checked after a minute so applying the script later needs
+# no API restart.
+_release_columns = {"present": False, "checked_at": 0.0}
+_RELEASE_COLUMNS_RECHECK_SECONDS = 60.0
+
+
+async def _has_release_columns() -> bool:
+    import time
+    if _release_columns["present"]:
+        return True
+    now = time.monotonic()
+    if _release_columns["checked_at"] and \
+            now - _release_columns["checked_at"] < _RELEASE_COLUMNS_RECHECK_SECONDS:
+        return False
+    try:
+        row = await db.fetch_one(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = 'did_inventory' "
+            "AND column_name = 'release_requested_at'"
+        )
+        _release_columns["present"] = row is not None
+    except Exception:
+        logger.debug("release-request column probe failed", exc_info=True)
+        _release_columns["present"] = False
+    _release_columns["checked_at"] = now
+    return _release_columns["present"]
+
+
 @router.get("/my")
 async def get_my_numbers(
     user: dict = Depends(get_current_user),
@@ -845,22 +926,41 @@ async def get_my_numbers(
 ):
     """Get all DIDs assigned to the current user's customer. Any authenticated user.
 
+    Each row: ``did, product_type, status, city, state, assigned_at, notes,
+    customer_id, customer_name, release_requested_at`` (the last is the time
+    the customer asked for the number to be released, or null).
+
     Uses a UNION query so that even if did_inventory hasn't been synced/reconciled
     yet, customers still see their real numbers from the product tables
     (rcf_numbers, api_dids, trunk_dids).
+
+    ALWAYS reads the PRIMARY. "My numbers" are this environment's tenant rows
+    (customers, rcf_numbers, api_dids, trunk_dids, and the local ownership in
+    did_inventory); on a shared inventory replica the same customer id belongs
+    to a DIFFERENT environment's customer, so joining tenant tables there
+    would show one customer another customer's numbers.
     """
+    # ``release_requested_at`` (init/46) is included when the column exists;
+    # on a database where that script is not applied yet the key is still
+    # present and null, so the response shape never changes.
+    release_col = (
+        "d.release_requested_at" if await _has_release_columns() else "NULL::timestamptz"
+    )
+
     customer_id = customer_filter
     if customer_id is None:
         # Admin: show all assigned DIDs from did_inventory + product tables
-        # Read-only: inventory/ownership reads go to the inventory pool.
-        rows = await db.fetch_all_inventory(
-            """
+        # (primary — see the docstring).
+        rows = await db.fetch_all(
+            f"""
             SELECT did, product_type, status, city, state,
-                   assigned_at, notes, customer_id, customer_name
+                   assigned_at, notes, customer_id, customer_name,
+                   release_requested_at
               FROM (
                 SELECT d.did, d.product_type, d.status, d.city, d.state,
                        d.assigned_at, d.notes, d.customer_id,
-                       c.name AS customer_name
+                       c.name AS customer_name,
+                       {release_col} AS release_requested_at
                   FROM did_inventory d
                   LEFT JOIN customers c ON d.customer_id = c.id
                  WHERE d.status IN ('assigned', 'reserved')
@@ -869,7 +969,8 @@ async def get_my_numbers(
                        NULL AS city, NULL AS state,
                        r.created_at AS assigned_at, NULL AS notes,
                        r.customer_id,
-                       c.name AS customer_name
+                       c.name AS customer_name,
+                       NULL::timestamptz AS release_requested_at
                   FROM rcf_numbers r
                   JOIN customers c ON r.customer_id = c.id
                  WHERE r.did NOT IN (
@@ -880,7 +981,8 @@ async def get_my_numbers(
                        NULL AS city, NULL AS state,
                        a.created_at AS assigned_at, NULL AS notes,
                        a.customer_id,
-                       c.name AS customer_name
+                       c.name AS customer_name,
+                       NULL::timestamptz AS release_requested_at
                   FROM api_dids a
                   JOIN customers c ON a.customer_id = c.id
                  WHERE a.did NOT IN (
@@ -891,7 +993,8 @@ async def get_my_numbers(
                        NULL AS city, NULL AS state,
                        t.created_at AS assigned_at, NULL AS notes,
                        t.customer_id,
-                       c.name AS customer_name
+                       c.name AS customer_name,
+                       NULL::timestamptz AS release_requested_at
                   FROM trunk_dids td
                   JOIN sip_trunks t ON td.trunk_id = t.id
                   JOIN customers c ON t.customer_id = c.id
@@ -904,15 +1007,16 @@ async def get_my_numbers(
             """
         )
     else:
-        # Read-only: inventory/ownership reads go to the inventory pool.
-        rows = await db.fetch_all_inventory(
-            """
+        rows = await db.fetch_all(
+            f"""
             SELECT did, product_type, status, city, state,
-                   assigned_at, notes, customer_id, customer_name
+                   assigned_at, notes, customer_id, customer_name,
+                   release_requested_at
               FROM (
                 SELECT d.did, d.product_type, d.status, d.city, d.state,
                        d.assigned_at, d.notes, d.customer_id,
-                       c.name AS customer_name
+                       c.name AS customer_name,
+                       {release_col} AS release_requested_at
                   FROM did_inventory d
                   LEFT JOIN customers c ON d.customer_id = c.id
                  WHERE d.customer_id = $1
@@ -922,7 +1026,8 @@ async def get_my_numbers(
                        NULL AS city, NULL AS state,
                        r.created_at AS assigned_at, NULL AS notes,
                        r.customer_id,
-                       c.name AS customer_name
+                       c.name AS customer_name,
+                       NULL::timestamptz AS release_requested_at
                   FROM rcf_numbers r
                   JOIN customers c ON r.customer_id = c.id
                  WHERE r.customer_id = $1
@@ -934,7 +1039,8 @@ async def get_my_numbers(
                        NULL AS city, NULL AS state,
                        a.created_at AS assigned_at, NULL AS notes,
                        a.customer_id,
-                       c.name AS customer_name
+                       c.name AS customer_name,
+                       NULL::timestamptz AS release_requested_at
                   FROM api_dids a
                   JOIN customers c ON a.customer_id = c.id
                  WHERE a.customer_id = $1
@@ -946,7 +1052,8 @@ async def get_my_numbers(
                        NULL AS city, NULL AS state,
                        t.created_at AS assigned_at, NULL AS notes,
                        t.customer_id,
-                       c.name AS customer_name
+                       c.name AS customer_name,
+                       NULL::timestamptz AS release_requested_at
                   FROM trunk_dids td
                   JOIN sip_trunks t ON td.trunk_id = t.id
                   JOIN customers c ON t.customer_id = c.id
@@ -963,60 +1070,55 @@ async def get_my_numbers(
     return [dict(r) for r in rows]
 
 
+#: A customer may hold at most this many pending (reserved) number requests.
+MAX_RESERVED_PER_CUSTOMER = number_ownership.MAX_RESERVED_PER_CUSTOMER
+
+
 @router.post("/{did}/request")
 async def request_number(
     did: str,
     body: NumberRequest,
     user: dict = Depends(get_current_user),
 ):
-    """Customer requests a number. Changes status to 'reserved'.
+    """Customer requests a number (contract C6). The row becomes ``reserved``.
 
-    Admin reviews and approves (via /assign) or the system auto-approves.
+    Body: ``{"product_type": "rcf"|"api"|"trunk"|"voicemail", "notes"?: str}``.
+    The customer must have that product (403 ``product_not_enabled``
+    otherwise — the same rule as the product's own routes).
+
+    A reserved number is a REQUEST: it cannot be used by any product until an
+    administrator assigns it (``status = 'assigned'``, via /assign). The UI
+    shows it as "Pending approval". A customer may hold at most
+    ``MAX_RESERVED_PER_CUSTOMER`` pending requests (429 beyond that).
     """
     e164 = _normalize_did(did)
+    if not E164_PATTERN.match(e164):
+        raise HTTPException(status_code=422, detail="Not a valid phone number")
     user_id = int(user["sub"])
     customer_id = user.get("customer_id")
 
-    if customer_id is None and user.get("role") != "admin":
+    if customer_id is None:
         raise HTTPException(
             status_code=400,
             detail="User is not associated with a customer account",
         )
+    customer_id = int(customer_id)
 
-    # Verify the DID is available
-    inv = await db.fetch_one(
-        "SELECT id, status FROM did_inventory WHERE did = $1",
-        e164,
-    )
-    if not inv:
-        raise HTTPException(status_code=404, detail=f"DID {e164} not found in inventory")
-    if inv["status"] != "available":
-        raise HTTPException(
-            status_code=409,
-            detail=f"DID {e164} is not available (current status: {inv['status']})",
-        )
+    # The number is requested FOR a product, so the customer must have that
+    # product (the same predicate as the product's own gate). Admins are not
+    # customers; they assign numbers with /assign.
+    if user.get("role") != "admin":
+        entitlements = await get_customer_entitlements(customer_id)
+        if not _PRODUCT_ENTITLEMENT[body.product_type](entitlements):
+            raise HTTPException(status_code=403, detail=PRODUCT_NOT_ENABLED)
 
-    # Reserve the DID for this customer
-    now = datetime.now(timezone.utc)
-    await db.execute(
-        """
-        UPDATE did_inventory
-           SET customer_id = $1,
-               product_type = $2,
-               status = 'reserved',
-               assigned_at = $3,
-               assigned_by = $4,
-               notes = $5,
-               updated_at = $3
-         WHERE did = $6 AND status = 'available'
-        """,
-        customer_id,
-        body.product_type,
-        now,
-        user_id,
-        body.notes or f"Requested by user {user.get('email', user_id)}",
-        e164,
-    )
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await number_ownership.reserve_number(
+                conn, e164, customer_id, body.product_type, user_id,
+                body.notes or f"Requested by user {user.get('email', user_id)}",
+            )
 
     logger.info(
         "DID requested: did=%s, customer_id=%s, product=%s, user=%d",
@@ -1029,4 +1131,83 @@ async def request_number(
         "customer_id": customer_id,
         "product_type": body.product_type,
         "message": "Number reserved. An administrator will review and complete the assignment.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Release request (customer asks; an administrator releases)
+# ---------------------------------------------------------------------------
+
+async def _clear_release_request(e164: str) -> None:
+    """Best-effort: a number that was just assigned or unassigned has no
+    pending release request any more. Tolerates a database that does not have
+    the columns yet (init/46_did_release_request.sql not applied)."""
+    try:
+        await db.execute(
+            "UPDATE did_inventory SET release_requested_at = NULL, release_requested_by = NULL "
+            "WHERE did = $1::text AND release_requested_at IS NOT NULL",
+            e164,
+        )
+    except Exception:
+        logger.debug("release-request columns not available; nothing cleared", exc_info=True)
+
+
+@router.post("/{did}/release-request", status_code=202)
+async def request_number_release(
+    did: str,
+    user: dict = Depends(get_current_user),
+    customer_filter: int | None = Depends(get_customer_filter),
+):
+    """Ask for a number to be released. → 202 ``{"status": "release_requested"}``.
+
+    * Writer role (a ``readonly`` login is refused by the router gate).
+    * The number must be ASSIGNED to the caller's customer; anything else
+      (another customer's, reserved, unknown) is 404 — existence is not leaked.
+    * It does NOT unassign anything. The number keeps working; the request is
+      recorded on the inventory row (``release_requested_at`` /
+      ``release_requested_by``) for an administrator, who releases the number
+      with ``POST /numbers/{did}/unassign``.
+    * Idempotent: asking again keeps the first request time and still
+      returns 202.
+
+    Response: ``{"status": "release_requested", "did": "+1…",
+    "release_requested_at": "<timestamp>"}``.
+    """
+    e164 = _normalize_did(did)
+    if not E164_PATTERN.match(e164):
+        raise HTTPException(status_code=422, detail="Not a valid phone number")
+    user_id = int(user["sub"])
+
+    try:
+        row = await db.fetch_one(
+            """
+            UPDATE did_inventory
+               SET release_requested_at = COALESCE(release_requested_at, NOW()),
+                   release_requested_by = COALESCE(release_requested_by, $3::int),
+                   updated_at = NOW()
+             WHERE did = $1::text
+               AND status = 'assigned'
+               AND customer_id IS NOT NULL
+               AND ($2::int IS NULL OR customer_id = $2::int)
+            RETURNING did, release_requested_at
+            """,
+            e164, customer_filter, user_id,
+        )
+    except Exception as exc:
+        # asyncpg UndefinedColumnError: init/46_did_release_request.sql is not
+        # applied on this database yet.
+        if type(exc).__name__ == "UndefinedColumnError":
+            logger.error("release-request: did_inventory.release_requested_at is missing "
+                         "(apply docker/postgres/init/46_did_release_request.sql)")
+            raise HTTPException(status_code=503,
+                                detail="Release requests are not available yet")
+        raise
+    if not row:
+        raise HTTPException(status_code=404, detail="Number not found")
+
+    logger.info("DID release requested: did=%s by_user=%d", e164, user_id)
+    return {
+        "status": "release_requested",
+        "did": row["did"],
+        "release_requested_at": row["release_requested_at"],
     }

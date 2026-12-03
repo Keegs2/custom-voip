@@ -1,4 +1,4 @@
-import { apiRequest } from './client';
+import { ApiError, apiRequest, getAuthToken, handleUnauthorized } from './client';
 import { validateUpload, CHAT_ATTACHMENT_CONSTRAINTS } from '../lib/uploadValidation';
 import type { Attachment, Conversation, Message } from '../types/chat';
 
@@ -57,18 +57,11 @@ export async function sendMessage(
 }
 
 /**
- * Edit an existing message.
+ * Edit an existing message (sender only). Contract C6: `PUT /chat/messages/{id}`.
+ * The other participants receive a `message_edited` event over the chat socket.
  */
-export async function editMessage(
-  conversationId: number,
-  messageId: number,
-  content: string,
-): Promise<Message> {
-  return apiRequest<Message>(
-    'PATCH',
-    `/chat/conversations/${conversationId}/messages/${messageId}`,
-    { content },
-  );
+export async function editMessage(messageId: number, content: string): Promise<Message> {
+  return apiRequest<Message>('PUT', `/chat/messages/${messageId}`, { content });
 }
 
 /**
@@ -106,9 +99,18 @@ export async function getUnreadCount(): Promise<number> {
 }
 
 /**
- * Upload a file attachment. Returns the stored Attachment record with a URL.
+ * Upload a file into a conversation. Contract C6:
+ * `POST /chat/upload?conversation_id=<id>`, multipart field `file`.
+ *
+ * Without `messageId` the server creates the file/image message itself; with
+ * it, the attachment is linked to that message (which must belong to the same
+ * conversation — the server rejects anything else).
  */
-export async function uploadFile(file: File): Promise<Attachment> {
+export async function uploadFile(
+  conversationId: number,
+  file: File,
+  messageId?: number,
+): Promise<Attachment> {
   // Client-side guard mirroring the server: reject oversized or disallowed
   // attachments before sending. The server remains the source of truth.
   const validation = validateUpload(file, CHAT_ATTACHMENT_CONSTRAINTS);
@@ -116,11 +118,15 @@ export async function uploadFile(file: File): Promise<Attachment> {
     throw new Error(validation.error);
   }
 
-  const token = localStorage.getItem('auth_token');
+  const query = new URLSearchParams({ conversation_id: String(conversationId) });
+  if (messageId !== undefined) query.set('message_id', String(messageId));
+  const path = `/chat/upload?${query.toString()}`;
+
+  const token = getAuthToken();
   const formData = new FormData();
   formData.append('file', file);
 
-  const response = await fetch('/api/chat/attachments', {
+  const response = await fetch(`/api${path}`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -129,9 +135,19 @@ export async function uploadFile(file: File): Promise<Attachment> {
     body: formData,
   });
 
+  if (response.status === 401 && handleUnauthorized(path, token !== null)) {
+    throw new ApiError(401, 'Session expired. Please sign in again.');
+  }
+
   if (!response.ok) {
-    const text = await response.text().catch(() => 'Upload failed');
-    throw new Error(text);
+    let detail = `Upload failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body.detail === 'string') detail = body.detail;
+    } catch {
+      /* non-JSON error body — keep the status message */
+    }
+    throw new ApiError(response.status, detail);
   }
 
   return response.json() as Promise<Attachment>;
