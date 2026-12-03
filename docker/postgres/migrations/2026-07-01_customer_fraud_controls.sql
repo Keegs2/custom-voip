@@ -1,3 +1,8 @@
+-- INIT TWIN: docker/postgres/init/36_customer_fraud_controls.sql
+-- A fresh database applies that file automatically (init/ runs on first
+-- initdb). This migration is kept for existing databases and for its notes;
+-- both files hold the same idempotent statements.
+--
 -- Migration: RCF fraud controls on `customers`
 -- ============================================================================
 -- Adds two per-customer fraud-control columns that the FreeSWITCH RCF call path

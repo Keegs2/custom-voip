@@ -15,6 +15,37 @@ _E164_RE = re.compile(r"^\+[1-9]\d{6,14}$")
 
 from db import database as db
 from auth.dependencies import get_current_user, require_admin, get_customer_filter
+from services import number_ownership
+from services import sip_credentials
+
+# A forward destination reaches the FreeSWITCH dial string, so it is digits
+# only (an extension or an E.164 / NANP number) — contract C4.
+_FORWARD_RE = re.compile(r"^\+?[0-9]{2,15}\Z", re.ASCII)
+# Display names become a channel variable and directory XML: no characters
+# FreeSWITCH expands or splits on.
+_DISPLAY_NAME_FORBIDDEN = set("${}`|[],;<>\"'\\")
+
+
+def _validate_forward(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    v = v.strip()
+    if v == "":
+        return ""
+    if not _FORWARD_RE.match(v):
+        raise ValueError("Forward destination must be digits (optionally starting with +)")
+    return v
+
+
+def _validate_display_name(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    v = v.strip()
+    if len(v) > 64:
+        raise ValueError("Display name is too long (max 64 characters)")
+    if any(ch in _DISPLAY_NAME_FORBIDDEN or ord(ch) < 32 or ord(ch) == 127 for ch in v):
+        raise ValueError("Display name contains characters that are not allowed")
+    return v
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +63,8 @@ class ExtensionCreate(BaseModel):
     display_name: Optional[str] = None
     assigned_did: Optional[str] = None
     voicemail_enabled: bool = True
-    voicemail_pin: str = "1234"
+    # No shared default: when omitted the API generates a random 6-digit PIN.
+    voicemail_pin: Optional[str] = None
     dnd: bool = False
     forward_on_busy: Optional[str] = None
     forward_on_no_answer: Optional[str] = None
@@ -56,7 +88,9 @@ class ExtensionCreate(BaseModel):
 
     @field_validator("voicemail_pin")
     @classmethod
-    def validate_pin(cls, v: str) -> str:
+    def validate_pin(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return None
         if not v.isdigit() or len(v) < 4 or len(v) > 10:
             raise ValueError("Voicemail PIN must be 4-10 digits")
         return v
@@ -67,6 +101,16 @@ class ExtensionCreate(BaseModel):
         if v < 5 or v > 120:
             raise ValueError("Forward timeout must be between 5 and 120 seconds")
         return v
+
+    @field_validator("forward_on_busy", "forward_on_no_answer")
+    @classmethod
+    def validate_forward(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_forward(v) or None
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_display_name(v)
 
 
 class ExtensionUpdate(BaseModel):
@@ -114,6 +158,67 @@ class ExtensionUpdate(BaseModel):
         if v is not None and v not in ("active", "disabled"):
             raise ValueError("Status must be 'active' or 'disabled'")
         return v
+
+    @field_validator("forward_on_busy", "forward_on_no_answer")
+    @classmethod
+    def validate_forward(cls, v: Optional[str]) -> Optional[str]:
+        # "" clears the forward (stored NULL).
+        out = _validate_forward(v)
+        return None if out == "" else out
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_display_name(v)
+
+
+#: Fields a tenant user may change on THEIR OWN extension. Everything else
+#: (who the extension belongs to, its number, its status) is administration.
+#: ``sip_password`` is not updatable through PUT by anyone (contract C1).
+_SELF_SERVICE_FIELDS = frozenset({
+    "display_name", "dnd", "forward_on_busy", "forward_on_no_answer",
+    "forward_timeout", "voicemail_enabled", "voicemail_pin",
+})
+
+_UPDATE_CASTS = {
+    "user_id": "::int", "display_name": "::text", "assigned_did": "::text",
+    "voicemail_enabled": "::bool", "voicemail_pin": "::text", "dnd": "::bool",
+    "forward_on_busy": "::text", "forward_on_no_answer": "::text",
+    "forward_timeout": "::int", "status": "::text",
+}
+
+
+async def _require_customer_user(user_id: int, customer_id: int) -> None:
+    """``user_id`` must be a user of ``customer_id`` (400 otherwise)."""
+    user_row = await db.fetch_one(
+        "SELECT id, customer_id FROM users WHERE id = $1::int", user_id
+    )
+    if not user_row:
+        raise HTTPException(status_code=400, detail="User not found")
+    if user_row["customer_id"] != customer_id:
+        raise HTTPException(
+            status_code=400,
+            detail="User does not belong to the specified customer",
+        )
+
+
+async def _require_assignable_did(did: str, customer_id: int,
+                                  exclude_extension_id: int | None = None) -> None:
+    """An extension's caller ID must be an inventory number ASSIGNED to the
+    extension's customer (a merely requested/reserved number, another
+    customer's number, or a number that is not in inventory is refused), and
+    it may be on only one extension."""
+    await number_ownership.require_assigned(did, customer_id, is_admin=False)
+    did_conflict = await db.fetch_one(
+        "SELECT id, extension FROM extensions WHERE assigned_did = $1::text "
+        "AND ($2::int IS NULL OR id <> $2::int)",
+        did, exclude_extension_id,
+    )
+    if did_conflict:
+        raise HTTPException(
+            status_code=409,
+            detail=f"DID {did} is already assigned to extension {did_conflict['extension']}",
+        )
 
 
 class AutoProvisionRequest(BaseModel):
@@ -248,11 +353,14 @@ async def get_extension(
     extension_id: int,
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    """Get a single extension with full details."""
+    """Get a single extension with full details.
+
+    Credentials are never part of a read: neither the voicemail PIN nor the
+    SIP password is returned (contract C1)."""
     query = """
         SELECT e.id, e.extension, e.user_id, e.customer_id, e.display_name,
                e.assigned_did,
-               e.voicemail_enabled, e.voicemail_pin, e.dnd,
+               e.voicemail_enabled, e.dnd,
                e.forward_on_busy, e.forward_on_no_answer, e.forward_timeout,
                e.status, e.created_at,
                u.name AS user_name, u.email AS user_email,
@@ -302,35 +410,26 @@ async def create_extension(
 
     # Validate user_id belongs to the same customer if provided
     if body.user_id is not None:
-        user_row = await db.fetch_one(
-            "SELECT id, customer_id FROM users WHERE id = $1", body.user_id
-        )
-        if not user_row:
-            raise HTTPException(status_code=400, detail="User not found")
-        if user_row["customer_id"] != body.customer_id:
-            raise HTTPException(
-                status_code=400,
-                detail="User does not belong to the specified customer",
-            )
+        await _require_customer_user(body.user_id, body.customer_id)
 
-    # Validate assigned_did uniqueness (nicer error than a DB constraint violation)
+    # The caller ID must be an inventory number ASSIGNED to this customer.
     if body.assigned_did is not None:
-        did_conflict = await db.fetch_one(
-            "SELECT id, extension FROM extensions WHERE assigned_did = $1",
-            body.assigned_did,
-        )
-        if did_conflict:
-            raise HTTPException(
-                status_code=409,
-                detail=f"DID {body.assigned_did} is already assigned to extension {did_conflict['extension']}",
-            )
+        await _require_assignable_did(body.assigned_did, body.customer_id)
+
+    # Credentials are generated here, never defaulted: a random SIP password
+    # (>= 32 chars, never the PIN) and, when no PIN was supplied, a random
+    # 6-digit voicemail PIN.
+    generated_pin = body.voicemail_pin is None
+    voicemail_pin = body.voicemail_pin or sip_credentials.generate_voicemail_pin()
 
     row = await db.fetch_one(
         """INSERT INTO extensions
                (extension, user_id, customer_id, display_name, assigned_did,
                 voicemail_enabled, voicemail_pin, dnd,
-                forward_on_busy, forward_on_no_answer, forward_timeout)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                forward_on_busy, forward_on_no_answer, forward_timeout,
+                sip_password)
+           VALUES ($1::text, $2::int, $3::int, $4::text, $5::text, $6::bool,
+                   $7::text, $8::bool, $9::text, $10::text, $11::int, $12::text)
            RETURNING id, extension, user_id, customer_id, display_name,
                      assigned_did, voicemail_enabled, dnd, status, created_at""",
         body.extension,
@@ -339,13 +438,28 @@ async def create_extension(
         body.display_name,
         body.assigned_did,
         body.voicemail_enabled,
-        body.voicemail_pin,
+        voicemail_pin,
         body.dnd,
         body.forward_on_busy,
         body.forward_on_no_answer,
         body.forward_timeout,
+        sip_credentials.generate_sip_password(),
     )
-    return dict(row)
+    out = dict(row)
+    if generated_pin:
+        # Shown ONCE, to the administrator who created the extension. It is
+        # not returned by any read; the owner can change it.
+        out["initial_voicemail_pin"] = voicemail_pin
+    return out
+
+
+_AUTO_PROVISION_INSERT = """
+    INSERT INTO extensions (extension, user_id, customer_id, display_name,
+                            voicemail_enabled, status, voicemail_pin, sip_password)
+    VALUES ($1::text, $2::int, $3::int, $4::text, true, 'active', $5::text, $6::text)
+    ON CONFLICT (customer_id, extension) DO NOTHING
+    RETURNING id, extension, user_id, customer_id, display_name, status, created_at
+"""
 
 
 @router.post("/auto-provision", status_code=201)
@@ -370,7 +484,7 @@ async def auto_provision_extensions(
         raise HTTPException(status_code=404, detail="Customer not found")
 
     has_ucaas = (
-        cust["account_type"] == "ucaas"
+        cust["account_type"] in ("ucaas", "hybrid")
         or bool(cust.get("ucaas_enabled"))
     )
     if not has_ucaas:
@@ -403,29 +517,28 @@ async def auto_provision_extensions(
     provisioned = []
     for user_row in users_without_ext:
         ext_str = str(next_ext_num)
+        # Each extension gets its OWN random 6-digit PIN (never a shared
+        # default) and its own random SIP password.
+        pin = sip_credentials.generate_voicemail_pin()
         # Use ON CONFLICT to gracefully handle races
         row = await db.fetch_one(
-            """INSERT INTO extensions (extension, user_id, customer_id, display_name, voicemail_enabled, status)
-               VALUES ($1, $2, $3, $4, true, 'active')
-               ON CONFLICT (customer_id, extension) DO NOTHING
-               RETURNING id, extension, user_id, customer_id, display_name, status, created_at""",
+            _AUTO_PROVISION_INSERT,
             ext_str, user_row["id"], body.customer_id, user_row["name"],
+            pin, sip_credentials.generate_sip_password(),
         )
         if row:
-            provisioned.append(dict(row))
+            provisioned.append({**dict(row), "initial_voicemail_pin": pin})
             next_ext_num += 1
         else:
             # Conflict — skip ahead and retry this user
             next_ext_num += 1
             row = await db.fetch_one(
-                """INSERT INTO extensions (extension, user_id, customer_id, display_name, voicemail_enabled, status)
-                   VALUES ($1, $2, $3, $4, true, 'active')
-                   ON CONFLICT (customer_id, extension) DO NOTHING
-                   RETURNING id, extension, user_id, customer_id, display_name, status, created_at""",
+                _AUTO_PROVISION_INSERT,
                 str(next_ext_num), user_row["id"], body.customer_id, user_row["name"],
+                pin, sip_credentials.generate_sip_password(),
             )
             if row:
-                provisioned.append(dict(row))
+                provisioned.append({**dict(row), "initial_voicemail_pin": pin})
                 next_ext_num += 1
 
     logger.info(
@@ -443,54 +556,70 @@ async def auto_provision_extensions(
 async def update_extension(
     extension_id: int,
     body: ExtensionUpdate,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
     """Update extension settings.
 
-    Non-admin users can only update extensions within their own customer.
+    * A platform admin may change any field of any extension.
+    * A tenant user (writer role — ``readonly`` is refused by the router gate)
+      may change only THEIR OWN extension, and only its self-service fields
+      (display name, DND, forwards, voicemail on/off, voicemail PIN). Who an
+      extension belongs to, its caller ID and its status are administration.
+    * The SIP password cannot be set here by anyone; an admin rotates it with
+      ``POST /extensions/{id}/rotate-sip-password``.
     """
-    # Verify extension exists and is accessible
-    check_query = "SELECT id, customer_id FROM extensions WHERE id = $1"
-    check_values: list = [extension_id]
-    if customer_filter is not None:
-        check_query += " AND customer_id = $2"
-        check_values.append(customer_filter)
-
-    existing = await db.fetch_one(check_query, *check_values)
+    is_admin = customer_filter is None
+    existing = await db.fetch_one(
+        "SELECT id, customer_id, user_id FROM extensions WHERE id = $1::int "
+        "AND ($2::int IS NULL OR customer_id = $2::int)",
+        extension_id, customer_filter,
+    )
     if not existing:
         raise HTTPException(status_code=404, detail="Extension not found")
 
-    # Validate assigned_did uniqueness if being changed
     update_data = body.model_dump(exclude_unset=True)
-    if "assigned_did" in update_data and update_data["assigned_did"] is not None:
-        did_conflict = await db.fetch_one(
-            "SELECT id, extension FROM extensions WHERE assigned_did = $1 AND id != $2",
-            update_data["assigned_did"],
-            extension_id,
-        )
-        if did_conflict:
+    if not update_data:
+        raise HTTPException(status_code=400, detail="No fields to update")
+
+    if not is_admin:
+        if existing["user_id"] is None or int(existing["user_id"]) != int(user["sub"]):
             raise HTTPException(
-                status_code=409,
-                detail=f"DID {update_data['assigned_did']} is already assigned to extension {did_conflict['extension']}",
+                status_code=403, detail="You can only change your own extension"
+            )
+        forbidden = sorted(set(update_data) - _SELF_SERVICE_FIELDS)
+        if forbidden:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Only an administrator can change: {', '.join(forbidden)}",
             )
 
-    # Build dynamic UPDATE
+    if update_data.get("user_id") is not None:
+        await _require_customer_user(update_data["user_id"], existing["customer_id"])
+
+    if update_data.get("assigned_did") is not None:
+        await _require_assignable_did(
+            update_data["assigned_did"], existing["customer_id"], extension_id
+        )
+
+    if "voicemail_pin" in update_data and update_data["voicemail_pin"] is None:
+        raise HTTPException(status_code=400, detail="Voicemail PIN cannot be empty")
+
+    # Build dynamic UPDATE (field names come from the Pydantic model only)
     updates: list[str] = []
     values: list = []
     idx = 1
 
     for field, value in update_data.items():
-        updates.append(f"{field} = ${idx}")
+        updates.append(f"{field} = ${idx}{_UPDATE_CASTS[field]}")
         values.append(value)
         idx += 1
 
-    if not updates:
-        raise HTTPException(status_code=400, detail="No fields to update")
-
     values.append(extension_id)
+    values.append(existing["customer_id"])
     query = f"""
         UPDATE extensions SET {', '.join(updates)}
-        WHERE id = ${idx}
+        WHERE id = ${idx}::int AND customer_id = ${idx + 1}::int
         RETURNING id, extension, user_id, customer_id, display_name,
                   assigned_did, voicemail_enabled, dnd, forward_on_busy,
                   forward_on_no_answer, forward_timeout, status, created_at
@@ -499,6 +628,20 @@ async def update_extension(
     if not row:
         raise HTTPException(status_code=404, detail="Extension not found")
     return dict(row)
+
+
+@router.post("/{extension_id}/rotate-sip-password")
+async def rotate_sip_password(
+    extension_id: int,
+    admin: dict = Depends(require_admin),
+):
+    """Regenerate the extension's SIP password (admin only). The new value is
+    NOT returned: the softphone fetches it from ``GET /webrtc/credentials``."""
+    if not await sip_credentials.rotate_sip_password(extension_id):
+        raise HTTPException(status_code=404, detail="Extension not found")
+    logger.info("SIP password rotated for extension id=%s by admin user %s",
+                extension_id, admin.get("sub"))
+    return {"rotated": True}
 
 
 @router.delete("/{extension_id}")

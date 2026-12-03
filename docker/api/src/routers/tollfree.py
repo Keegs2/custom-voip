@@ -555,28 +555,45 @@ async def _submit_cr_adapter(tfn: str, cr_data, resp_org_id: Optional[str]) -> d
 async def submit_cr(tfn: str, admin: dict = Depends(require_admin)):
     """Submit the TFN's Customer Record to the controlling RespOrg. Admin only.
 
-    With the adapter off (default) this records local workflow intent
-    ('pending') and returns without any external call.
+    HONEST STUB: there is no live RespOrg adapter in this build. With the
+    adapter off (the default) NOTHING is sent anywhere: the record is only
+    marked ``pending`` locally and the response says so —
+    ``"simulated": true, "submitted": false``. ``cr_last_submitted_at`` is
+    stamped only by a real submission, so it is not touched here.
     """
     row = await _get_owned_tfn(tfn, None)   # admin scope
 
     adapter = await _submit_cr_adapter(row["tfn"], row["cr_data"], row["resp_org_id"])
-    new_status = "submitted" if adapter.get("submitted") else "pending"
+    submitted = bool(adapter.get("submitted"))
 
-    updated = await db.fetch_one(
-        """
-        UPDATE toll_free_numbers
-           SET cr_status = $1, cr_last_submitted_at = NOW(),
-               cr_error = NULL, updated_at = NOW()
-         WHERE tfn = $2
-        RETURNING tfn, cr_status, cr_last_submitted_at, resp_org_id
-        """,
-        new_status, row["tfn"],
-    )
+    if submitted:
+        updated = await db.fetch_one(
+            """
+            UPDATE toll_free_numbers
+               SET cr_status = 'submitted', cr_last_submitted_at = NOW(),
+                   cr_error = NULL, updated_at = NOW()
+             WHERE tfn = $1::text
+            RETURNING tfn, cr_status, cr_last_submitted_at, resp_org_id
+            """,
+            row["tfn"],
+        )
+    else:
+        updated = await db.fetch_one(
+            """
+            UPDATE toll_free_numbers
+               SET cr_status = 'pending', updated_at = NOW()
+             WHERE tfn = $1::text
+            RETURNING tfn, cr_status, cr_last_submitted_at, resp_org_id
+            """,
+            row["tfn"],
+        )
     return {
         "tfn": updated["tfn"],
         "cr_status": updated["cr_status"],
         "cr_last_submitted_at": updated["cr_last_submitted_at"],
         "resp_org_id": updated["resp_org_id"],
+        "submitted": submitted,
+        # True = no external RespOrg transaction happened.
+        "simulated": not submitted,
         "adapter": adapter,
     }

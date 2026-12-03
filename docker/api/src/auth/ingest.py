@@ -1,72 +1,172 @@
-"""Shared-secret authentication for FreeSWITCH → API ingest endpoints (SEC-2).
+"""Shared-secret authentication for FreeSWITCH → API endpoints (contract C2).
 
-The media/CDR/voicemail/recording ingest endpoints are JWT-EXEMPT in the auth
-middleware because FreeSWITCH calls them without a user token. That exemption
-previously left them fully open: anyone able to reach the API could forge CDRs,
-voicemails, or recordings, and trust was derived solely from the body's
-``customer_id``. This module closes that hole with a shared secret.
+The media/CDR/voicemail/recording ingest endpoints, the hosted call-flow
+webhook and the mod_xml_curl directory are JWT-EXEMPT in the auth middleware
+because FreeSWITCH calls them without a user token. They are authenticated with
+one shared secret instead.
 
-CONTRACT (shared with the FreeSWITCH/Lua side):
+CONTRACT (shared with the FreeSWITCH/Lua side, docs/UNIFIED_REMEDIATION_CONTRACTS.md C2):
   * The API reads the secret from env ``INGEST_SHARED_SECRET``.
-  * FreeSWITCH sends it on every ingest POST as the header ``X-Ingest-Secret``.
+  * FreeSWITCH sends it on every FS → API HTTP call as the header
+    ``X-Ingest-Secret``. The two modules that cannot add a header —
+    mod_xml_curl (directory) and mod_json_cdr (CDR ingest) — send it as the
+    HTTP Basic password of the user ``freeswitch``. Both forms are accepted
+    by :func:`ingest_secret_ok`.
   * Comparison is constant-time (:func:`hmac.compare_digest`).
+  * FAIL CLOSED: when ``INGEST_SHARED_SECRET`` is unset or shorter than
+    :data:`MIN_SECRET_CHARS` characters, EVERY protected route answers 503.
+    There is no "dev mode" that lets unauthenticated calls in.
+  * The secret (and any provided header value) is never logged and never
+    returned in a REST response body.
 
-Dev fallback: when ``INGEST_SHARED_SECRET`` is unset, ingest is allowed but a
-loud warning is logged ONCE so local dev keeps working. **Production MUST set
-``INGEST_SHARED_SECRET``** (and FreeSWITCH must send the matching header), or the
-ingest endpoints stay open. This is asserted by the lessons guard and the deploy
-docs.
+Two ways to use it:
+
+    # 1. dependency (new routes)
+    @router.post("/x", dependencies=[Depends(require_ingest_secret)])
+
+    # 2. inline (existing handlers that build their own response)
+    if not ingest_secret_ok(request):
+        return ingest_auth_error()      # 503 unconfigured / 401 wrong secret
 """
-import os
+from __future__ import annotations
+
+import base64
+import binascii
 import hmac
 import logging
+import os
+from typing import Optional
 
+from fastapi import HTTPException, Request
 from fastapi.responses import ORJSONResponse
 
 logger = logging.getLogger(__name__)
 
-# Read once at import. Set per-VM in /opt/revup/.env (Services VM) in production.
-INGEST_SHARED_SECRET = os.getenv("INGEST_SHARED_SECRET", "")
-
-# Header FreeSWITCH sends the shared secret in.
+#: Header FreeSWITCH sends the shared secret in.
 INGEST_SECRET_HEADER = "X-Ingest-Secret"
 
-_warned_unset = False
+#: HTTP Basic username FreeSWITCH presents where it cannot send a custom
+#: header: mod_xml_curl (the directory) and mod_json_cdr (CDR ingest).
+INGEST_BASIC_USER = "freeswitch"
+
+#: Minimum usable length of INGEST_SHARED_SECRET (contract C2).
+MIN_SECRET_CHARS = 32
+
+_logged_unconfigured = False
+
+
+def ingest_secret() -> Optional[str]:
+    """The configured ingest secret, or None when it is unset or too short.
+
+    Read from the environment on every call (cheap) so a test or an operator
+    fixing the environment never sees a stale import-time copy."""
+    value = os.getenv("INGEST_SHARED_SECRET", "") or ""
+    if len(value) < MIN_SECRET_CHARS:
+        return None
+    return value
+
+
+def ingest_secret_configured() -> bool:
+    """True iff INGEST_SHARED_SECRET is set and long enough to be used."""
+    return ingest_secret() is not None
+
+
+def secret_matches(provided: Optional[str]) -> bool:
+    """Constant-time compare of ``provided`` with the configured secret.
+
+    False when the secret is not configured (fail closed) or ``provided`` is
+    missing. Compares bytes so a non-ASCII value is a clean mismatch, never a
+    TypeError."""
+    secret = ingest_secret()
+    if secret is None or not provided:
+        return False
+    return hmac.compare_digest(
+        provided.encode("utf-8", "surrogateescape"),
+        secret.encode("utf-8", "surrogateescape"),
+    )
+
+
+def _log_unconfigured(path: str) -> None:
+    global _logged_unconfigured
+    if not _logged_unconfigured:
+        logger.error(
+            "INGEST_SHARED_SECRET is unset or shorter than %d characters — "
+            "rejecting FreeSWITCH call to %s with 503 (fail closed). Set the "
+            "same value for the API and FreeSWITCH.",
+            MIN_SECRET_CHARS, path,
+        )
+        _logged_unconfigured = True
+
+
+def basic_secret_matches(authorization: Optional[str]) -> bool:
+    """True iff ``authorization`` is ``Basic`` for user ``freeswitch`` with the
+    ingest secret as the password (constant time, both parts always compared).
+
+    This is the form mod_xml_curl and mod_json_cdr send: neither module can add
+    a custom header. False when the secret is not configured (fail closed) or
+    the header is missing or malformed."""
+    if not authorization:
+        return False
+    scheme, _, encoded = authorization.partition(" ")
+    if scheme.lower() != "basic" or not encoded.strip():
+        return False
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return False
+    username, sep, password = decoded.partition(":")
+    if not sep:
+        return False
+    user_ok = hmac.compare_digest(
+        username.encode("utf-8"), INGEST_BASIC_USER.encode("utf-8"),
+    )
+    pass_ok = secret_matches(password)
+    return user_ok and pass_ok
 
 
 def ingest_secret_ok(request) -> bool:
-    """Return True iff the request is authorised to call an ingest endpoint.
+    """True iff the request proves it is FreeSWITCH, in either accepted form:
 
-    * Secret configured  -> constant-time compare of the ``X-Ingest-Secret``
-      header against ``INGEST_SHARED_SECRET``.
-    * Secret unset (dev) -> allow, logging a loud one-time warning. Production
-      MUST set the secret.
-    """
-    global _warned_unset
-    if not INGEST_SHARED_SECRET:
-        if not _warned_unset:
-            logger.warning(
-                "SECURITY: INGEST_SHARED_SECRET is UNSET — ingest endpoints "
-                "(/cdrs/ingest, /cdrs/ingest/bulk, /voicemail/ingest, "
-                "/recordings/ingest) are UNAUTHENTICATED. This is acceptable for "
-                "local dev ONLY. Production MUST set INGEST_SHARED_SECRET and "
-                "configure FreeSWITCH to send the X-Ingest-Secret header."
-            )
-            _warned_unset = True
+    * the ``X-Ingest-Secret`` header (Lua / curl callers), or
+    * ``Authorization: Basic`` for user ``freeswitch`` with the secret as the
+      password (mod_json_cdr, mod_xml_curl).
+
+    False when the secret is not configured (fail closed) or neither form is
+    present and correct. Pair with :func:`ingest_auth_error`."""
+    if not ingest_secret_configured():
+        _log_unconfigured(getattr(getattr(request, "url", None), "path", "?"))
+        return False
+    headers = request.headers
+    if secret_matches(headers.get(INGEST_SECRET_HEADER)):
         return True
-    provided = request.headers.get(INGEST_SECRET_HEADER, "") or ""
-    return hmac.compare_digest(provided, INGEST_SHARED_SECRET)
+    return basic_secret_matches(headers.get("authorization"))
 
 
 def ingest_auth_error() -> ORJSONResponse:
-    """Standard 401 response for an ingest call missing/with a wrong secret.
+    """Response for a rejected FreeSWITCH call.
 
-    A 401 here does NOT violate the "always 200 to avoid FS retry storms" rule:
-    that rule is about PROCESSING errors (FS sends valid data, we ack). An auth
-    failure means the caller is not the trusted FreeSWITCH (which always sends the
-    secret in production), so rejecting it is correct and never loops a real FS.
+    * 503 when the API has no usable secret configured (fail closed).
+    * 401 when the header is missing or wrong.
+
+    This does NOT violate the "always 200 to avoid FS retry storms" rule for
+    /cdrs/ingest: that rule covers PROCESSING errors (FS sent valid data, we
+    ack). A caller without the secret is not the trusted FreeSWITCH.
     """
+    if not ingest_secret_configured():
+        return ORJSONResponse(
+            status_code=503,
+            content={"status": "error", "detail": "ingest authentication is not configured"},
+        )
     return ORJSONResponse(
         status_code=401,
         content={"status": "error", "detail": "invalid or missing ingest secret"},
     )
+
+
+async def require_ingest_secret(request: Request) -> None:
+    """FastAPI dependency form: 503 when unconfigured, 401 when wrong."""
+    if ingest_secret_ok(request):
+        return
+    if not ingest_secret_configured():
+        raise HTTPException(status_code=503, detail="ingest authentication is not configured")
+    raise HTTPException(status_code=401, detail="invalid or missing ingest secret")

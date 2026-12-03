@@ -5,6 +5,7 @@ search, and usage statistics. Files are stored on disk under
 /data/shared-documents/{customer_id}/ with UUID-prefixed filenames
 to prevent collisions.
 """
+import asyncio
 import logging
 import os
 import re
@@ -411,7 +412,9 @@ async def upload_document(
     stored_name = f"{file_uuid}_{safe_filename}"
     object_key = storage.tenant_key(int(customer_id), "documents", stored_name)
     try:
-        storage.put_file(
+        # boto3 is blocking: run it in a thread so the event loop keeps serving.
+        await asyncio.to_thread(
+            storage.put_file,
             storage.BUCKET_UPLOADS, object_key, contents,
             file.content_type or "application/octet-stream",
         )
@@ -618,7 +621,7 @@ async def delete_document(
             if os.path.isfile(path):
                 os.remove(path)
         elif path:
-            storage.delete(storage.BUCKET_UPLOADS, path)
+            await asyncio.to_thread(storage.delete, storage.BUCKET_UPLOADS, path)
     except (OSError, storage.StorageError):
         logger.warning("Failed to remove document object: %s", path, exc_info=True)
 

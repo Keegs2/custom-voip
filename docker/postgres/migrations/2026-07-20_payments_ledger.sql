@@ -1,3 +1,8 @@
+-- INIT TWIN: docker/postgres/init/40_payments_ledger.sql
+-- A fresh database applies that file automatically (init/ runs on first
+-- initdb). This migration is kept for existing databases and for its notes;
+-- both files hold the same idempotent statements.
+--
 -- Migration: payments/monetary system — Wave 1 (append-only ledger foundation)
 -- ============================================================================
 -- Builds the append-only, idempotent LEDGER SPINE that every future payment rail

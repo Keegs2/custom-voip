@@ -25,31 +25,43 @@ _inventory_is_separate: bool = False
 def _parse_db_url(database_url: str):
     """Parse a postgresql:// URL into asyncpg connect kwargs.
 
-    asyncpg.create_pool does not accept URL strings directly, so we split the
-    URL the same way the primary pool always has. Returns a 5-tuple
-    (user, password, host, port, database); falls back to the api defaults if
-    the URL does not match.
+    asyncpg.create_pool is given discrete arguments, so the URL is split here.
+    Returns a 5-tuple (user, password, host, port, database). User and password
+    are percent-decoded, so a password may contain any character when it is
+    URL-encoded in the variable. Raises ValueError for a URL that is not a
+    complete postgresql:// URL — there is NO built-in fallback credential.
     """
-    import re
-    match = re.match(
-        r"postgresql://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)",
-        database_url
+    from urllib.parse import urlsplit, unquote
+    parts = urlsplit(database_url or "")
+    if parts.scheme not in ("postgresql", "postgres"):
+        raise ValueError("database URL must start with postgresql://")
+    if not parts.username or parts.password is None or not parts.hostname:
+        raise ValueError("database URL must include user, password and host")
+    database = (parts.path or "").lstrip("/")
+    if not database:
+        raise ValueError("database URL must name a database")
+    return (
+        unquote(parts.username),
+        unquote(parts.password),
+        parts.hostname,
+        str(parts.port or 5432),
+        unquote(database),
     )
-    if match:
-        return match.groups()
-    return "api", "api_secret", "postgres", "6432", "voip"
 
 
 async def init_db():
     """Initialize the database connection pools (primary + inventory)."""
     global pool, inventory_pool, _inventory_is_separate
 
-    database_url = os.getenv(
-        "DATABASE_URL",
-        "postgresql://api:api_secret@postgres:6432/voip"
-    )
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if not database_url:
+        # No default: a built-in URL would be a built-in database password.
+        raise RuntimeError("DATABASE_URL environment variable is required")
 
-    user, password, host, port, database = _parse_db_url(database_url)
+    try:
+        user, password, host, port, database = _parse_db_url(database_url)
+    except ValueError as exc:
+        raise RuntimeError(f"DATABASE_URL is not usable: {exc}") from None
 
     pool = await asyncpg.create_pool(
         user=user,
@@ -72,7 +84,10 @@ async def init_db():
     # inventory reads transparently hit DATABASE_URL (no-op fallback).
     inventory_url = os.getenv("INVENTORY_READ_URL", "").strip()
     if inventory_url:
-        inv_user, inv_password, inv_host, inv_port, inv_database = _parse_db_url(inventory_url)
+        try:
+            inv_user, inv_password, inv_host, inv_port, inv_database = _parse_db_url(inventory_url)
+        except ValueError as exc:
+            raise RuntimeError(f"INVENTORY_READ_URL is not usable: {exc}") from None
         inventory_pool = await asyncpg.create_pool(
             user=inv_user,
             password=inv_password,

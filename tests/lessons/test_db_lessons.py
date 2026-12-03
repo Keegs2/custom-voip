@@ -43,17 +43,45 @@ def test_no_volatile_function_in_index_predicate():
 
 
 def test_destructive_demo_reset_not_in_autorun_init():
-    """`21_account_cleanup.sql` is a DESTRUCTIVE dev/demo reset (replaces test
-    customers 1-5, rewrites their RCF numbers). It assumes the legacy demo seed
-    that the hardened RCF-V1 base does NOT have, so it errors mid-init and aborts.
-    It must live OUTSIDE docker/postgres/init/ (which auto-runs on initdb) — it
-    belongs in docker/postgres/dev-seed/ for manual, opt-in use only."""
+    """`21_account_cleanup.sql` was a DESTRUCTIVE dev/demo reset (replaced test
+    customers 1-5, rewrote their RCF numbers). It must never be in
+    docker/postgres/init/ (which auto-runs on initdb).
+
+    2026-12 remediation: the script was DELETED rather than kept under
+    dev-seed/ — it errored mid-script on the current base and it created demo
+    users with a password hash committed to the repository. Sandbox users now
+    come from scripts/sandbox/create_test_users.py (password read from stdin).
+    The old assertion that the file is "preserved under dev-seed/" is replaced
+    by the stronger guard below."""
     assert not (INIT_DIR / "21_account_cleanup.sql").exists(), (
         "account_cleanup demo-reset must NOT be in the auto-run init/ dir"
     )
-    assert (REPO / "docker" / "postgres" / "dev-seed" / "21_account_cleanup.sql").exists(), (
-        "account_cleanup should be preserved under docker/postgres/dev-seed/ (manual only)"
+    assert not (REPO / "docker" / "postgres" / "dev-seed" / "21_account_cleanup.sql").exists(), (
+        "the destructive demo reset was removed; do not bring it back"
     )
+    assert (REPO / "scripts" / "sandbox" / "create_test_users.py").exists()
+
+
+def test_no_sql_file_carries_a_credential():
+    """No SQL under docker/postgres/ may create a login with a known password:
+    no bcrypt hash literal, no `PASSWORD '<literal>'` role password, no default
+    PIN. The repository is public — a credential in SQL is a public credential.
+    The first admin comes from BOOTSTRAP_ADMIN_*, DB role passwords from the
+    environment (docker/postgres/entrypoint.sh)."""
+    offenders = []
+    pg_dir = REPO / "docker" / "postgres"
+    for f in sorted(pg_dir.rglob("*.sql")):
+        text = f.read_text()
+        code = "\n".join(
+            line for line in text.splitlines() if not line.lstrip().startswith("--")
+        )
+        if re.search(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{20,}", code):
+            offenders.append(f"{f.relative_to(REPO)}: bcrypt hash literal")
+        if re.search(r"\bPASSWORD\s+'[^']+'", code, re.I):
+            offenders.append(f"{f.relative_to(REPO)}: role password literal")
+        if re.search(r"voicemail_pin[^,\n]*DEFAULT\s+'\d+'", code, re.I):
+            offenders.append(f"{f.relative_to(REPO)}: default voicemail PIN")
+    assert not offenders, "credentials in SQL:\n  " + "\n  ".join(offenders)
 
 
 def test_sequences_resynced_after_explicit_id_seeds():

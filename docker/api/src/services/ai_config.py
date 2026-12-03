@@ -375,7 +375,8 @@ def custom_tool_map(cfg: AgentConfig) -> dict[str, dict]:
 # URL via TwiML <Connect><Stream url="..."/> (mod_audio_stream). The query params
 # below are the CONTRACT the runtime reads. `k` carries INGEST_SHARED_SECRET so
 # only FreeSWITCH can open a session (constant-time checked, same trust boundary
-# as the CDR/voicemail/recording ingest).
+# as the CDR/voicemail/recording ingest). The secret is added ONLY by the
+# FS-facing render — never by a REST response (contract C2).
 WS_PATH = "/ws/ai-agent"
 WS_PARAM_AGENT = "agent_id"
 WS_PARAM_CALL = "call_uuid"
@@ -383,33 +384,53 @@ WS_PARAM_CUSTOMER = "customer_id"
 WS_PARAM_SECRET = "k"
 
 
+def _default_ws_base() -> str:
+    """Where FreeSWITCH reaches this API's WebSocket when AI_WS_PUBLIC_BASE is
+    not set: the same host/port as FS_API_BASE_URL (contract C3), over ws(s)."""
+    from services.hosted_flows import fs_api_base_url
+    base = fs_api_base_url()
+    if base.startswith("https://"):
+        return "wss://" + base[len("https://"):]
+    return "ws://" + base[len("http://"):]
+
+
 def build_stream_ws_url(agent_id: int, call_uuid: str, customer_id: int,
                         public_base: Optional[str] = None,
-                        include_secret: bool = True) -> str:
+                        include_secret: bool = False) -> str:
     """Build the ``<Stream url=...>`` the flow/webhook layer must emit.
 
-    ``public_base`` defaults to ``AI_WS_PUBLIC_BASE`` (e.g.
-    ``ws://<services-vm-ip>:8000`` in prod). The flow compiler substitutes the
+    ``public_base`` defaults to ``AI_WS_PUBLIC_BASE``, else the ws(s) form of
+    ``FS_API_BASE_URL``. The flow compiler substitutes the
     real ``call_uuid`` (the TwiML CallSid) and ``customer_id`` (AccountSid) when
-    it renders this for a specific call."""
-    base = (public_base or os.getenv("AI_WS_PUBLIC_BASE", "ws://127.0.0.1:8000")).rstrip("/")
+    it renders this for a specific call.
+
+    SECURITY (contract C2): ``include_secret`` defaults to FALSE. The ingest
+    secret (``k=``) is embedded ONLY by the FS-facing TwiML render
+    (``routers/ivr.py`` ``/ivr/webhook/ai-agent/{id}``, itself fetched with the
+    ingest secret). It must never be put in a REST response body a tenant can
+    read."""
+    base = (public_base or os.getenv("AI_WS_PUBLIC_BASE") or _default_ws_base()).rstrip("/")
     params = {
         WS_PARAM_AGENT: agent_id,
         WS_PARAM_CALL: call_uuid,
         WS_PARAM_CUSTOMER: customer_id,
     }
     if include_secret:
-        secret = os.getenv("INGEST_SHARED_SECRET", "")
+        from auth.ingest import ingest_secret
+        secret = ingest_secret()
         if secret:
             params[WS_PARAM_SECRET] = secret
     return f"{base}{WS_PATH}?{urlencode(params)}"
 
 
 def connect_twiml(agent_id: int, call_uuid: str, customer_id: int,
-                  public_base: Optional[str] = None) -> str:
-    """The exact TwiML a DID's voice_url / a Call Flow 'AI Agent' node must return
-    to hand a call to this agent. Bidirectional media (Connect owns the call)."""
-    url = build_stream_ws_url(agent_id, call_uuid, customer_id, public_base)
-    # Escape & for XML attribute correctness.
-    url_xml = url.replace("&", "&amp;")
+                  public_base: Optional[str] = None,
+                  include_secret: bool = False) -> str:
+    """The TwiML that hands a call to this agent. Bidirectional media (Connect
+    owns the call). ``include_secret`` — see :func:`build_stream_ws_url`."""
+    url = build_stream_ws_url(agent_id, call_uuid, customer_id, public_base,
+                              include_secret=include_secret)
+    # Escape for XML attribute correctness.
+    url_xml = (url.replace("&", "&amp;").replace('"', "&quot;")
+                  .replace("<", "&lt;").replace(">", "&gt;"))
     return f'<Response><Connect><Stream url="{url_xml}"/></Connect></Response>'

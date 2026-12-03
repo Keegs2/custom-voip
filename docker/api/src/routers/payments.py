@@ -37,7 +37,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
-from auth.dependencies import get_customer_filter, require_admin
+from auth.dependencies import get_customer_filter, require_admin, get_current_user
 from db import database as db
 from services import auto_recharge, demo_seed, ledger
 from services.payments import (
@@ -91,6 +91,33 @@ async def _resolve_tenant(customer_filter: Optional[int], requested: Optional[in
         raise HTTPException(status_code=400,
                             detail="customer_id is required (demo not seeded — POST /demo/seed first)")
     return demo_id
+
+
+async def _customer_is_demo(customer_id: int) -> bool:
+    row = await db.fetch_one(
+        "SELECT is_demo FROM customers WHERE id = $1::int", int(customer_id)
+    )
+    return bool(row and row["is_demo"])
+
+
+async def _resolve_mutable_tenant(customer_filter: Optional[int],
+                                  requested: Optional[int]) -> int:
+    """Resolve the customer for a route that MOVES (simulated) money or changes
+    payment configuration (contract C6).
+
+    The payment rails here are simulations that post REAL ledger entries, so a
+    tenant that could call them would mint itself balance. They are therefore
+    open only to a platform admin, or to a login of a customer flagged
+    ``customers.is_demo``. Everyone else gets 403."""
+    cid = await _resolve_tenant(customer_filter, requested)
+    if customer_filter is None:
+        return cid          # platform admin
+    if not await _customer_is_demo(cid):
+        raise HTTPException(
+            status_code=403,
+            detail="Simulated payments are available to demo accounts only",
+        )
+    return cid
 
 
 def _dec(value: Any, field: str) -> Decimal:
@@ -161,6 +188,33 @@ class MppChargeRequest(BaseModel):
 
 
 # ===========================================================================
+# 0) STATUS — what the caller may do here (contract C6)
+# ===========================================================================
+@router.get("/status")
+async def payments_status(user: dict = Depends(get_current_user)):
+    """``{demo_mode, can_mutate}`` for the calling user (any authenticated user).
+
+    * ``demo_mode``  — PAYMENTS_DEMO_MODE is on (the payment rails are simulated).
+    * ``can_mutate`` — the caller may use the mutating routes: demo mode is on
+      AND the caller is a platform admin or belongs to an ``is_demo`` customer.
+
+    Unlike the rest of this router it never 404s, so the UI can always ask."""
+    demo_mode = demo_mode_enabled()
+    can_mutate = False
+    if demo_mode:
+        if user.get("role") == "admin":
+            can_mutate = True
+        elif user.get("customer_id") is not None:
+            try:
+                can_mutate = await _customer_is_demo(int(user["customer_id"]))
+            except Exception:
+                # Never an error for the UI: it fails closed on can_mutate=false.
+                logger.warning("payments status: demo-customer lookup failed", exc_info=True)
+                can_mutate = False
+    return {"demo_mode": demo_mode, "can_mutate": can_mutate}
+
+
+# ===========================================================================
 # 1) PAYMENT METHODS  — /setup-intent, /methods, /topup
 # ===========================================================================
 @router.post("/setup-intent")
@@ -179,7 +233,7 @@ async def create_setup_intent(
                brand, last4, exp_month, exp_year}
     """
     _require_demo_mode()
-    cid = await _resolve_tenant(customer_filter, customer_id)
+    cid = await _resolve_mutable_tenant(customer_filter, customer_id)
     provider = get_payment_provider()
     setup = await provider.create_setup(customer_id=cid, metadata={"brand": body.brand})
     raw = setup.raw or {}
@@ -212,7 +266,7 @@ async def add_payment_method(
      is_default, status, created_at}
     """
     _require_demo_mode()
-    cid = await _resolve_tenant(customer_filter, customer_id)
+    cid = await _resolve_mutable_tenant(customer_filter, customer_id)
     provider = get_payment_provider()
 
     pm_id = body.provider_pm_id
@@ -295,7 +349,7 @@ async def delete_payment_method(
     Response: {status: "removed", id}
     """
     _require_demo_mode()
-    cid = await _resolve_tenant(customer_filter, customer_id)
+    cid = await _resolve_mutable_tenant(customer_filter, customer_id)
     row = await db.fetch_one(
         """
         UPDATE payment_methods SET is_default = false, status = 'removed'
@@ -326,7 +380,7 @@ async def topup(
                settles; the decline path is exercised via auto-recharge).
     """
     _require_demo_mode()
-    cid = await _resolve_tenant(customer_filter, customer_id)
+    cid = await _resolve_mutable_tenant(customer_filter, customer_id)
     amount = _dec(body.amount, "amount")
 
     providers = get_demo_providers()
@@ -454,7 +508,7 @@ async def update_auto_recharge(
     counter (a human fixed the card). Same response shape as GET.
     """
     _require_demo_mode()
-    cid = await _resolve_tenant(customer_filter, customer_id)
+    cid = await _resolve_mutable_tenant(customer_filter, customer_id)
 
     fields = body.model_dump(exclude_none=True)
     if not fields:
@@ -524,7 +578,7 @@ async def metered_endpoint(
     Response (402): {error, accepts: [...]} + PAYMENT-REQUIRED header.
     """
     _require_demo_mode()
-    cid = await _resolve_tenant(customer_filter, customer_id)
+    cid = await _resolve_mutable_tenant(customer_filter, customer_id)
     providers = get_demo_providers()
     x402 = providers.x402
     resource = f"/v1/payments/demo/metered#customer={cid}"
@@ -605,7 +659,7 @@ async def open_mpp_session(
                charge_count, currency, status, label, created_at}
     """
     _require_demo_mode()
-    cid = await _resolve_tenant(customer_filter, customer_id)
+    cid = await _resolve_mutable_tenant(customer_filter, customer_id)
     spend_limit = _dec(body.spend_limit, "spend_limit")
     mpp = get_demo_providers().mpp
     opened = await mpp.open_session(customer_id=cid, spend_limit=spend_limit, label=body.label)
@@ -647,7 +701,7 @@ async def charge_mpp_session(
                balance} | null, reason}
     """
     _require_demo_mode()
-    cid = await _resolve_tenant(customer_filter, customer_id)
+    cid = await _resolve_mutable_tenant(customer_filter, customer_id)
     amount = _dec(body.amount, "amount")
     mpp = get_demo_providers().mpp
 

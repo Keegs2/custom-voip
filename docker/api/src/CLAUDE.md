@@ -76,7 +76,10 @@ The `ORJSONResponse` is the default response class for the entire app.
 Handles authentication and user management. Contains inline Pydantic models:
 - `LoginRequest`, `RegisterRequest`, `UpdateMeRequest`, `UserUpdate`, `UserOut`
 - Login queries the `users` table with a JOIN to `customers` for account_type/ucaas info
-- JWT claims: `sub` (user ID as string), `email`, `role`, `customer_id`
+- JWT claims: `sub` (user ID as string), `email`, `role`, `customer_id`, `typ: "session"`
+- Login: unknown email, wrong password and a disabled account all answer the same 401; 10 failures per client address + email per 5 minutes → 429 (Redis; fails open without Redis)
+- `PUT /me` with a wrong current password → 400 (a 401 would sign the user out)
+- `POST /ws-ticket` → `{ticket, expires_in: 60}` for `/ws/chat` and `/ws/presence`
 - Registration is admin-only (`require_admin` dependency)
 - Roles: `admin`, `user`, `readonly`
 - Statuses: `active`, `disabled`
@@ -206,14 +209,20 @@ Module-level `client` variable. All convenience functions check `if not client: 
 - `JWT_SECRET_KEY` is **required** (raises `RuntimeError` at import time if missing)
 - `JWT_ALGORITHM = "HS256"`, `JWT_EXPIRE_MINUTES = 480` (8 hours)
 - `verify_password()` / `hash_password()` -- direct bcrypt usage
-- `create_access_token(data)` -- adds `exp` claim and signs
-- `decode_access_token(token)` -- validates and returns claims dict
+- `create_access_token(data)` -- adds `exp` + `typ: "session"` and signs
+- `decode_access_token(token)` -- validates and returns claims; rejects any token whose `typ` is not `"session"` (including tokens with no `typ`)
+- `create_typed_token(typ, data, ttl)` / `decode_typed_token(token, typ)` -- the auxiliary families `vm_play`, `rec_play`, `cal_state`, `ws`; each is accepted only by its own endpoint
+
+### ingest.py
+- `ingest_secret_ok(request)` / `ingest_auth_error()` / `require_ingest_secret` -- FreeSWITCH → API shared secret (`X-Ingest-Secret`). **Fail closed:** `INGEST_SHARED_SECRET` unset or shorter than 32 chars ⇒ 503; wrong/missing header ⇒ 401. Never log or return the secret.
 
 ### dependencies.py
 FastAPI `Depends` functions:
 - `get_current_user(request)` -- reads `request.state.user` (set by middleware), raises 401 if missing
 - `require_admin(request)` -- calls `get_current_user`, checks `role == "admin"`, raises 403 if not
 - `get_customer_filter(request)` -- returns `customer_id` for row-level filtering (None for admins)
+- `require_writer(request)` / `mutations_require_writer(request)` -- 403 for `readonly` on mutations (the second is mounted on every router in `main.py`; `READONLY_ALLOWED` lists the read-like POSTs a readonly login may call)
+- `require_ucaas` / `require_api_product` / `require_trunk_product` / `require_rcf_product` / `require_voicemail` -- product gates, 403 `product_not_enabled`, admins exempt. Mounted per router in `main.py`; a new router must be mounted with `_mount(router, prefix, tag, WRITER, <gate>)`
 
 ## Middleware Module (middleware/)
 

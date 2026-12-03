@@ -6,6 +6,7 @@ per-customer (multi-tenant).
 
 FreeSWITCH conference naming: room_{customer_id}_{room_number}
 """
+import asyncio
 import os
 import logging
 from datetime import datetime, timezone
@@ -233,16 +234,27 @@ async def create_conference(
     extension auto-provisioning.
     """
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
-    # Admin users must specify customer_id explicitly
-    if customer_id is None:
-        if body.customer_id is None:
+    # The room's customer comes from the SESSION for everyone but a platform
+    # admin. A body ``customer_id`` from a non-admin is ignored — never trusted
+    # (a tenant login without a customer scope is refused, not "promoted" to
+    # the customer named in the body).
+    if user.get("role") == "admin":
+        customer_id = body.customer_id if body.customer_id is not None else user.get("customer_id")
+        if customer_id is None:
             raise HTTPException(
                 status_code=400,
                 detail="Admin users must specify customer_id when creating conferences",
             )
-        customer_id = body.customer_id
+        exists = await db.fetch_one(
+            "SELECT 1 FROM customers WHERE id = $1::int", customer_id
+        )
+        if not exists:
+            raise HTTPException(status_code=404, detail="Customer not found")
+    else:
+        customer_id = user.get("customer_id")
+        if customer_id is None:
+            raise HTTPException(status_code=403, detail="Token is missing a customer scope")
 
     # Auto-assign room_number: max existing + 1, base 100
     max_row = await db.fetch_one(
@@ -307,10 +319,38 @@ def _assert_room_owned(room_name: str, customer_filter: int | None) -> None:
 
 def _require_member_id(member_id: str) -> str:
     """Conference member ids are numeric. Reject anything else before it reaches
-    an ESL command line."""
-    if not member_id.isdigit():
+    an ESL command line (a space or newline would inject extra arguments)."""
+    if not isinstance(member_id, str) or not member_id.isascii() \
+            or not member_id.isdigit() or len(member_id) > 10:
         raise HTTPException(status_code=400, detail="member_id must be numeric")
     return member_id
+
+
+async def _is_moderator(conf: dict, user: dict) -> bool:
+    """Who may see a room's PINs: a platform admin, the user who created the
+    room, or a user invited with the ``moderator`` role."""
+    if user.get("role") == "admin":
+        return True
+    try:
+        user_id = int(user["sub"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if conf.get("created_by") is not None and int(conf["created_by"]) == user_id:
+        return True
+    row = await db.fetch_one(
+        "SELECT 1 FROM conference_participants "
+        "WHERE conference_id = $1::int AND user_id = $2::int AND role = 'moderator'",
+        conf["id"], user_id,
+    )
+    return row is not None
+
+
+def _without_pins(conf: dict) -> dict:
+    """Replace the PIN values with has_pin / has_moderator_pin booleans."""
+    out = dict(conf)
+    out["has_pin"] = out.pop("pin", None) is not None
+    out["has_moderator_pin"] = out.pop("moderator_pin", None) is not None
+    return out
 
 
 @router.get("/live")
@@ -409,10 +449,20 @@ async def mute_live_member(
 @router.get("/{conference_id}")
 async def get_conference(
     conference_id: int,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    """Get conference details including participants and upcoming schedules."""
+    """Get conference details including participants and upcoming schedules.
+
+    ``pin`` / ``moderator_pin`` are returned ONLY to a moderator (the room's
+    creator, a moderator-role participant, or a platform admin). Everyone else
+    gets ``has_pin`` / ``has_moderator_pin``."""
     conf = await _get_conference(conference_id, customer_filter)
+    if await _is_moderator(conf, user):
+        conf["has_pin"] = conf.get("pin") is not None
+        conf["has_moderator_pin"] = conf.get("moderator_pin") is not None
+    else:
+        conf = _without_pins(conf)
 
     # Fetch participants with user info
     participants = await db.fetch_all(
@@ -450,14 +500,20 @@ async def get_conference(
 async def update_conference(
     conference_id: int,
     body: ConferenceUpdate,
+    user: dict = Depends(get_current_user),
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    """Update conference settings (name, pin, max_members, video_enabled, etc.)."""
-    await _get_conference_active(conference_id, customer_filter)
+    """Update conference settings (name, pin, max_members, video_enabled, etc.).
+
+    Changing a PIN is a moderator action (the same people who may read it)."""
+    conf = await _get_conference_active(conference_id, customer_filter)
 
     update_data = body.model_dump(exclude_unset=True)
     if not update_data:
         raise HTTPException(status_code=400, detail="No fields to update")
+    if ("pin" in update_data or "moderator_pin" in update_data) \
+            and not await _is_moderator(conf, user):
+        raise HTTPException(status_code=403, detail="Only a moderator can change the PINs")
 
     updates: list[str] = []
     values: list = []
@@ -784,6 +840,17 @@ async def get_live_status(
     conf = await _get_conference_active(conference_id, customer_filter)
     fs_name = _fs_room_name(conf["customer_id"], conf["room_number"])
 
+    # The real recording state: an open session row with a recording path is
+    # what record/start writes and record/stop closes.
+    rec_row = await db.fetch_one(
+        """SELECT 1 FROM conference_sessions
+           WHERE conference_id = $1::int AND ended_at IS NULL
+             AND recording_path IS NOT NULL
+           LIMIT 1""",
+        conference_id,
+    )
+    recording = rec_row is not None
+
     response = await _send_esl_command(f"conference {fs_name} list")
 
     if not response or "-ERR" in response:
@@ -831,7 +898,7 @@ async def get_live_status(
         "active": is_active,
         "member_count": len(members),
         "members": members,
-        "recording": False,
+        "recording": recording and is_active,
     }
 
 
@@ -845,8 +912,11 @@ async def kick_member(
 
     member_id is the FreeSWITCH conference member ID (from /live endpoint).
     """
+    _require_member_id(member_id)
     conf = await _get_conference_active(conference_id, customer_filter)
     fs_name = _fs_room_name(conf["customer_id"], conf["room_number"])
+    if not is_safe_room_name(fs_name):
+        raise HTTPException(status_code=404, detail="Conference not found")
 
     response = await _send_esl_command(f"conference {fs_name} kick {member_id}")
 
@@ -870,8 +940,11 @@ async def mute_member(
 
     body.mute = true (default) mutes, false unmutes.
     """
+    _require_member_id(member_id)
     conf = await _get_conference_active(conference_id, customer_filter)
     fs_name = _fs_room_name(conf["customer_id"], conf["room_number"])
+    if not is_safe_room_name(fs_name):
+        raise HTTPException(status_code=404, detail="Conference not found")
 
     action = "mute" if body.mute else "unmute"
     response = await _send_esl_command(f"conference {fs_name} {action} {member_id}")
@@ -969,8 +1042,10 @@ async def stop_recording(
                 object_key = storage.tenant_key(
                     int(customer_id), "conferences", str(conference_id), basename
                 )
-                storage.put_file(
-                    storage.BUCKET_RECORDINGS, object_key, local_path, "audio/wav"
+                # boto3 is blocking: run the upload in a thread.
+                await asyncio.to_thread(
+                    storage.put_file,
+                    storage.BUCKET_RECORDINGS, object_key, local_path, "audio/wav",
                 )
                 try:
                     os.remove(local_path)

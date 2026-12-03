@@ -13,13 +13,17 @@ Multi-tenant contract (mirrors routers/api_dids.py):
   - Auth-IP management (add/remove IPs) is documented customer self-service, so
     trunk OWNERS may do it, scoped to their own trunk.
 """
+import ipaddress
 import logging
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+import os
+import re
+from fastapi import APIRouter, HTTPException, Depends, Response
+from pydantic import BaseModel, field_validator
 from typing import Optional, List
 from db import database as db
 from db import redis_client as cache
 from auth.dependencies import get_customer_filter, require_admin
+from services import number_ownership
 
 logger = logging.getLogger(__name__)
 
@@ -57,13 +61,126 @@ class TrunkUpdate(BaseModel):
     enabled: Optional[bool] = None
 
 
+#: trunk_auth_ips.description is VARCHAR(100) (02_schema_core.sql).
+TRUNK_IP_DESCRIPTION_MAX = 100
+#: Widest ranges a trunk may authenticate from (contract C6).
+TRUNK_IP_MIN_PREFIX_V4 = 24
+TRUNK_IP_MIN_PREFIX_V6 = 64
+
+#: Environment variables that hold one of the platform's own addresses.
+_PLATFORM_IP_ENV = (
+    "EXTERNAL_SIP_IP", "EXTERNAL_RTP_IP", "TURN_EXTERNAL_IP", "TURN_HOST",
+    "SBC_PROXY_IP", "SBC_PROXY_IP_FAILOVER", "SBC_INTERNAL_IP", "FREESWITCH_IP",
+    "FREESWITCH_ESL_HOST",
+)
+
+
+def platform_networks() -> list:
+    """The platform's own address ranges: ``PLATFORM_IP_RANGES`` (comma list of
+    addresses / CIDRs) plus every address the environment names for the SBC,
+    media server and TURN. A customer trunk may never authenticate from one."""
+    nets = []
+    raw = [p.strip() for p in (os.getenv("PLATFORM_IP_RANGES") or "").split(",")]
+    raw += [(os.getenv(name) or "").strip() for name in _PLATFORM_IP_ENV]
+    for item in raw:
+        if not item:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            continue
+    return nets
+
+
+def parse_trunk_ip(value: str):
+    """Parse and validate a trunk authentication source (contract C6).
+
+    Accepts ONE IPv4/IPv6 address, or a CIDR no wider than /24 (IPv4) / /64
+    (IPv6). Refuses private, loopback, link-local, multicast, reserved and
+    unspecified ranges and the platform's own ranges. Returns the
+    ``ipaddress`` network; raises ``ValueError`` with a customer-readable
+    message."""
+    text = value.strip() if isinstance(value, str) else ""
+    if not text:
+        raise ValueError("Enter an IP address, for example 203.0.113.10.")
+    if "%" in text:
+        raise ValueError("Enter the IPv6 address without a %zone suffix.")
+    try:
+        net = ipaddress.ip_network(text, strict=True)
+    except ValueError:
+        if "/" in text:
+            raise ValueError(
+                "That is not a valid range. Use the network address, for example "
+                "203.0.113.0/24."
+            ) from None
+        raise ValueError(
+            "That is not a valid IP address. Use an IPv4 address such as "
+            "203.0.113.10 or an IPv6 address such as 2001:db8::10."
+        ) from None
+    min_prefix = TRUNK_IP_MIN_PREFIX_V4 if net.version == 4 else TRUNK_IP_MIN_PREFIX_V6
+    if net.prefixlen < min_prefix:
+        raise ValueError(
+            f"That range is too wide. The widest range allowed is /{min_prefix}."
+        )
+    first, last = net.network_address, net.broadcast_address
+    for addr in (first, last):
+        # is_global is False for private, loopback, link-local, shared (CGNAT),
+        # documentation, reserved and unspecified space.
+        if (not addr.is_global) or addr.is_multicast:
+            raise ValueError(
+                "That address is in a private, loopback or reserved range. Enter "
+                "the public address your PBX or SBC sends from."
+            )
+    for platform_net in platform_networks():
+        if platform_net.version == net.version and platform_net.overlaps(net):
+            raise ValueError("That address belongs to the platform and cannot be used.")
+    return net
+
+
+def canonical_trunk_ip(net) -> str:
+    """Canonical text of a validated trunk source: a bare address for a single
+    host, ``network/prefix`` for a range."""
+    if net.prefixlen == net.max_prefixlen:
+        return str(net.network_address)
+    return str(net)
+
+
 class TrunkIP(BaseModel):
+    """Body of POST /{trunk_id}/ips — validated here so a bad value is a 422,
+    never the ::inet cast / VARCHAR(100) error surfacing as a 500."""
     ip_address: str
     description: Optional[str] = None
+
+    @field_validator("ip_address")
+    @classmethod
+    def validate_ip_address(cls, v: str) -> str:
+        return canonical_trunk_ip(parse_trunk_ip(v))
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and len(v) > TRUNK_IP_DESCRIPTION_MAX:
+            raise ValueError(
+                f"Description must be {TRUNK_IP_DESCRIPTION_MAX} characters or fewer."
+            )
+        return v
+
+
+_TRUNK_DID_RE = re.compile(r"^\+[1-9][0-9]{6,14}\Z", re.ASCII)
 
 
 class TrunkDID(BaseModel):
     did: str
+
+    @field_validator("did")
+    @classmethod
+    def validate_did(cls, v: str) -> str:
+        """Trunk DIDs are stored as canonical +E.164, the same form as
+        did_inventory / rcf_numbers / api_dids."""
+        e164 = number_ownership.normalize_did(v)
+        if not _TRUNK_DID_RE.match(e164):
+            raise ValueError("did must be a phone number in E.164 form (e.g. +16175550100)")
+        return e164
 
 
 class CallPathAssign(BaseModel):
@@ -207,6 +324,55 @@ async def update_trunk(trunk_id: int, trunk: TrunkUpdate, admin: dict = Depends(
     return dict(result)
 
 
+@router.delete("/{trunk_id}", status_code=204)
+async def delete_trunk(
+    trunk_id: int, customer_filter: int | None = Depends(get_customer_filter)
+):
+    """Delete a trunk (contract C6). The trunk's owner (writer role, enforced
+    by the router gate) or an admin; 404 cross-tenant.
+
+    Its authentication IPs and DID links are removed in ONE transaction with
+    the trunk row. The numbers stay assigned to the customer in inventory;
+    only their link to this trunk goes."""
+    await _get_owned_trunk(trunk_id, customer_filter)
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            ip_rows = await conn.fetch(
+                "DELETE FROM trunk_auth_ips WHERE trunk_id = $1::int "
+                "RETURNING host(ip_address) AS ip",
+                trunk_id,
+            )
+            did_rows = await conn.fetch(
+                "DELETE FROM trunk_dids WHERE trunk_id = $1::int RETURNING did", trunk_id
+            )
+            # Inventory rows keep the customer; they no longer point at a
+            # product row that is about to disappear.
+            if did_rows:
+                await conn.execute(
+                    """
+                    UPDATE did_inventory SET product_ref_id = NULL, updated_at = NOW()
+                     WHERE product_type = 'trunk' AND did = ANY($1::text[])
+                    """,
+                    [r["did"] for r in did_rows],
+                )
+            result = await conn.execute(
+                "DELETE FROM sip_trunks WHERE id = $1::int", trunk_id
+            )
+            if result == "DELETE 0":
+                raise HTTPException(status_code=404, detail="Trunk not found")
+
+    # The SBC caches trunk auth by source address.
+    for r in ip_rows:
+        try:
+            await cache.invalidate_trunk_cache(r["ip"])
+        except Exception:
+            logger.debug("trunk cache invalidation failed", exc_info=True)
+    logger.info("Trunk %s deleted (%d auth IPs, %d DID links)",
+                trunk_id, len(ip_rows), len(did_rows))
+    return Response(status_code=204)
+
+
 @router.put("/{trunk_id}/call-paths")
 async def assign_call_path_package(
     trunk_id: int, body: CallPathAssign, admin: dict = Depends(require_admin)
@@ -261,23 +427,74 @@ async def add_trunk_ip(
     trunk_id: int, ip: TrunkIP, customer_filter: int | None = Depends(get_customer_filter)
 ):
     """Add an authorized IP to a trunk. Customer self-service: trunk OWNERS (and
-    admins) may manage their own trunk's auth IPs; ownership-gated (404 cross-tenant)."""
-    await _get_owned_trunk(trunk_id, customer_filter)
+    admins) may manage their own trunk's auth IPs; ownership-gated (404 cross-tenant).
+
+    Contract C6: the value is one address or a narrow CIDR in public space
+    (422 otherwise), and an address that is already on ANY other trunk is a
+    409 — a source address authenticates exactly one trunk, so it can never be
+    shared between customers."""
+    trunk = await _get_owned_trunk(trunk_id, customer_filter)
+    net = ipaddress.ip_network(ip.ip_address, strict=False)
+
+    # A carrier's signaling address is a platform range too: a trunk that
+    # authenticated from it would swallow that carrier's inbound calls.
+    if await _is_carrier_address(net):
+        raise HTTPException(
+            status_code=422,
+            detail="That address belongs to the platform and cannot be used.",
+        )
+
+    # Global uniqueness, overlap-aware (&& = "contains or is contained by").
+    clash = await db.fetch_one(
+        """
+        SELECT a.trunk_id, t.customer_id
+          FROM trunk_auth_ips a
+          JOIN sip_trunks t ON t.id = a.trunk_id
+         WHERE a.ip_address && $1::inet
+         ORDER BY (t.customer_id = $2::int) DESC
+         LIMIT 1
+        """,
+        ip.ip_address, trunk["customer_id"],
+    )
+    if clash:
+        if clash["trunk_id"] == trunk_id:
+            raise HTTPException(status_code=409, detail="IP already exists for this trunk")
+        # Never say whose trunk it is.
+        raise HTTPException(status_code=409, detail="This address is already in use on another trunk")
 
     try:
         result = await db.fetch_one(
             """
             INSERT INTO trunk_auth_ips (trunk_id, ip_address, description)
-            VALUES ($1, $2::inet, $3)
+            VALUES ($1::int, $2::inet, $3::text)
             RETURNING id, ip_address::text, description
             """,
             trunk_id, ip.ip_address, ip.description
         )
         return dict(result)
     except Exception as e:
+        # uq_trunk_auth_ip_global closes the check-then-insert race.
         if "unique" in str(e).lower():
-            raise HTTPException(status_code=409, detail="IP already exists for this trunk")
+            raise HTTPException(status_code=409, detail="This address is already in use on another trunk")
         raise
+
+
+async def _is_carrier_address(net) -> bool:
+    """True when ``net`` covers a carrier gateway's signaling address."""
+    try:
+        rows = await db.fetch_all("SELECT sip_proxy FROM carrier_gateways")
+    except Exception:
+        logger.warning("carrier_gateways lookup failed during trunk IP validation",
+                       exc_info=True)
+        return False
+    for r in rows:
+        try:
+            addr = ipaddress.ip_address(str(r["sip_proxy"]).strip())
+        except ValueError:
+            continue
+        if addr.version == net.version and addr in net:
+            return True
+    return False
 
 
 @router.get("/{trunk_id}/ips")
@@ -323,16 +540,25 @@ async def delete_trunk_ip(
 
 @router.post("/{trunk_id}/dids")
 async def add_trunk_did(trunk_id: int, did: TrunkDID, admin: dict = Depends(require_admin)):
-    """Assign a DID to a trunk. Admin-only: provisioning."""
-    trunk = await db.fetch_one("SELECT id FROM sip_trunks WHERE id = $1", trunk_id)
+    """Assign a DID to a trunk. Admin-only: provisioning.
+
+    Contract C6: the number must be ASSIGNED to the trunk's customer in
+    inventory (a number the customer only requested — 'reserved' — or one
+    held by another customer is refused). An admin may link a number that is
+    not tracked in inventory at all (ported / manual)."""
+    trunk = await db.fetch_one(
+        "SELECT id, customer_id FROM sip_trunks WHERE id = $1::int", trunk_id
+    )
     if not trunk:
         raise HTTPException(status_code=404, detail="Trunk not found")
+
+    await number_ownership.require_assigned(did.did, trunk["customer_id"], is_admin=True)
 
     try:
         result = await db.fetch_one(
             """
             INSERT INTO trunk_dids (trunk_id, did)
-            VALUES ($1, $2)
+            VALUES ($1::int, $2::text)
             RETURNING id, did
             """,
             trunk_id, did.did
@@ -342,6 +568,23 @@ async def add_trunk_did(trunk_id: int, did: TrunkDID, admin: dict = Depends(requ
         if "unique" in str(e).lower():
             raise HTTPException(status_code=409, detail="DID already assigned")
         raise
+
+
+@router.delete("/{trunk_id}/dids/{did_id}", status_code=204)
+async def delete_trunk_did(
+    trunk_id: int, did_id: int, customer_filter: int | None = Depends(get_customer_filter)
+):
+    """Unlink a DID from a trunk (contract C6). The trunk's owner (writer role,
+    enforced by the router gate) or an admin; 404 cross-tenant. The number
+    itself stays assigned to the customer in inventory."""
+    await _get_owned_trunk(trunk_id, customer_filter)
+    result = await db.execute(
+        "DELETE FROM trunk_dids WHERE id = $1::int AND trunk_id = $2::int",
+        did_id, trunk_id,
+    )
+    if result == "DELETE 0":
+        raise HTTPException(status_code=404, detail="DID not found on this trunk")
+    return Response(status_code=204)
 
 
 @router.get("/{trunk_id}/dids")
@@ -446,6 +689,8 @@ async def get_trunk_stats(
             "answered_calls": stats["answered_calls"] or 0,
             "asr": f"{(stats['answered_calls'] or 0) / max(stats['total_calls'] or 1, 1) * 100:.1f}%",
             "avg_duration_sec": (stats["avg_duration_ms"] or 0) / 1000,
-            "total_cost": float(stats["total_cost"] or 0)
+            # C6: cost aggregates are never returned to a tenant.
+            **({"total_cost": float(stats["total_cost"] or 0)}
+               if customer_filter is None else {}),
         }
     }

@@ -15,9 +15,10 @@ CREATE INDEX IF NOT EXISTS idx_users_customer ON users(customer_id);
 GRANT ALL ON users TO api;
 GRANT USAGE, SELECT ON users_id_seq TO api;
 
--- Seed admin user: admin@customvoip.com / admin123
-INSERT INTO users (email, password_hash, customer_id, role, name, status) VALUES
-('admin@customvoip.com', '$2b$12$3waCBHwkLKsE33ZqkisqJeEKtRx18REHt8AKTMNBuQwmgjuqXN8xy', NULL, 'admin', 'Platform Admin', 'active')
-ON CONFLICT (email) DO NOTHING;
-
--- RCF-V1: UCaaS test user removed (no UCaaS features in this build)
+-- NO USER IS SEEDED HERE. An init script is committed to a public repository,
+-- so a user it creates would have a password everyone can read.
+--   * The first administrator is created by the API at startup when this table
+--     has no admin and BOOTSTRAP_ADMIN_EMAIL + BOOTSTRAP_ADMIN_PASSWORD
+--     (>= 12 characters) are set (docker/api/src/services/bootstrap.py).
+--   * Sandbox tenant users are created with scripts/sandbox/create_test_users.py,
+--     which reads the password from stdin.

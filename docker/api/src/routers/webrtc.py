@@ -12,7 +12,8 @@ import logging
 from fastapi import APIRouter, HTTPException, Depends, Request
 
 from db import database as db
-from auth.dependencies import get_current_user
+from auth.dependencies import get_current_user, customer_has_ucaas
+from services import sip_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,6 @@ router = APIRouter()
 
 # Configuration from environment with sensible defaults
 VERTO_WS_URL = os.getenv("VERTO_WS_URL", "ws://localhost:8082")
-SIP_DOMAIN = os.getenv("SIP_DOMAIN", "voiceplatform.local")
 
 # TURN / STUN — coturn `use-auth-secret` (REST) scheme. The coturn server is
 # configured with the SAME TURN_SECRET (telephony agent), so it can verify the
@@ -84,12 +84,15 @@ def _build_ice_servers(user_id: int) -> list[dict]:
 async def get_webrtc_credentials(request: Request, user: dict = Depends(get_current_user)):
     """Return Verto / WebRTC login credentials for the authenticated user.
 
-    The response contains everything the browser softphone needs to register:
+    Contract C1. The response contains everything the browser softphone needs:
+    - login: ``<ext>@customer_<id>.voiceplatform.local``
+    - password: the extension's dedicated SIP password (``extensions.sip_password``,
+      a random secret — NEVER the voicemail PIN)
+    - extension, display_name
     - ws_url: the FreeSWITCH Verto WebSocket endpoint
-    - login: extension@domain for SIP registration
-    - password: the extension's voicemail PIN (used as SIP password in dev;
-      production should use a dedicated SIP credential store)
     - ice_servers: STUN and optional TURN servers for NAT traversal
+
+    Only the user the extension is linked to receives its credentials.
 
     Status codes:
     - 200: credentials returned successfully
@@ -100,35 +103,25 @@ async def get_webrtc_credentials(request: Request, user: dict = Depends(get_curr
     customer_id = user.get("customer_id")
     is_admin = user.get("role") == "admin"
 
-    # --- Step 1: Check UCaaS access at the customer level FIRST ---
-    # This determines whether the customer has UCaaS at all.
-    # 403 = no UCaaS, frontend hides the entire Communications sidebar.
-    if not is_admin and customer_id is not None:
-        cust = await db.fetch_one(
-            "SELECT account_type, ucaas_enabled FROM customers WHERE id = $1",
-            customer_id,
-        )
-        if not cust:
-            raise HTTPException(status_code=403, detail="UCaaS features are not enabled for this account")
+    # --- Step 1: UCaaS entitlement at the customer level FIRST ---
+    # 403 = no UCaaS, frontend hides the entire Communications sidebar. (The
+    # router is also mounted behind the require_ucaas gate; this keeps the
+    # handler safe on its own.)
+    if not is_admin and not await customer_has_ucaas(customer_id):
+        raise HTTPException(status_code=403, detail="product_not_enabled")
 
-        has_ucaas = (
-            cust["account_type"] == "ucaas"
-            or (cust["account_type"] in ("api", "trunk", "hybrid") and cust.get("ucaas_enabled"))
-        )
-        if not has_ucaas:
-            raise HTTPException(
-                status_code=403,
-                detail="UCaaS features are not enabled for this account",
-            )
-
-    # --- Step 2: Look up the user's active extension ---
+    # --- Step 2: Look up the active extension LINKED TO THIS USER ---
     # 404 = user has UCaaS but no extension yet (chat-only user).
     row = await db.fetch_one(
-        """SELECT e.id, e.extension, e.voicemail_pin, e.customer_id,
-                  e.display_name, e.status
+        """SELECT e.id, e.extension, e.customer_id, e.display_name, e.status
            FROM extensions e
-           WHERE e.user_id = $1 AND e.status = 'active'""",
-        user_id,
+           JOIN customers c ON c.id = e.customer_id
+           WHERE e.user_id = $1::int AND e.status = 'active'
+             AND c.status = 'active'
+             AND ($2::int IS NULL OR e.customer_id = $2::int)
+           ORDER BY e.id
+           LIMIT 1""",
+        user_id, None if is_admin else customer_id,
     )
     if not row:
         raise HTTPException(
@@ -138,11 +131,16 @@ async def get_webrtc_credentials(request: Request, user: dict = Depends(get_curr
 
     ext = dict(row)
 
-    # Multi-tenant domain: customer_{id}.voiceplatform.local
-    # This ensures FreeSWITCH resolves the extension within the correct
-    # customer namespace via mod_xml_curl directory lookups.
-    customer_domain = f"customer_{ext['customer_id']}.{SIP_DOMAIN}"
+    # Multi-tenant domain: customer_{id}.voiceplatform.local — FreeSWITCH
+    # resolves the extension in the customer's namespace via the mod_xml_curl
+    # directory (routers/freeswitch.py).
+    customer_domain = sip_credentials.sip_domain(ext["customer_id"])
     login = f"{ext['extension']}@{customer_domain}"
+
+    # The dedicated SIP password (generated for rows that predate the column).
+    password = await sip_credentials.ensure_sip_password(ext["id"])
+    if not password:
+        raise HTTPException(status_code=503, detail="Softphone credentials are not available")
 
     # When the frontend is on HTTPS, browsers block insecure ws:// connections
     # (mixed content). Detect this via X-Forwarded-Proto (set by nginx) and
@@ -160,7 +158,7 @@ async def get_webrtc_credentials(request: Request, user: dict = Depends(get_curr
     return {
         "ws_url": ws_url,
         "login": login,
-        "password": ext["voicemail_pin"],
+        "password": password,
         "display_name": ext["display_name"] or ext["extension"],
         "extension": ext["extension"],
         "extension_id": ext["id"],

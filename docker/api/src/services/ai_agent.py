@@ -78,7 +78,8 @@ SEND_PACING = _env_float("AI_TTS_PACING", 0.9)                 # <1.0 keeps in-f
 MAX_TOOL_ITERS = _env_int("AI_MAX_TOOL_ITERS", 3)
 NO_INPUT_SEC = _env_float("AI_NO_INPUT_SEC", 10.0)
 MAX_NO_INPUT = _env_int("AI_MAX_NO_INPUT", 2)
-AGENTS_ENABLED = os.getenv("AI_AGENTS_ENABLED", "true").lower() == "true"
+# Off unless exactly "true" (contract C7: AI_AGENTS_ENABLED defaults to false).
+AGENTS_ENABLED = os.getenv("AI_AGENTS_ENABLED", "false").strip().lower() == "true"
 CLEAR_MSG = os.getenv("AI_AUDIO_CLEAR_MSG", "")               # optional barge-in flush for forks that support it
 
 # Global concurrency gate (lazily created inside the loop).

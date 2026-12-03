@@ -247,3 +247,18 @@ def validate_upload(
     validate_content_type(content_type, allowed)
     scan_or_reject(data, safe_name)
     return safe_name
+
+
+def sniff_audio_kind(data: bytes) -> Optional[str]:
+    """Identify WAV / MP3 audio from its leading bytes ("wav", "mp3" or None).
+
+    Used for uploads that will be PLAYED to callers (voicemail greetings): the
+    declared Content-Type is the client's claim, the magic bytes are the file.
+    """
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "wav"
+    if data[:3] == b"ID3":
+        return "mp3"
+    if len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0:
+        return "mp3"
+    return None

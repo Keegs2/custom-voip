@@ -18,11 +18,11 @@ import json
 import logging
 import uuid
 from decimal import Decimal
-from fastapi import APIRouter, HTTPException, Depends, Request, Query
+from fastapi import APIRouter, HTTPException, Depends, Request, Query, Response
 from pydantic import BaseModel, field_validator
 from typing import Optional
 from db import database as db
-from auth.dependencies import require_admin, get_customer_filter
+from auth.dependencies import require_admin, get_customer_filter, clear_entitlement_cache
 from services.webhook_signing import generate_secret
 from services import ledger
 
@@ -225,6 +225,9 @@ async def update_customer(customer_id: int, customer: CustomerUpdate, admin: dic
     result = await db.fetch_one(query, *values)
     if not result:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # Product entitlements (account_type / ucaas_enabled / voicemail_enabled)
+    # are cached briefly by the product gates; drop the cache on an edit.
+    clear_entitlement_cache()
     return dict(result)
 
 
@@ -411,3 +414,150 @@ async def add_credit(
         },
     )
     return {"id": customer_id, "balance": new_balance}
+
+
+# ---------------------------------------------------------------------------
+# Customer CPS tier (contract C6) — admin-only
+# ---------------------------------------------------------------------------
+
+_TIER_COLUMNS = {"trunk": "trunk_tier_id", "api": "api_tier_id"}
+
+_TIER_SELECT = """
+    SELECT id, name, tier_type, cps_limit, monthly_fee, per_call_fee,
+           description, features, is_active, sort_order,
+           created_at, updated_at
+    FROM cps_tiers WHERE id = $1::int
+"""
+
+
+class CustomerTierAssign(BaseModel):
+    tier_type: str
+    tier_id: int
+
+    @field_validator("tier_type")
+    @classmethod
+    def _tier_type_ok(cls, v: str) -> str:
+        v = (v or "").strip().lower()
+        if v not in _TIER_COLUMNS:
+            raise ValueError("tier_type must be 'trunk' or 'api'")
+        return v
+
+
+async def _customer_tier_payload(customer_id: int) -> dict:
+    """``{trunk_tier, api_tier}`` — each the object ``GET /tiers/{id}`` returns,
+    or null. 404 when the customer does not exist."""
+    from routers.tiers import _tier_row
+    cust = await db.fetch_one(
+        "SELECT trunk_tier_id, api_tier_id FROM customers WHERE id = $1::int",
+        customer_id,
+    )
+    if not cust:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    out = {}
+    for key, col in (("trunk_tier", "trunk_tier_id"), ("api_tier", "api_tier_id")):
+        tier = None
+        if cust[col] is not None:
+            row = await db.fetch_one(_TIER_SELECT, cust[col])
+            tier = _tier_row(row) if row else None
+        out[key] = tier
+    return out
+
+
+async def _set_customer_tier(customer_id: int, tier_type: str, tier_id: Optional[int],
+                             admin: dict) -> None:
+    """Set (or clear, ``tier_id=None``) one tier of a customer and make sure a
+    ``cps_tier_changes`` row records it.
+
+    The ``trg_log_tier_change`` trigger normally writes that row; if it is not
+    installed the row is written here, so the change is logged exactly once
+    either way."""
+    column = _TIER_COLUMNS[tier_type]
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            current = await conn.fetchrow(
+                f"SELECT {column} AS tier_id FROM customers WHERE id = $1::int FOR UPDATE",
+                customer_id,
+            )
+            if current is None:
+                raise HTTPException(status_code=404, detail="Customer not found")
+            old_tier_id = current["tier_id"]
+            if old_tier_id == tier_id:
+                return
+            before = await conn.fetchval(
+                "SELECT COALESCE(MAX(id), 0) FROM cps_tier_changes WHERE customer_id = $1::int",
+                customer_id,
+            )
+            await conn.execute(
+                f"UPDATE customers SET {column} = $1::int, updated_at = NOW() WHERE id = $2::int",
+                tier_id, customer_id,
+            )
+            logged = await conn.fetchval(
+                """SELECT 1 FROM cps_tier_changes
+                    WHERE customer_id = $1::int AND tier_type = $2::text AND id > $3::bigint
+                      AND new_tier_id IS NOT DISTINCT FROM $4::int
+                    LIMIT 1""",
+                customer_id, tier_type, before, tier_id,
+            )
+            if not logged:
+                await conn.execute(
+                    """INSERT INTO cps_tier_changes
+                           (customer_id, tier_type, old_tier_id, new_tier_id,
+                            change_reason, changed_by)
+                       VALUES ($1::int, $2::text, $3::int, $4::int, $5::text, $6::text)""",
+                    customer_id, tier_type, old_tier_id, tier_id,
+                    "Tier changed by administrator", str(admin.get("email") or admin.get("sub")),
+                )
+    await _audit_admin(
+        "customer_tier_change", actor=admin, target_customer_id=customer_id,
+        detail={"tier_type": tier_type, "old_tier_id": old_tier_id, "new_tier_id": tier_id},
+    )
+
+
+@router.get("/{customer_id}/tier")
+async def get_customer_tier(customer_id: int, admin: dict = Depends(require_admin)):
+    """The customer's CPS tiers: ``{"trunk_tier": Tier|null, "api_tier": Tier|null}``."""
+    return await _customer_tier_payload(customer_id)
+
+
+@router.put("/{customer_id}/tier")
+async def set_customer_tier(
+    customer_id: int, body: CustomerTierAssign, admin: dict = Depends(require_admin)
+):
+    """Assign a trunk or API CPS tier to a customer. Returns the GET shape."""
+    tier = await db.fetch_one(
+        "SELECT id, tier_type, is_active, name, cps_limit FROM cps_tiers WHERE id = $1::int",
+        body.tier_id,
+    )
+    if not tier:
+        raise HTTPException(status_code=404, detail="Tier not found")
+    if tier["tier_type"] not in (body.tier_type, "all"):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Tier {tier['name']} is not a {body.tier_type} tier",
+        )
+    if tier["is_active"] is False:
+        raise HTTPException(status_code=422, detail="Tier is not active")
+
+    await _set_customer_tier(customer_id, body.tier_type, body.tier_id, admin)
+
+    # FreeSWITCH reads the customer's CPS limit from Redis (best-effort sync).
+    try:
+        from db import redis_client as cache
+        await cache.sync_cps_tier_to_redis(
+            customer_id, body.tier_type, tier["name"], tier["cps_limit"]
+        )
+    except Exception:  # noqa: BLE001 — the DB is the source of truth
+        logger.debug("CPS tier Redis sync failed", exc_info=True)
+    return await _customer_tier_payload(customer_id)
+
+
+@router.delete("/{customer_id}/tier", status_code=204)
+async def clear_customer_tier(
+    customer_id: int,
+    tier_type: str = Query(..., pattern="^(trunk|api)$"),
+    admin: dict = Depends(require_admin),
+):
+    """Remove the customer's trunk or API tier (``?tier_type=trunk|api``)."""
+    await _set_customer_tier(customer_id, tier_type, None, admin)
+    return Response(status_code=204)

@@ -3,11 +3,12 @@ RCF Platform API - Production FastAPI Application
 Stripped to RCF-only services for RCF-V1 deployment
 """
 import os
+import re
 import time
 import asyncio
 import orjson
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, ORJSONResponse
 from starlette.middleware.cors import CORSMiddleware
 import logging
@@ -40,6 +41,12 @@ from routers.chat import router as chat_router
 from routers.conference import router as conference_router
 from routers.documents import router as documents_router
 from middleware.auth import JWTAuthMiddleware
+from middleware.body_limit import BodySizeLimitMiddleware, MULTIPART_OVERHEAD
+from auth.dependencies import (
+    mutations_require_writer, require_ucaas, require_api_product,
+    require_trunk_product, require_rcf_product, require_voicemail,
+    customer_has_ucaas,
+)
 
 # Configure logging
 logging.basicConfig(
@@ -67,6 +74,28 @@ async def lifespan(app: FastAPI):
     # Initialize Redis
     await init_redis()
     logger.info("Redis connection initialized")
+
+    # First-admin bootstrap (contract C5): no init script seeds a login. When
+    # the users table has no admin and BOOTSTRAP_ADMIN_EMAIL +
+    # BOOTSTRAP_ADMIN_PASSWORD (>= 12 chars) are set, create it. Logs the email
+    # only. Never fatal: a schema that is not there yet must not stop the API.
+    try:
+        from services.bootstrap import ensure_bootstrap_admin
+        await ensure_bootstrap_admin()
+    except Exception:
+        logger.warning("Bootstrap admin check failed", exc_info=True)
+
+    # Hosted call flows (contract C3): voice_url rows written with the old
+    # ``http://api:8000`` literal are repointed at FS_API_BASE_URL, once.
+    try:
+        from services import hosted_flows
+        rewritten = await hosted_flows.rewrite_legacy_webhook_urls()
+        logger.info(
+            "Hosted-flow voice_url rewrite: %d row(s) repointed at FS_API_BASE_URL",
+            rewritten,
+        )
+    except Exception:
+        logger.warning("Hosted-flow voice_url rewrite failed", exc_info=True)
 
     # Ensure object-storage buckets exist (voicemail / recordings / uploads).
     # Runs in a thread so the blocking boto3 startup retry loop does not stall
@@ -132,9 +161,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="RCF Platform API",
+    title="Granite CRAG API",
     version="1.0.0",
-    description="RCF-V1 Production API — Remote Call Forwarding services",
+    description="Granite CRAG platform API",
     lifespan=lifespan,
     default_response_class=ORJSONResponse,  # 10x faster JSON serialization
     docs_url=None,    # Disabled — served via custom dark-themed route below
@@ -157,6 +186,27 @@ app.add_middleware(
 # JWT Authentication (runs after CORS so preflight still works)
 app.add_middleware(JWTAuthMiddleware)
 
+# Upload size caps, enforced at the transport BEFORE the body is read (added
+# last = outermost). Each cap is the route's own per-file limit plus room for
+# the multipart envelope; the handlers still apply the exact per-file limit.
+from services.upload_security import CHAT_MAX_FILE_SIZE, DOCUMENTS_MAX_FILE_SIZE  # noqa: E402
+from routers.voicemail import GREETING_MAX_BYTES  # noqa: E402
+
+FS_UPLOAD_MAX_BYTES = int((os.getenv("FS_UPLOAD_MAX_BYTES") or "").strip() or 50 * 1024 * 1024)  # empty = default
+
+app.add_middleware(
+    BodySizeLimitMiddleware,
+    rules=[
+        ("POST", re.compile(r"^/chat/upload$"), CHAT_MAX_FILE_SIZE + MULTIPART_OVERHEAD),
+        ("POST", re.compile(r"^/documents/upload$"), DOCUMENTS_MAX_FILE_SIZE + MULTIPART_OVERHEAD),
+        ("POST", re.compile(r"^/voicemail/mailboxes/[0-9]+/greetings$"),
+         GREETING_MAX_BYTES + MULTIPART_OVERHEAD),
+        # FreeSWITCH deposits (a voicemail message / greeting recording).
+        ("POST", re.compile(r"^/voicemail/ingest$"), FS_UPLOAD_MAX_BYTES),
+        ("POST", re.compile(r"^/voicemail/greetings/ingest$"), FS_UPLOAD_MAX_BYTES),
+    ],
+)
+
 
 # Request timing middleware
 @app.middleware("http")
@@ -168,116 +218,109 @@ async def add_timing_header(request: Request, call_next):
     return response
 
 
-# Include routers — RCF-V1 only
-app.include_router(auth.router, prefix="/auth", tags=["Auth"])
-app.include_router(auth.router, prefix="/v1/auth", tags=["Auth"])
+# ---------------------------------------------------------------------------
+# Routers
+# ---------------------------------------------------------------------------
+# Every router is mounted at /v1/<prefix> and the bare prefix. Two kinds of
+# router-level gate are attached here (contract C5), so a route added to a
+# router later is covered without anyone remembering to add a dependency:
+#
+#   WRITER   mutations_require_writer — a POST/PUT/PATCH/DELETE from a
+#            ``readonly`` login is refused (403) unless the route is on the
+#            short read-like allowlist in auth/dependencies.py.
+#   product  require_ucaas / require_api_product / require_trunk_product /
+#            require_rcf_product / require_voicemail — 403
+#            {"detail": "product_not_enabled"} when the caller's customer does
+#            not have the product. Platform admins are exempt.
+#
+# FreeSWITCH-facing routes inside these routers (ingest, hosted-flow webhook,
+# signed-token streams) carry no session; the gates do not apply to them and
+# they authenticate with the ingest secret / their own token.
+WRITER = Depends(mutations_require_writer)
+UCAAS = Depends(require_ucaas)
+API_PRODUCT = Depends(require_api_product)
+TRUNK_PRODUCT = Depends(require_trunk_product)
+RCF_PRODUCT = Depends(require_rcf_product)
+VOICEMAIL = Depends(require_voicemail)
+
+
+def _mount(router, prefix: str, tag: str, *gates) -> None:
+    """Mount ``router`` at /v1<prefix> and <prefix> behind ``gates``."""
+    deps = list(gates)
+    app.include_router(router, prefix=f"/v1{prefix}", tags=[tag], dependencies=deps)
+    app.include_router(router, prefix=prefix, tags=[tag], dependencies=deps)
+
+
+# Session / health (no gates: login, own profile, ws-ticket)
+_mount(auth.router, "/auth", "Auth")
 app.include_router(health.router, tags=["Health"])
-app.include_router(customers.router, prefix="/v1/customers", tags=["Customers"])
-app.include_router(rcf.router, prefix="/v1/rcf", tags=["RCF"])
-app.include_router(calls.router, prefix="/v1/calls", tags=["Calls"])
-app.include_router(trunks.router, prefix="/v1/trunks", tags=["SIP Trunks"])
-app.include_router(cdrs.router, prefix="/v1/cdrs", tags=["CDRs"])
-app.include_router(search.router, prefix="/v1/search", tags=["Search"])
-app.include_router(number_inventory.router, prefix="/v1/numbers", tags=["Number Inventory"])
 
-# Backward-compatible routes (no /v1/ prefix) for testing
-app.include_router(customers.router, prefix="/customers", tags=["Customers"])
-app.include_router(rcf.router, prefix="/rcf", tags=["RCF"])
-app.include_router(calls.router, prefix="/calls", tags=["Calls"])
-app.include_router(trunks.router, prefix="/trunks", tags=["SIP Trunks"])
-app.include_router(cdrs.router, prefix="/cdrs", tags=["CDRs"])
-app.include_router(search.router, prefix="/search", tags=["Search"])
-app.include_router(number_inventory.router, prefix="/numbers", tags=["Number Inventory"])
+# Core products
+_mount(customers.router, "/customers", "Customers", WRITER)
+_mount(rcf.router, "/rcf", "RCF", WRITER, RCF_PRODUCT)
+# calls: the API-product gate is per route (the /live view is a UCaaS surface).
+_mount(calls.router, "/calls", "Calls", WRITER)
+_mount(trunks.router, "/trunks", "SIP Trunks", WRITER, TRUNK_PRODUCT)
+_mount(cdrs.router, "/cdrs", "CDRs", WRITER)
+_mount(search.router, "/search", "Search", WRITER)
+_mount(number_inventory.router, "/numbers", "Number Inventory", WRITER)
 
-# Carrier, Rate, Tier, and SIPp management routers
-app.include_router(carriers.router, prefix="/v1/carriers", tags=["Carriers"])
-app.include_router(carriers.router, prefix="/carriers", tags=["Carriers"])
-app.include_router(rates.router, prefix="/v1/rates", tags=["Rates"])
-app.include_router(rates.router, prefix="/rates", tags=["Rates"])
-app.include_router(tiers.router, prefix="/v1/tiers", tags=["Tiers"])
-app.include_router(tiers.router, prefix="/tiers", tags=["Tiers"])
-app.include_router(sipp.router, prefix="/v1/sipp", tags=["SIPp"])
-app.include_router(sipp.router, prefix="/sipp", tags=["SIPp"])
-app.include_router(sbc.router, prefix="/v1/sbc", tags=["SBC"])
-app.include_router(sbc.router, prefix="/sbc", tags=["SBC"])
-app.include_router(homer.router, prefix="/v1/homer", tags=["Homer"])
-app.include_router(homer.router, prefix="/homer", tags=["Homer"])
-app.include_router(onboarding.router, prefix="/v1/onboarding", tags=["Onboarding"])
-app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
+# Carrier, Rate, Tier, and SIPp management routers (admin-only routes)
+_mount(carriers.router, "/carriers", "Carriers", WRITER)
+_mount(rates.router, "/rates", "Rates", WRITER)
+_mount(tiers.router, "/tiers", "Tiers", WRITER)
+_mount(sipp.router, "/sipp", "SIPp", WRITER)
+_mount(sbc.router, "/sbc", "SBC", WRITER)
+_mount(homer.router, "/homer", "Homer", WRITER)
+_mount(onboarding.router, "/onboarding", "Onboarding", WRITER)
 
-# ---------------------------------------------------------------------------
-# UCaaS routers (restored additively on the RCF-V1 base). Mounted at both
-# /v1/<prefix> and the bare prefix, matching the rest of the API. RCF customers
-# never see these features (gated at the UI/account-type layer).
-# ---------------------------------------------------------------------------
-app.include_router(ivr.router, prefix="/v1/ivr", tags=["IVR Builder"])
-app.include_router(ivr.router, prefix="/ivr", tags=["IVR Builder"])
-app.include_router(call_flows.router, prefix="/v1/call-flows", tags=["Call Flow Builder"])
-app.include_router(call_flows.router, prefix="/call-flows", tags=["Call Flow Builder"])
-app.include_router(api_dids.router, prefix="/v1/api-dids", tags=["API DIDs"])
-app.include_router(api_dids.router, prefix="/api-dids", tags=["API DIDs"])
-app.include_router(extensions.router, prefix="/v1/extensions", tags=["Extensions"])
-app.include_router(extensions.router, prefix="/extensions", tags=["Extensions"])
-app.include_router(presence.router, prefix="/v1/presence", tags=["Presence"])
-app.include_router(presence.router, prefix="/presence", tags=["Presence"])
-app.include_router(voicemail.router, prefix="/v1/voicemail", tags=["Voicemail"])
-app.include_router(voicemail.router, prefix="/voicemail", tags=["Voicemail"])
-app.include_router(webrtc.router, prefix="/v1/webrtc", tags=["WebRTC"])
-app.include_router(webrtc.router, prefix="/webrtc", tags=["WebRTC"])
-app.include_router(chat_router, prefix="/v1/chat", tags=["Chat"])
-app.include_router(chat_router, prefix="/chat", tags=["Chat"])
-app.include_router(conference_router, prefix="/v1/conferences", tags=["Conferences"])
-app.include_router(conference_router, prefix="/conferences", tags=["Conferences"])
-app.include_router(documents_router, prefix="/v1/documents", tags=["Documents"])
-app.include_router(documents_router, prefix="/documents", tags=["Documents"])
+# Programmable voice (API product)
+_mount(ivr.router, "/ivr", "IVR Builder", WRITER, API_PRODUCT)
+_mount(call_flows.router, "/call-flows", "Call Flow Builder", WRITER)
+_mount(api_dids.router, "/api-dids", "API DIDs", WRITER, API_PRODUCT)
 
-# Phase 6 — standalone call recordings (FS ingest + tenant-scoped presigned serve)
-app.include_router(recordings.router, prefix="/v1/recordings", tags=["Recordings"])
-app.include_router(recordings.router, prefix="/recordings", tags=["Recordings"])
+# UCaaS
+_mount(extensions.router, "/extensions", "Extensions", WRITER, UCAAS)
+_mount(presence.router, "/presence", "Presence", WRITER, UCAAS)
+_mount(webrtc.router, "/webrtc", "WebRTC", UCAAS)
+_mount(chat_router, "/chat", "Chat", WRITER, UCAAS)
+_mount(conference_router, "/conferences", "Conferences", WRITER, UCAAS)
+_mount(documents_router, "/documents", "Documents", WRITER, UCAAS)
+# Standalone call recordings (FS ingest + tenant-scoped playback)
+_mount(recordings.router, "/recordings", "Recordings", WRITER, UCAAS)
+# Read-only observability for the UI (live queues + media streams). Live calls
+# live on the calls router (/v1/calls/live).
+_mount(queues.router, "/queues", "Queues", WRITER, UCAAS)
+_mount(media.router, "/media", "Media", WRITER, UCAAS)
+# Calendar — read-only, per-user OAuth. /callback/{provider} is JWT-exempt in
+# middleware (signed state + server-side nonce).
+_mount(calendar.router, "/calendar", "Calendar", WRITER, UCAAS)
 
-# Phase 8 — read-only observability endpoints for the UI (live queues + media
-# streams). Live calls live on the existing calls router (/v1/calls/live).
-app.include_router(queues.router, prefix="/v1/queues", tags=["Queues"])
-app.include_router(queues.router, prefix="/queues", tags=["Queues"])
-app.include_router(media.router, prefix="/v1/media", tags=["Media"])
-app.include_router(media.router, prefix="/media", tags=["Media"])
+# Voicemail keeps its own entitlement: voicemail_enabled OR UCaaS.
+_mount(voicemail.router, "/voicemail", "Voicemail", WRITER, VOICEMAIL)
 
-# Calendar integration — read-only, per-user OAuth (Google Calendar + MS Graph).
-# Mounted at both /v1/calendar and /calendar. The /callback/{provider} route is
-# JWT-exempt in middleware (signed-state + PKCE), every other route is JWT-required.
-app.include_router(calendar.router, prefix="/v1/calendar", tags=["Calendar"])
-app.include_router(calendar.router, prefix="/calendar", tags=["Calendar"])
-
-# Leapfrog wave — in-boundary AI voice agents (config CRUD + media WebSocket),
-# API-first toll-free/RespOrg, and least-cost-outbound admin/reporting. All are
-# tenant-scoped; the AI features are gated OFF by default (AI_AGENTS_ENABLED).
-app.include_router(ai_agents.router, prefix="/v1/ai-agents", tags=["AI Voice Agents"])
-app.include_router(ai_agents.router, prefix="/ai-agents", tags=["AI Voice Agents"])
-# The mod_audio_stream media WebSocket: /ws/ai-agent (JWT-exempt via /ws/* in
-# middleware; authenticated by the INGEST_SHARED_SECRET 'k' query param).
+# AI voice agents (config CRUD; gated OFF by default via AI_AGENTS_ENABLED).
+_mount(ai_agents.router, "/ai-agents", "AI Voice Agents", WRITER, API_PRODUCT)
+# The mod_audio_stream media WebSocket: /ws/ai-agent (authenticated by the
+# ingest secret, not a session).
 app.include_router(ai_agents.ws_router, prefix="/ws", tags=["AI Voice Agents"])
-app.include_router(tollfree.router, prefix="/v1/toll-free", tags=["Toll-Free / RespOrg"])
-app.include_router(tollfree.router, prefix="/toll-free", tags=["Toll-Free / RespOrg"])
-app.include_router(lco.router, prefix="/v1/lco", tags=["Least-Cost Outbound"])
-app.include_router(lco.router, prefix="/lco", tags=["Least-Cost Outbound"])
-# Payments — Wave 1 read-only ledger/balance (tenant-scoped). Rails (Stripe/x402)
-# mount here in later waves.
-app.include_router(billing.router, prefix="/v1/billing", tags=["Billing"])
-app.include_router(billing.router, prefix="/billing", tags=["Billing"])
-# Payments DEMO — exec-facing simulation of the whole monetary system (§9).
-# Dormant unless PAYMENTS_DEMO_MODE=true (every route 404s otherwise).
-app.include_router(payments.router, prefix="/v1/payments", tags=["Payments"])
-app.include_router(payments.router, prefix="/payments", tags=["Payments"])
+_mount(tollfree.router, "/toll-free", "Toll-Free / RespOrg", WRITER)
+_mount(lco.router, "/lco", "Least-Cost Outbound", WRITER)
+# Payments — read-only ledger/balance.
+_mount(billing.router, "/billing", "Billing", WRITER)
+# Payments DEMO — simulation of the payment rails. Dormant unless
+# PAYMENTS_DEMO_MODE=true; mutations are admin / demo-customer only.
+_mount(payments.router, "/payments", "Payments", WRITER)
 
-# FreeSWITCH mod_xml_curl gateway. Mounted at /freeswitch (auth-exempt in
-# middleware). Always returns HTTP 200 + the FreeSWITCH "not found" XML so
-# mod_xml_curl never logs a per-call HTTP 404 error.
+# FreeSWITCH mod_xml_curl gateway. Mounted at /freeswitch (JWT-exempt in
+# middleware; the directory authenticates with HTTP Basic = ingest secret).
+# Always returns HTTP 200 so mod_xml_curl never logs a per-call HTTP error.
 app.include_router(freeswitch.router, prefix="/freeswitch", tags=["FreeSWITCH"])
 
 
 @app.get("/")
 async def root():
-    return {"message": "RCF Platform API", "version": "1.0.0"}
+    return {"message": "Granite CRAG API", "version": "1.0.0"}
 
 
 # ---------------------------------------------------------------------------
@@ -287,17 +330,18 @@ async def root():
 class PresenceConnectionManager:
     """Manages WebSocket connections for presence pub/sub fanout.
 
-    Each connection is tagged with the user's customer_id so updates
-    are only sent to users within the same customer scope. Admin
-    connections (customer_id=None) receive all updates.
+    Each connection is tagged with the customer id bound in its ticket, and an
+    update is sent ONLY to connections of the SAME customer. There is no
+    "see everything" connection: a ticket without a customer id is refused
+    before it gets here (close code 4003).
     """
 
     def __init__(self):
-        # Map of websocket -> {"customer_id": int|None, "user_id": int}
+        # Map of websocket -> {"customer_id": int, "user_id": int}
         self.active: dict[WebSocket, dict] = {}
 
     async def connect(self, websocket: WebSocket, user_info: dict):
-        await websocket.accept()
+        """Register an ALREADY-ACCEPTED socket."""
         self.active[websocket] = user_info
 
     def disconnect(self, websocket: WebSocket):
@@ -306,13 +350,14 @@ class PresenceConnectionManager:
     async def broadcast(self, message: dict):
         """Send a presence update to all connections that should see it."""
         source_customer_id = message.get("customer_id")
+        if source_customer_id is None:
+            return  # an update with no customer belongs to nobody's feed
         payload = orjson.dumps(message)
 
         stale: list[WebSocket] = []
-        for ws, info in self.active.items():
-            # Admin (customer_id=None) sees everything;
-            # otherwise must match the source customer
-            if info["customer_id"] is not None and info["customer_id"] != source_customer_id:
+        for ws, info in list(self.active.items()):
+            # Strictly the same customer — never a wildcard.
+            if info.get("customer_id") is None or info["customer_id"] != source_customer_id:
                 continue
             try:
                 await ws.send_bytes(payload)
@@ -420,37 +465,76 @@ async def _presence_ttl_cleanup():
             )
 
 
+# Close codes (contract C5)
+WS_CLOSE_BAD_TICKET = 4001      # missing / invalid / expired ticket
+WS_CLOSE_NOT_ENTITLED = 4003    # valid ticket, but not entitled to this feed
+
+
+async def _ws_ticket_claims(websocket: WebSocket) -> dict | None:
+    """Accept the socket, then validate its ``?ticket=`` (contract C5).
+
+    ``/ws/chat`` and ``/ws/presence`` accept ONLY a ticket minted by
+    ``POST /auth/ws-ticket`` (``typ: "ws"``, 60 s). The old ``?token=`` session
+    parameter is gone — a session token in the URL is not accepted.
+
+    The socket is accepted FIRST so that the close code actually reaches the
+    browser (a close before accept is just a failed handshake, and the client
+    could not tell 4001 from 4003). Returns the claims, or None after closing
+    with 4001.
+    """
+    from auth.security import decode_typed_token, TOKEN_TYPE_WS
+    from jose import JWTError
+
+    await websocket.accept()
+    ticket = websocket.query_params.get("ticket")
+    try:
+        if not ticket:
+            raise JWTError("missing ticket")
+        claims = decode_typed_token(ticket, TOKEN_TYPE_WS)
+        int(claims["sub"])
+    except (JWTError, KeyError, TypeError, ValueError):
+        await websocket.close(code=WS_CLOSE_BAD_TICKET, reason="Invalid or expired ticket")
+        return None
+    return claims
+
+
+async def _ws_entitled(claims: dict) -> bool:
+    """UCaaS entitlement for a WebSocket ticket (admins exempt)."""
+    if claims.get("role") == "admin":
+        return True
+    try:
+        return await customer_has_ucaas(claims.get("customer_id"))
+    except Exception:
+        logger.warning("WebSocket entitlement check failed", exc_info=True)
+        return False
+
+
 @app.websocket("/ws/presence")
 async def presence_websocket(websocket: WebSocket):
     """Real-time presence updates over WebSocket.
 
-    Authentication: pass the JWT as a query parameter:
-        ws://host/ws/presence?token=<jwt>
+    Authentication: ``ws://host/ws/presence?ticket=<POST /auth/ws-ticket>``.
+
+    The feed is ALWAYS scoped to the customer bound in the ticket. A ticket
+    with no customer id (a platform admin with no customer) closes 4003 — there
+    is no cross-customer presence feed.
 
     After connecting, the server pushes presence change events as JSON:
         {"user_id": 1, "status": "busy", "status_message": "In a meeting", ...}
     """
-    from auth.security import decode_access_token
-    from jose import JWTError
-
-    token = websocket.query_params.get("token")
-    if not token:
-        await websocket.close(code=4001, reason="Missing token query parameter")
+    claims = await _ws_ticket_claims(websocket)
+    if claims is None:
         return
 
-    try:
-        claims = decode_access_token(token)
-    except JWTError:
-        await websocket.close(code=4003, reason="Invalid or expired token")
+    customer_id = claims.get("customer_id")
+    if customer_id is None or not await _ws_entitled(claims):
+        await websocket.close(code=WS_CLOSE_NOT_ENTITLED, reason="Not entitled")
         return
 
     user_info = {
         "user_id": int(claims["sub"]),
-        "customer_id": claims.get("customer_id"),  # None for admins
+        "customer_id": int(customer_id),
     }
-    # Admins have customer_id=None which means "see everything"
-    if claims.get("role") == "admin":
-        user_info["customer_id"] = None
 
     await presence_manager.connect(websocket, user_info)
     try:
@@ -482,7 +566,7 @@ class ChatConnectionManager:
         self._ws_to_user: dict[WebSocket, int] = {}
 
     async def connect(self, websocket: WebSocket, user_id: int, customer_id: int | None):
-        await websocket.accept()
+        """Register an ALREADY-ACCEPTED socket."""
         if user_id not in self.connections:
             self.connections[user_id] = set()
         self.connections[user_id].add((websocket, customer_id))
@@ -557,8 +641,8 @@ async def _chat_subscriber():
 async def chat_websocket(websocket: WebSocket):
     """Real-time chat updates over WebSocket.
 
-    Authentication: pass the JWT as a query parameter:
-        ws://host/ws/chat?token=<jwt>
+    Authentication: ``ws://host/ws/chat?ticket=<POST /auth/ws-ticket>``.
+    Close codes: 4001 invalid/expired ticket, 4003 not entitled (no UCaaS).
 
     After connecting, the server pushes chat events as JSON:
         {"type": "new_message", "conversation_id": 1, "message": {...}, ...}
@@ -567,18 +651,11 @@ async def chat_websocket(websocket: WebSocket):
         {"type": "message_edited", ...}
         {"type": "message_deleted", ...}
     """
-    from auth.security import decode_access_token
-    from jose import JWTError
-
-    token = websocket.query_params.get("token")
-    if not token:
-        await websocket.close(code=4001, reason="Missing token query parameter")
+    claims = await _ws_ticket_claims(websocket)
+    if claims is None:
         return
-
-    try:
-        claims = decode_access_token(token)
-    except JWTError:
-        await websocket.close(code=4003, reason="Invalid or expired token")
+    if not await _ws_entitled(claims):
+        await websocket.close(code=WS_CLOSE_NOT_ENTITLED, reason="Not entitled")
         return
 
     user_id = int(claims["sub"])
@@ -610,8 +687,8 @@ async def media_websocket(websocket: WebSocket, call_uuid: str):
     Auth (MEDIUM-5): media forks arrive from FreeSWITCH WITHOUT a JWT, so — like
     the CDR/recording ingest and the /ws/ai-agent socket — this endpoint is
     authenticated by the shared ``INGEST_SHARED_SECRET`` (constant-time), supplied
-    via the ``X-Ingest-Secret`` header (preferred) or the ``?k=`` query param. An
-    unset secret is allowed in local dev but REFUSED in production (fail-closed).
+    via the ``X-Ingest-Secret`` header (preferred) or the ``?k=`` query param.
+    Fail closed: an unset or short secret refuses every connection.
     An optional ``?rate=`` query param sets the PCM sample rate (default 8000 Hz).
 
     NOTE (Docker Desktop): host-net FreeSWITCH cannot reach the bridged API
@@ -647,7 +724,7 @@ SWAGGER_HTML = """
 <!DOCTYPE html>
 <html>
 <head>
-    <title>RCF Platform API</title>
+    <title>Granite CRAG API</title>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"/>
@@ -862,8 +939,25 @@ SWAGGER_HTML = """
     <div id="swagger-ui"></div>
     <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
     <script>
+        // The docs are served at /docs directly and at /api/docs behind the UI
+        // proxy (which strips /api). Everything is derived from where THIS
+        // page was loaded, so both work: the spec is fetched next to the page
+        // and "Try it out" calls go through the same prefix.
+        const apiPrefix = window.location.pathname.replace(/[/]docs[/]?$/, '');
         SwaggerUIBundle({
-            url: '/openapi.json',
+            url: apiPrefix + '/openapi.json',
+            requestInterceptor: (req) => {
+                if (!apiPrefix) return req;
+                try {
+                    const u = new URL(req.url, window.location.origin);
+                    if (u.origin === window.location.origin
+                            && !u.pathname.startsWith(apiPrefix + '/')) {
+                        u.pathname = apiPrefix + u.pathname;
+                        req.url = u.toString();
+                    }
+                } catch (e) { /* leave the request as it is */ }
+                return req;
+            },
             dom_id: '#swagger-ui',
             presets: [SwaggerUIBundle.presets.apis, SwaggerUIBundle.SwaggerUIStandalonePreset],
             layout: 'BaseLayout',
@@ -881,7 +975,7 @@ REDOC_HTML = """
 <!DOCTYPE html>
 <html>
 <head>
-    <title>RCF Platform API</title>
+    <title>Granite CRAG API</title>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <style>
@@ -892,7 +986,7 @@ REDOC_HTML = """
     <div id="redoc-container"></div>
     <script src="https://cdn.jsdelivr.net/npm/redoc@latest/bundles/redoc.standalone.js"></script>
     <script>
-        Redoc.init('/openapi.json', {
+        Redoc.init(window.location.pathname.replace(/[/]redoc[/]?$/, '') + '/openapi.json', {
             theme: {
                 colors: { primary: { main: '#3b82f6' } },
                 typography: { fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '15px' },

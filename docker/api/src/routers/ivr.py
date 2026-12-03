@@ -22,6 +22,8 @@ from db import database as db
 from auth.dependencies import get_current_user, get_customer_filter
 from auth.ingest import ingest_secret_ok, ingest_auth_error
 from config_guard import is_production
+from services import hosted_flows
+from services import number_ownership
 
 logger = logging.getLogger(__name__)
 
@@ -614,23 +616,89 @@ def _find_first_gather(nodes: list) -> Optional[dict]:
 # Helper to update DID voice_url
 # ---------------------------------------------------------------------------
 
-async def _update_did_voice_url(did: str, flow_id: int) -> None:
-    """Point an API DID's voice_url to the internal IVR webhook."""
-    webhook_url = f"http://api:8000/ivr/webhook/{flow_id}"
+async def _update_did_voice_url(did: str, flow_id: int, customer_id: int) -> None:
+    """Point an API DID's voice_url at the hosted IVR webhook (contract C3:
+    ``<FS_API_BASE_URL>/ivr/webhook/<flow_id>``).
+
+    The UPDATE is scoped to ``customer_id`` — the flow's owner — so even if a
+    caller reaches this with a DID that is not theirs, another customer's
+    number is never repointed."""
+    webhook_url = hosted_flows.ivr_webhook_url(flow_id)
     result = await db.execute(
-        "UPDATE api_dids SET voice_url = $1 WHERE did = $2",
-        webhook_url, did,
+        "UPDATE api_dids SET voice_url = $1::text WHERE did = $2::text AND customer_id = $3::int",
+        webhook_url, did, int(customer_id),
     )
     if result and result != "UPDATE 0":
-        logger.info(f"Updated DID {did} voice_url -> {webhook_url}")
+        logger.info("Updated DID %s voice_url -> hosted flow %s", did, flow_id)
 
 
-async def _clear_did_voice_url(did: str) -> None:
-    """Remove the internal IVR webhook URL from a DID (best-effort)."""
+async def _clear_did_voice_url(did: str, customer_id: int, flow_id: int | None = None) -> None:
+    """Remove the hosted IVR webhook URL from a DID (best-effort), scoped to
+    the flow's customer. Only a voice_url that IS a hosted-flow URL is cleared
+    (and, when ``flow_id`` is given, only this flow's)."""
+    if flow_id is not None:
+        await db.execute(
+            """UPDATE api_dids SET voice_url = ''
+                WHERE did = $1::text AND customer_id = $2::int
+                  AND (voice_url = $3::text OR voice_url = $4::text)""",
+            did, int(customer_id), hosted_flows.ivr_webhook_url(flow_id),
+            f"{hosted_flows.LEGACY_WEBHOOK_PREFIX}{int(flow_id)}",
+        )
+        return
+    current, legacy = hosted_flows.hosted_webhook_like_patterns()
     await db.execute(
-        "UPDATE api_dids SET voice_url = '' WHERE did = $1 AND voice_url LIKE 'http://api:8000/ivr/webhook/%'",
-        did,
+        """UPDATE api_dids SET voice_url = ''
+            WHERE did = $1::text AND customer_id = $2::int
+              AND (voice_url LIKE $3::text OR voice_url LIKE $4::text)""",
+        did, int(customer_id), current, legacy,
     )
+
+
+async def _require_owned_api_did(did: str, customer_id: int) -> None:
+    """SEC-3 (DID-claim IDOR): a flow may only be linked to an API number that
+    belongs to the flow's customer. Linking repoints the number's voice_url at
+    our hosted webhook, so without this gate a tenant could pull another
+    tenant's number into its own IVR. Used by create AND update."""
+    owned_did = await db.fetch_one(
+        "SELECT 1 FROM api_dids WHERE did = $1::text AND customer_id = $2::int",
+        did, int(customer_id),
+    )
+    if not owned_did:
+        raise HTTPException(
+            status_code=403, detail="DID is not assigned to this customer"
+        )
+
+
+async def _validate_flow_for_write(flow_config: dict, customer_id: int) -> None:
+    """C4 at write time: character/shape rules + caller-ID ownership. 422."""
+    try:
+        owned = await number_ownership.owned_numbers(customer_id)
+        hosted_flows.validate_flow_config(flow_config, owned)
+    except hosted_flows.FlowValidationError as e:
+        raise HTTPException(status_code=422, detail=f"Invalid flow: {e}")
+
+
+_SAFE_FAILURE_TWIML = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Hangup/>\n</Response>\n'
+)
+
+
+async def _flow_for_render(flow_config: dict, customer_id: int, flow_id: int) -> dict | None:
+    """C4 at use time: re-validate the stored flow immediately before it is
+    rendered (rows written before validation existed are still in the table)
+    and drop any ``<Dial callerId>`` the customer does not own. Returns the
+    flow to render, or None when it must not be rendered."""
+    try:
+        hosted_flows.validate_flow_config(flow_config)
+    except hosted_flows.FlowValidationError as e:
+        logger.error("IVR flow %s failed validation at render and was not served: %s",
+                     flow_id, e)
+        return None
+    # The ownership lookup is only needed when the flow presents a caller ID.
+    if '"callerId"' not in json.dumps(flow_config):
+        return flow_config
+    owned = await number_ownership.owned_numbers(customer_id)
+    return hosted_flows.strip_unowned_caller_ids(flow_config, owned)
 
 
 # ---------------------------------------------------------------------------
@@ -715,21 +783,16 @@ async def create_ivr_flow(
     # voice_url at our hosted webhook (_update_did_voice_url below), so without
     # this gate a tenant could hijack another tenant's DID into its own IVR.
     if flow.did:
-        owned_did = await db.fetch_one(
-            "SELECT 1 FROM api_dids WHERE did = $1 AND customer_id = $2",
-            flow.did, customer_id,
-        )
-        if not owned_did:
-            raise HTTPException(
-                status_code=403, detail="DID is not assigned to this customer"
-            )
+        await _require_owned_api_did(flow.did, customer_id)
+
+    await _validate_flow_for_write(flow.flow_config, customer_id)
 
     flow_json = json.dumps(flow.flow_config)
 
     result = await db.fetch_one(
         """
         INSERT INTO ivr_flows (customer_id, did, name, flow_config)
-        VALUES ($1, $2, $3, $4::jsonb)
+        VALUES ($1::int, $2::text, $3::text, $4::jsonb)
         RETURNING id, customer_id, did, name, flow_config, is_active, created_at, updated_at
         """,
         flow.customer_id, flow.did, flow.name, flow_json,
@@ -740,7 +803,7 @@ async def create_ivr_flow(
 
     # Auto-link DID to this webhook
     if flow.did:
-        await _update_did_voice_url(flow.did, row["id"])
+        await _update_did_voice_url(flow.did, row["id"], customer_id)
 
     return row
 
@@ -776,9 +839,14 @@ async def update_ivr_flow(
     flow: IVRFlowUpdate,
     customer_filter: int | None = Depends(get_customer_filter),
 ):
-    """Update an IVR flow (name, did, flow_config, is_active) — tenant-scoped."""
+    """Update an IVR flow (name, did, flow_config, is_active) — tenant-scoped.
+
+    Linking a DID repoints that number's voice_url at this flow, so the update
+    repeats the create-time ownership check: the DID must be an API number of
+    the FLOW's customer (never merely "a DID that exists")."""
     await _ensure_table()
-    await _get_owned_flow(flow_id, customer_filter)
+    existing = await _get_owned_flow(flow_id, customer_filter)
+    owner_id = existing["customer_id"]
 
     updates = []
     values: list[Any] = []
@@ -788,21 +856,33 @@ async def update_ivr_flow(
     if not data:
         raise HTTPException(status_code=400, detail="No fields to update")
 
+    new_did = data.get("did")
+    if new_did:
+        await _require_owned_api_did(new_did, owner_id)
+    if "flow_config" in data:
+        await _validate_flow_for_write(data["flow_config"], owner_id)
+
+    casts = {"name": "::text", "did": "::text", "is_active": "::bool"}
     for field, value in data.items():
         if field == "flow_config":
             updates.append(f"flow_config = ${idx}::jsonb")
             values.append(json.dumps(value))
+        elif field == "did":
+            # An empty string unlinks the flow from its number.
+            updates.append(f"did = NULLIF(${idx}::text, '')")
+            values.append(value)
         else:
-            updates.append(f"{field} = ${idx}")
+            updates.append(f"{field} = ${idx}{casts[field]}")
             values.append(value)
         idx += 1
 
     updates.append("updated_at = NOW()")
     values.append(flow_id)
+    values.append(owner_id)
 
     query = f"""
         UPDATE ivr_flows SET {', '.join(updates)}
-        WHERE id = ${idx}
+        WHERE id = ${idx}::int AND customer_id = ${idx + 1}::int
         RETURNING id, customer_id, did, name, flow_config, is_active, created_at, updated_at
     """
 
@@ -814,9 +894,13 @@ async def update_ivr_flow(
     if isinstance(row.get("flow_config"), str):
         row["flow_config"] = json.loads(row["flow_config"])
 
-    # If DID was updated, re-point it to the webhook
-    if flow.did is not None and flow.did:
-        await _update_did_voice_url(flow.did, flow_id)
+    # If the DID link changed, release the old number and point the new one.
+    if flow.did is not None:
+        old_did = existing.get("did")
+        if old_did and old_did != flow.did:
+            await _clear_did_voice_url(old_did, owner_id, flow_id)
+        if flow.did:
+            await _update_did_voice_url(flow.did, flow_id, owner_id)
 
     return row
 
@@ -834,11 +918,11 @@ async def delete_ivr_flow(
 
     # Clear voice_url on the linked DID
     if existing["did"]:
-        await _clear_did_voice_url(existing["did"])
+        await _clear_did_voice_url(existing["did"], existing["customer_id"], flow_id)
 
     result = await db.execute(
-        "DELETE FROM ivr_flows WHERE id = $1",
-        flow_id,
+        "DELETE FROM ivr_flows WHERE id = $1::int AND customer_id = $2::int",
+        flow_id, existing["customer_id"],
     )
     if result == "DELETE 0":
         raise HTTPException(status_code=404, detail="IVR flow not found")
@@ -869,6 +953,9 @@ async def get_ivr_xml(
     if isinstance(flow_config, str):
         flow_config = json.loads(flow_config)
 
+    flow_config = await _flow_for_render(flow_config, result["customer_id"], flow_id)
+    if flow_config is None:
+        raise HTTPException(status_code=422, detail="This flow contains values that are not allowed")
     xml_str = generate_xml(flow_config, flow_id, caller=None, now=_eval_now(request))
     return Response(content=xml_str, media_type="application/xml")
 
@@ -890,6 +977,10 @@ async def get_ivr_branch_xml(
     flow_config = result["flow_config"]
     if isinstance(flow_config, str):
         flow_config = json.loads(flow_config)
+
+    flow_config = await _flow_for_render(flow_config, result["customer_id"], flow_id)
+    if flow_config is None:
+        raise HTTPException(status_code=422, detail="This flow contains values that are not allowed")
 
     # Find the first Gather node
     gather_node = _find_first_gather(flow_config.get("nodes", []))
@@ -914,6 +1005,56 @@ async def get_ivr_branch_xml(
 # Webhook endpoint (called by FreeSWITCH / voice platform)
 # ---------------------------------------------------------------------------
 
+@router.post("/webhook/ai-agent/{agent_id}")
+@router.get("/webhook/ai-agent/{agent_id}")
+async def ai_agent_webhook(agent_id: int, request: Request):
+    """FS-facing TwiML that hands a call to an AI voice agent (contract C2).
+
+    This is the ONLY place the media-stream URL is rendered WITH the ingest
+    secret (``k=``): it is fetched by FreeSWITCH with ``X-Ingest-Secret`` and
+    never by a browser. ``GET /ai-agents/{id}/runtime-config`` (a REST
+    response a tenant can read) returns the same URL WITHOUT the secret.
+
+    An API number's voice_url is pointed at
+    ``<FS_API_BASE_URL>/ivr/webhook/ai-agent/<agent_id>`` to route calls here.
+    The agent must belong to the customer FreeSWITCH says owns the call
+    (``AccountSid``); otherwise the call is hung up.
+    """
+    if not ingest_secret_ok(request):
+        return ingest_auth_error()
+
+    from services import ai_config
+
+    params: dict = dict(request.query_params)
+    if request.method == "POST":
+        try:
+            form = await request.form()
+            for key in ("CallSid", "AccountSid"):
+                if form.get(key) is not None:
+                    params[key] = str(form.get(key))
+        except Exception:
+            pass
+
+    call_sid = str(params.get("CallSid") or "")
+    account_sid = str(params.get("AccountSid") or "")
+    row = await db.fetch_one(
+        "SELECT id, customer_id, enabled FROM ai_agents WHERE id = $1::int", agent_id
+    )
+    if (not row or not row["enabled"] or not account_sid.isdigit()
+            or int(account_sid) != int(row["customer_id"])
+            or not re.fullmatch(r"[A-Za-z0-9\-]{1,64}", call_sid)):
+        return Response(content=_SAFE_FAILURE_TWIML, media_type="application/xml")
+
+    xml_str = ai_config.connect_twiml(
+        row["id"], call_sid, row["customer_id"], include_secret=True
+    )
+    return Response(
+        content='<?xml version="1.0" encoding="UTF-8"?>\n' + xml_str + "\n",
+        media_type="application/xml",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.post("/webhook/{flow_id}")
 async def ivr_webhook(
     flow_id: int,
@@ -928,8 +1069,8 @@ async def ivr_webhook(
 
     SEC-2: JWT-exempt (FreeSWITCH calls it without a user token), so it requires
     the shared ``X-Ingest-Secret`` header (constant-time compared to env
-    ``INGEST_SHARED_SECRET``); an unset secret allows in dev with a loud warning,
-    same pattern as the CDR/voicemail/recording ingest endpoints.
+    ``INGEST_SHARED_SECRET``). Fail closed: an unset or short secret answers
+    503 (contract C2), same as the CDR/voicemail/recording ingest endpoints.
     """
     if not ingest_secret_ok(request):
         return ingest_auth_error()
@@ -937,7 +1078,7 @@ async def ivr_webhook(
     await _ensure_table()
 
     result = await db.fetch_one(
-        "SELECT id, flow_config, is_active FROM ivr_flows WHERE id = $1",
+        "SELECT id, customer_id, flow_config, is_active FROM ivr_flows WHERE id = $1::int",
         flow_id,
     )
     if not result:
@@ -948,6 +1089,9 @@ async def ivr_webhook(
     flow_config = result["flow_config"]
     if isinstance(flow_config, str):
         flow_config = json.loads(flow_config)
+    flow_config = await _flow_for_render(flow_config, result["customer_id"], flow_id)
+    if flow_config is None:
+        return Response(content=_SAFE_FAILURE_TWIML, media_type="application/xml")
 
     # Evaluation context threaded into the render so schedule/condition nodes
     # resolve server-side: the live caller number (From) and "now".
@@ -1032,7 +1176,7 @@ async def ivr_webhook_get(
     await _ensure_table()
 
     result = await db.fetch_one(
-        "SELECT id, flow_config, is_active FROM ivr_flows WHERE id = $1",
+        "SELECT id, customer_id, flow_config, is_active FROM ivr_flows WHERE id = $1::int",
         flow_id,
     )
     if not result:
@@ -1043,6 +1187,9 @@ async def ivr_webhook_get(
     flow_config = result["flow_config"]
     if isinstance(flow_config, str):
         flow_config = json.loads(flow_config)
+    flow_config = await _flow_for_render(flow_config, result["customer_id"], flow_id)
+    if flow_config is None:
+        return Response(content=_SAFE_FAILURE_TWIML, media_type="application/xml")
 
     now = _eval_now(request)
     caller = From

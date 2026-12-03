@@ -81,6 +81,8 @@ def _token(secret: str, user_id: int, customer_id: int, email: str) -> str:
         "role": "user",
         "customer_id": customer_id,
         "exp": int(time.time()) + 3600,
+        # Only typ="session" tokens are accepted as a Bearer session.
+        "typ": "session",
     }
     return jose_jwt.encode(claims, secret, algorithm="HS256")
 
@@ -95,6 +97,8 @@ def _admin_token(secret: str) -> str:
         "role": "admin",
         "customer_id": None,
         "exp": int(time.time()) + 3600,
+        # Only typ="session" tokens are accepted as a Bearer session.
+        "typ": "session",
     }
     return jose_jwt.encode(claims, secret, algorithm="HS256")
 

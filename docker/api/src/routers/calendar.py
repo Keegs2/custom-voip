@@ -23,9 +23,9 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-from jose import jwt, JWTError
+from jose import JWTError
 
-from auth.security import JWT_SECRET, JWT_ALGORITHM
+from auth.security import create_typed_token, decode_typed_token, TOKEN_TYPE_CAL_STATE
 from auth.dependencies import get_current_user
 from db import database as db
 from db import redis_client as cache
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_STATE_TYP = "cal_state"
+_STATE_TYP = TOKEN_TYPE_CAL_STATE
 _STATE_TTL_MIN = 10
 _MAX_WINDOW_DAYS = 62
 _DEFAULT_RETURN_TO = "/calendar"
@@ -153,11 +153,12 @@ def _spa_origin() -> str:
 
 
 def _make_state(sub: str, nonce: str, return_to: str) -> str:
-    exp = datetime.now(timezone.utc) + timedelta(minutes=_STATE_TTL_MIN)
-    return jwt.encode(
-        {"sub": sub, "nonce": nonce, "return_to": return_to, "typ": _STATE_TYP, "exp": exp},
-        JWT_SECRET,
-        algorithm=JWT_ALGORITHM,
+    """Signed OAuth ``state`` (``typ: "cal_state"``, 10 min). It is accepted
+    ONLY by the OAuth callback — never as a Bearer session."""
+    return create_typed_token(
+        TOKEN_TYPE_CAL_STATE,
+        {"sub": sub, "nonce": nonce, "return_to": return_to},
+        _STATE_TTL_MIN * 60,
     )
 
 
@@ -255,8 +256,19 @@ async def connect(
     verifier, challenge = providers.generate_pkce()
     state = _make_state(str(user_id), nonce, safe_return)
 
-    # Stash the PKCE verifier server-side (single-use, TTL 600s).
-    await cache.cal_pkce_put(nonce, verifier)
+    # Bind the flow to the user who started it: the nonce is stored
+    # SERVER-SIDE, keyed to this user, single-use, 10 minutes. The record also
+    # carries the provider, the PKCE verifier and when the initiating session
+    # expires, so the callback can refuse a flow whose session has ended.
+    stored = await cache.cal_state_put(user_id, nonce, {
+        "verifier": verifier,
+        "provider": provider,
+        "session_exp": user.get("exp"),
+    })
+    if not stored:
+        raise HTTPException(
+            status_code=503, detail="Calendar connection is temporarily unavailable"
+        )
 
     try:
         authorize_url = providers.build_authorize_url(provider, state, challenge)
@@ -292,10 +304,8 @@ async def callback(provider: str, request: Request):
     if not state:
         return _redirect(_DEFAULT_RETURN_TO, error="state_invalid")
     try:
-        claims = jwt.decode(state, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        claims = decode_typed_token(state, TOKEN_TYPE_CAL_STATE)
     except JWTError:
-        return _redirect(_DEFAULT_RETURN_TO, error="state_invalid")
-    if claims.get("typ") != _STATE_TYP:
         return _redirect(_DEFAULT_RETURN_TO, error="state_invalid")
 
     return_to = _safe_return_to(claims.get("return_to"))
@@ -308,14 +318,25 @@ async def callback(provider: str, request: Request):
     except (TypeError, ValueError):
         return _redirect(return_to, error="state_invalid")
 
-    # 2) User denied consent at the provider.
+    # 2) Consume the server-side flow record: keyed to THIS user, single-use,
+    #    10 minutes. Missing (never issued for this user, replayed, expired,
+    #    Redis down) -> fail closed. Consumed before anything else so a state
+    #    value can never be used twice, whatever the outcome.
+    record = await cache.cal_state_pop(user_id, str(nonce))
+    if not record or record.get("provider") != provider or not record.get("verifier"):
+        return _redirect(return_to, error="state_invalid")
+    session_exp = record.get("session_exp")
+    try:
+        if session_exp is not None and float(session_exp) < datetime.now(timezone.utc).timestamp():
+            # The session that started this flow has ended.
+            return _redirect(return_to, error="state_invalid")
+    except (TypeError, ValueError):
+        return _redirect(return_to, error="state_invalid")
+    verifier = record["verifier"]
+
+    # 3) User denied consent at the provider.
     if oauth_error or not code:
         return _redirect(return_to, error="denied")
-
-    # 3) Pop the single-use PKCE verifier (replay guard). Missing → fail closed.
-    verifier = await cache.cal_pkce_pop(nonce)
-    if not verifier:
-        return _redirect(return_to, error="state_invalid")
 
     # 4) Exchange code → tokens.
     try:

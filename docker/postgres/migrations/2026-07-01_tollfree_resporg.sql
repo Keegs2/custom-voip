@@ -1,3 +1,8 @@
+-- INIT TWIN: docker/postgres/init/39_tollfree_resporg.sql
+-- A fresh database applies that file automatically (init/ runs on first
+-- initdb). This migration is kept for existing databases and for its notes;
+-- both files hold the same idempotent statements.
+--
 -- Migration: Toll-free / RespOrg data model  (toll_free_numbers + tfn_import_batches)
 -- ============================================================================
 -- Backs the API-first toll-free RespOrg product (routers/tollfree.py): a

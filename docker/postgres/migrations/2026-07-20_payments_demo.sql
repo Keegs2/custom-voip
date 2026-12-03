@@ -1,3 +1,8 @@
+-- INIT TWIN: docker/postgres/init/41_payments_demo.sql
+-- A fresh database applies that file automatically (init/ runs on first
+-- initdb). This migration is kept for existing databases and for its notes;
+-- both files hold the same idempotent statements.
+--
 -- Migration: payments/monetary system — DEMO MODE support (§9)
 -- ============================================================================
 -- Adds the small amount of demo-only state the exec-facing payments DEMO needs

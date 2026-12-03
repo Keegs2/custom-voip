@@ -15,8 +15,6 @@ Two routers are exported:
                     JWT-exempt in middleware, and Starlette's BaseHTTPMiddleware
                     never runs for WebSocket connections anyway.
 """
-import os
-import hmac
 import logging
 from typing import Optional
 
@@ -25,8 +23,10 @@ from pydantic import BaseModel, field_validator
 
 from db import database as db
 from auth.dependencies import get_customer_filter
+from auth.ingest import ingest_secret_configured, secret_matches
 from services import ai_config
 from services import ai_agent
+from services import hosted_flows
 
 logger = logging.getLogger(__name__)
 
@@ -258,8 +258,38 @@ async def _get_owned_agent(agent_id: int, customer_filter: int | None) -> dict:
     return dict(row)
 
 
-def _serialize(row) -> dict:
+#: Provider endpoints and key references are PLATFORM configuration: a
+#: ``*_base_url`` names where the platform's STT/LLM/TTS runs, and a
+#: ``*_api_key_ref`` names an environment variable holding a platform key. A
+#: tenant that could set both would have the runtime send a platform key to a
+#: server it controls. They are therefore set and read by admins only.
+_ADMIN_ONLY_FIELDS = (
+    "stt_base_url", "stt_api_key_ref",
+    "llm_base_url", "llm_api_key_ref",
+    "tts_base_url", "tts_api_key_ref",
+)
+
+
+def _reject_admin_only_fields(fields: dict, customer_filter: int | None) -> None:
+    """403 when a non-admin tries to set a provider endpoint / key reference."""
+    if customer_filter is None:
+        return
+    offending = [f for f in _ADMIN_ONLY_FIELDS if fields.get(f) is not None]
+    if offending:
+        raise HTTPException(
+            status_code=403,
+            detail="Only an administrator can set provider endpoints or key references",
+        )
+
+
+def _serialize(row, customer_filter: int | None = None) -> dict:
+    """Response shape. For a tenant (``customer_filter`` set) the admin-only
+    provider fields are returned as null."""
     d = dict(row)
+    if customer_filter is not None:
+        for f in _ADMIN_ONLY_FIELDS:
+            if f in d:
+                d[f] = None
     tools = d.get("tools")
     if isinstance(tools, (bytes, bytearray, str)):
         try:
@@ -302,7 +332,7 @@ async def list_agents(
     query += f" ORDER BY created_at DESC LIMIT ${idx} OFFSET ${idx + 1}"
     values.extend([max(1, min(limit, 500)), max(0, offset)])
     rows = await db.fetch_all(query, *values)
-    return [_serialize(r) for r in rows]
+    return [_serialize(r, customer_filter) for r in rows]
 
 
 @router.post("")
@@ -315,6 +345,7 @@ async def create_agent(
     customer_id = agent.customer_id
     if customer_filter is not None:
         customer_id = customer_filter
+    _reject_admin_only_fields(agent.model_dump(), customer_filter)
 
     customer = await db.fetch_one(
         "SELECT id, status FROM customers WHERE id = $1", customer_id
@@ -352,7 +383,7 @@ async def create_agent(
         tools_json, agent.fallback_destination, agent.max_turns, agent.max_duration_seconds,
         agent.barge_in_enabled, agent.store_transcript,
     )
-    return _serialize(row)
+    return _serialize(row, customer_filter)
 
 
 @router.get("/{agent_id}")
@@ -367,7 +398,7 @@ async def get_agent(
     )
     if not row:
         raise HTTPException(status_code=404, detail="AI agent not found")
-    return _serialize(row)
+    return _serialize(row, customer_filter)
 
 
 @router.put("/{agent_id}")
@@ -383,6 +414,7 @@ async def update_agent(
     fields = update.model_dump(exclude_none=True)
     if not fields:
         raise HTTPException(status_code=400, detail="No fields to update")
+    _reject_admin_only_fields(fields, customer_filter)
 
     updates = []
     values = []
@@ -405,7 +437,7 @@ async def update_agent(
     row = await db.fetch_one(query, *values)
     if not row:
         raise HTTPException(status_code=404, detail="AI agent not found")
-    return _serialize(row)
+    return _serialize(row, customer_filter)
 
 
 @router.delete("/{agent_id}")
@@ -455,10 +487,16 @@ async def get_runtime_config(
             "fallback_destination": cfg.fallback_destination,
         },
         "ws_path": ai_config.WS_PATH,
-        # Flow/DID layer substitutes the real CallSid/AccountSid at call time.
+        # Contract C2: this is a REST body a tenant can read, so the stream
+        # URL is rendered WITHOUT the ingest secret (no ``k=``). FreeSWITCH
+        # gets the secret-bearing TwiML from ``voice_url`` below, which it
+        # fetches with X-Ingest-Secret.
         "connect_twiml_template": ai_config.connect_twiml(
-            cfg.id, "{{CallSid}}", cfg.customer_id
+            cfg.id, "{{CallSid}}", cfg.customer_id, include_secret=False
         ),
+        # Point an API number's voice_url here to route its calls to the agent.
+        "voice_url": f"{hosted_flows.fs_api_base_url()}/ivr/webhook/ai-agent/{cfg.id}",
+        "enabled_on_platform": ai_agent.AGENTS_ENABLED,
     }
 
 
@@ -482,21 +520,17 @@ def _ws_ingest_secret(websocket: WebSocket) -> str:
 def _ws_secret_ok(websocket: WebSocket) -> bool:
     """Constant-time check of the ingest shared secret on a media WebSocket.
 
-    Mirrors ``auth.ingest.ingest_secret_ok`` — the SAME trust boundary as the
-    CDR/voicemail/recording ingest. The secret arrives via the ``X-Ingest-Secret``
-    header (preferred) or the ``k`` query param. When ``INGEST_SHARED_SECRET`` is
-    unset the connection is allowed in local dev, but REFUSED in production
-    (fail-closed; the config guard already refuses to boot prod without it)."""
-    secret = os.getenv("INGEST_SHARED_SECRET", "")
-    if not secret:
-        from config_guard import is_production
-        if is_production():
-            logger.error(
-                "ws ingest: INGEST_SHARED_SECRET is unset in production — refusing WS"
-            )
-            return False
-        return True
-    return hmac.compare_digest(_ws_ingest_secret(websocket), secret)
+    The SAME trust boundary as the CDR/voicemail/recording ingest (contract
+    C2). The secret arrives via the ``X-Ingest-Secret`` header (preferred) or
+    the ``k`` query param. FAIL CLOSED: when ``INGEST_SHARED_SECRET`` is unset
+    or shorter than 32 characters every connection is refused — there is no
+    development bypass."""
+    if not ingest_secret_configured():
+        logger.error(
+            "ws ingest: INGEST_SHARED_SECRET is unset or too short — refusing WS"
+        )
+        return False
+    return secret_matches(_ws_ingest_secret(websocket))
 
 
 @ws_router.websocket("/ai-agent")

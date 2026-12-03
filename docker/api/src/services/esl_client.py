@@ -21,6 +21,7 @@ with backoff and report `connected: false`. This is also correct production
 resilience: the API must never block startup or crash because FS is unreachable.
 """
 import os
+import re
 import json
 import time
 import uuid as uuidlib
@@ -57,7 +58,7 @@ _REDIS_CALL_TTL = int(os.getenv("ESL_CALL_REDIS_TTL", "3600"))
 # default. The lessons guard (tests/lessons/test_api_lessons.py) enforces both.
 # ---------------------------------------------------------------------------
 ESL_HOST = os.getenv("FREESWITCH_ESL_HOST", "")
-ESL_PORT = int(os.getenv("FREESWITCH_ESL_PORT", "8021"))
+ESL_PORT = int((os.getenv("FREESWITCH_ESL_PORT") or "").strip() or 8021)
 ESL_PASSWORD = os.getenv("FREESWITCH_ESL_PASSWORD")
 
 # Events the consumer subscribes to. BACKGROUND_JOB is required to correlate the
@@ -714,6 +715,29 @@ async def _send_esl_command(command: str) -> Optional[str]:
     return await get_esl_client().api(command)
 
 
+# Use-time shapes for values interpolated into ESL commands (contract C4).
+_E164_ORIGINATE_RE = re.compile(r"^\+[1-9][0-9]{1,14}\Z")
+_HOST_TOKEN_RE = re.compile(r"^[A-Za-z0-9.\-]{1,253}\Z")
+_UUID_TOKEN_RE = re.compile(r"^[A-Za-z0-9\-]{1,64}\Z")
+_CONTROL_TARGET_RE = re.compile(r"^[A-Za-z0-9_*#+]{1,64}\Z")
+_CAUSE_RE = re.compile(r"^[A-Z_]{1,64}\Z")
+_DTMF_RE = re.compile(r"^[0-9A-D*#]{1,64}\Z")
+
+
+def _control_args_ok(call_id: str, **shapes) -> bool:
+    """Use-time check for a live-call control command: the uuid and every
+    extra argument must be a single safe token (no spaces -> no injected
+    arguments). Returns False (and logs) instead of sending a bad command."""
+    if not _UUID_TOKEN_RE.match(str(call_id or "")):
+        logger.error("Refusing ESL control command: invalid call id")
+        return False
+    for name, (value, regex) in shapes.items():
+        if not regex.match(str(value or "")):
+            logger.error("Refusing ESL control command: invalid %s", name)
+            return False
+    return True
+
+
 async def originate_call(
     uuid: str,
     from_did: str,
@@ -731,6 +755,29 @@ async def originate_call(
     channel var and does NOT select the carrier.
     """
     carrier = "primary"
+
+    # C4 (use time): every value below is interpolated into the ESL originate
+    # string, where "," separates channel variables, "{...}" delimits the
+    # variable block and "${...}" is expanded. Each one is re-validated HERE,
+    # immediately before interpolation — the stored voice_url may predate
+    # write-time validation. A value that fails is never sent to FreeSWITCH.
+    from services.validators import (
+        UnsafeValueError, assert_esl_safe_url, assert_esl_token, assert_esl_uuid,
+    )
+    try:
+        uuid = assert_esl_uuid(uuid, "uuid")
+        if not _E164_ORIGINATE_RE.match(str(from_did or "")):
+            raise UnsafeValueError("from_did is not an E.164 number")
+        if not _E164_ORIGINATE_RE.match(str(to or "")):
+            raise UnsafeValueError("to is not an E.164 number")
+        customer_id = int(customer_id)
+        timeout = int(timeout)
+        traffic_grade = assert_esl_token(traffic_grade or "standard", "traffic_grade")
+        webhook_url = assert_esl_safe_url(webhook_url, "webhook_url")
+    except (UnsafeValueError, TypeError, ValueError) as exc:
+        logger.error("Refusing to originate call %s: %s", uuid if isinstance(uuid, str) and len(uuid) < 80 else "?", exc)
+        return False
+
     vars_str = ",".join([
         f"origination_uuid={uuid}",
         f"origination_caller_id_number={from_did}",
@@ -749,6 +796,9 @@ async def originate_call(
         command = f"originate {{{vars_str}}}loopback/{to}/default &lua(outbound_api.lua)"
     else:
         sbc_proxy = os.getenv("SBC_PROXY_IP", "127.0.0.1")
+        if not _HOST_TOKEN_RE.match(sbc_proxy):
+            logger.error("Refusing to originate: SBC_PROXY_IP is not a host/IP")
+            return False
         command = (
             f"originate {{{vars_str}}}sofia/external/{to}@{sbc_proxy}:5060 "
             f"&lua(outbound_api.lua)"
@@ -807,6 +857,8 @@ async def get_call_status(call_id: str) -> Dict:
 async def hangup_call(call_id: str, cause: str = "NORMAL_CLEARING") -> bool:
     """Hangup a call by UUID (fire-and-forget). For event-confirmed hangup use
     hangup_call_confirmed()."""
+    if not _control_args_ok(call_id, cause=(cause, _CAUSE_RE)):
+        return False
     response = await get_esl_client().api(f"uuid_kill {call_id} {cause}")
     if response and "+OK" in response:
         logger.info("Call hung up: %s", call_id)
@@ -820,6 +872,8 @@ async def hangup_call_confirmed(
     """Hangup a call AND confirm by observing the CHANNEL_HANGUP event for this
     uuid. Returns {ok, confirmed, hangup_cause}."""
     client = get_esl_client()
+    if not _control_args_ok(call_id, cause=(cause, _CAUSE_RE)):
+        return {"ok": False, "confirmed": False, "hangup_cause": None}
 
     async def _do():
         return await client.api(f"uuid_kill {call_id} {cause}")
@@ -848,6 +902,8 @@ async def hangup_call_confirmed(
 
 async def transfer_call(call_id: str, destination: str) -> bool:
     """Transfer a call to a new destination (fire-and-forget)."""
+    if not _control_args_ok(call_id, destination=(destination, _CONTROL_TARGET_RE)):
+        return False
     response = await get_esl_client().api(f"uuid_transfer {call_id} {destination}")
     return bool(response and "+OK" in response)
 
@@ -859,6 +915,13 @@ async def transfer_call_confirmed(
     """Transfer a call into a dialplan extension and confirm via the resulting
     CHANNEL_EXECUTE_COMPLETE(transfer) event for this uuid."""
     client = get_esl_client()
+    if not _control_args_ok(
+        call_id,
+        destination=(destination, _CONTROL_TARGET_RE),
+        dialplan=(dialplan, _CONTROL_TARGET_RE),
+        context=(context, _CONTROL_TARGET_RE),
+    ):
+        return {"ok": False, "confirmed": False}
     wait_task = asyncio.create_task(client.wait_for_event(
         lambda e: (
             e.get("Event-Name") == "CHANNEL_EXECUTE_COMPLETE"
@@ -882,6 +945,15 @@ async def redirect_call_confirmed(
     re-fetches. Confirmed via the resulting transfer EXECUTE_COMPLETE event."""
     client = get_esl_client()
     ext = extension or os.getenv("VOICE_ENGINE_EXTENSION", "api_voice")
+    # C4 (use time): the URL is an ESL command argument — re-validate it here.
+    from services.validators import UnsafeValueError, assert_esl_safe_url
+    try:
+        voice_url = assert_esl_safe_url(voice_url, "voice_url")
+    except UnsafeValueError as exc:
+        logger.error("Refusing to redirect call: %s", exc)
+        return {"ok": False, "confirmed": False}
+    if not voice_url or not _control_args_ok(call_id):
+        return {"ok": False, "confirmed": False}
     # Update the URL the voice engine will fetch on re-entry.
     await client.api(f"uuid_setvar {call_id} voice_url {voice_url}")
     return await transfer_call_confirmed(
@@ -891,6 +963,8 @@ async def redirect_call_confirmed(
 
 async def send_dtmf(call_id: str, digits: str) -> bool:
     """Send DTMF digits to a call (fire-and-forget)."""
+    if not _control_args_ok(call_id, digits=(digits, _DTMF_RE)):
+        return False
     response = await get_esl_client().api(f"uuid_send_dtmf {call_id} {digits}")
     return bool(response and "+OK" in response)
 
@@ -900,6 +974,8 @@ async def send_dtmf_confirmed(
 ) -> Dict[str, Any]:
     """Send DTMF AND confirm the send_dtmf application completed on this uuid."""
     client = get_esl_client()
+    if not _control_args_ok(call_id, digits=(digits, _DTMF_RE)):
+        return {"ok": False, "confirmed": False}
     wait_task = asyncio.create_task(client.wait_for_event(
         lambda e: (
             e.get("Event-Name") == "CHANNEL_EXECUTE_COMPLETE"

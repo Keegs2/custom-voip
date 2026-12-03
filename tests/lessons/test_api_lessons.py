@@ -209,16 +209,31 @@ def test_jwt_secret_required_at_import():
 # ---------------------------------------------------------------------------
 def test_database_url_targets_pgbouncer_6432():
     """CLAUDE.md: "DATABASE_URL — API uses `host.docker.internal:6432` (PgBouncer
-    on host, API in bridge network)." The services compose default must point at
-    host.docker.internal:6432, NOT Postgres' native 5432."""
+    on host, API in bridge network)."
+
+    2026-12 remediation: the services compose no longer carries a DEFAULT
+    DATABASE_URL — a default URL was a default database password committed to
+    a public repository. The variable is now REQUIRED (``${DATABASE_URL:?…}``),
+    so this guard checks (a) that there is no inline default and (b) that the
+    documented value in .env.services.example still targets PgBouncer on
+    host.docker.internal:6432, never Postgres' native 5432. (The previous
+    version of this test asserted the old default and was updated with it.)"""
     src = _read(COMPOSE_SERVICES)
-    m = re.search(r"DATABASE_URL=\$\{DATABASE_URL:-(postgresql://[^\}]+)\}", src)
-    assert m, "DATABASE_URL default not found in docker-compose.services.yml"
-    default_url = m.group(1)
-    assert "host.docker.internal:6432" in default_url, (
-        f"DATABASE_URL default must use host.docker.internal:6432 (PgBouncer); got {default_url}"
+    assert re.search(r"DATABASE_URL=\$\{DATABASE_URL:\?[^}]*\}", src), (
+        "docker-compose.services.yml must REQUIRE DATABASE_URL (${DATABASE_URL:?...})"
     )
-    assert ":5432" not in default_url, "DATABASE_URL points at native Postgres 5432, not PgBouncer 6432"
+    assert not re.search(r"DATABASE_URL=\$\{DATABASE_URL:-", src), (
+        "docker-compose.services.yml must not carry a default DATABASE_URL (a default "
+        "URL is a default database password)"
+    )
+    example = _read(REPO / ".env.services.example")
+    m = re.search(r"^DATABASE_URL=(postgresql://\S+)", example, re.M)
+    assert m, "DATABASE_URL example not found in .env.services.example"
+    example_url = m.group(1)
+    assert "host.docker.internal:6432" in example_url, (
+        f"DATABASE_URL example must use host.docker.internal:6432 (PgBouncer); got {example_url}"
+    )
+    assert ":5432" not in example_url, "DATABASE_URL points at native Postgres 5432, not PgBouncer 6432"
 
 
 def test_services_compose_mounts_host_gateway():
