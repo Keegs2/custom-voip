@@ -447,8 +447,12 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
           </Button>
         )}
 
-        {/* Auto-provision button — shown when there are users lacking extensions */}
-        {!isLoading && !isError && hasUnassigned && (
+        {/* Auto-provision: creates an extension for every user of this customer
+            who has none. Always offered — the list above only knows about
+            extensions, not about users who do not have one yet, and the API
+            answers "all users already have extensions" when there is nothing
+            to do. */}
+        {!isLoading && !isError && (
           <Button
             variant="primary"
             size="xs"
