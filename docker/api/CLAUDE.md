@@ -65,6 +65,8 @@ CMD: `uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4 --loop uvloop --ht
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` / `SMTP_STARTTLS` | _(empty)_ / `587` / … / `true` | Email transport for Build-a-Bot collections. `SMTP_HOST` unset ⇒ nothing is sent and collections show `not_configured`. Port 465 = implicit TLS. `SMTP_FROM` falls back to `SMTP_USERNAME`. |
 | `PAYMENTS_DEMO_MODE` | `false` | Simulated payment rails; mutations are admin / `customers.is_demo` only. |
 | `SIPP_SERVICE_URL` | _(empty)_ | SIPp runner base URL; empty ⇒ `GET /sipp/status` → `{configured:false}`, `POST /sipp/run` → 501. |
+| `PAYPHONE_URL` | _(empty)_ | Base URL of the x402 demo service as this container reaches it (`http://172.28.0.1:8402`). `http(s)://host[:port]` only: a path, query, fragment or credentials makes it "not configured" (logged once, without the value). Empty ⇒ Payphone is off. |
+| `PAYPHONE_ADMIN_TOKEN` | _(empty)_ | The demo's `X402_ADMIN_TOKEN`. Sent only from the API to the demo; never returned, logged or put in an error. Empty or not a plain header value ⇒ "not configured". |
 | `PLATFORM_IP_RANGES` | _(empty)_ | Comma list of the platform's own addresses/CIDRs; refused as trunk auth IPs (in addition to the SBC/media/TURN addresses already in the environment). |
 | `VOICEMAIL_GREETING_MAX_BYTES` / `FS_UPLOAD_MAX_BYTES` | 10 MB / 50 MB | Upload caps enforced before the body is read. |
 | `REDIS_URL` | `redis://redis:6379` | Redis connection |
@@ -169,6 +171,46 @@ Agents (the `ai_agents` / `ai_agent_sessions` tables are left in place, unused).
   outbound dialler (`bgapi luarun bab_originate.lua <id>`; claims are atomic, a
   stale `calling` row is closed `failed` and never re-dialled), hourly
   transcript purge.
+
+## Payphone (`routers/payphone.py`, `services/payphone.py`)
+
+Contract: `docs/PAYPHONE_TAB_CONTRACT.md` (P1, P2). The x402 payments demo
+(`demos/x402`, its own two containers, test network only) is used from the
+portal's Payphone tab. This API is an allow-listed reverse proxy to it and
+holds the demo's admin token; the browser never sees the token. Deploy steps:
+`demos/x402/DEPLOY.md` section 4.
+
+- **Access:** platform administrators only (`require_admin` on the router),
+  mounted behind the writer gate. Tenants get 403. `readonly` is a role of its
+  own, not a kind of administrator, so it gets 403 on every route as well.
+- **Fixed table:** each route names its upstream method and path in code
+  (`services/payphone.py`, `PATH_*` and the three `*_path()` builders). Nothing
+  of the caller's path is forwarded; the three path parameters (`address`,
+  `call_id`, `run_id`) are matched against their pattern by FastAPI (422) and
+  again with `fullmatch` when the path is built. Only `after`/`limit` (events)
+  and `limit`/`offset` (calls) are forwarded, as bounded integers. No header of
+  the caller is forwarded; redirects are not followed; `trust_env=False`.
+- **Answers:** the demo's 2xx / 4xx status and JSON body are returned
+  unchanged (its headers are not). The proxy's own errors are
+  `{"error", "message"}`: 503 `payphone_not_configured`; 502
+  `payphone_unreachable` (connection error, timeout of 10 s / 30 s for the two
+  POSTs, 5xx, a redirect, a body that is not JSON); 502
+  `payphone_misconfigured` (the demo answered 401: wrong token); 413
+  `body_too_large` / 422 `invalid_body` for `POST /demo/agent/run` (a JSON
+  object of at most 16 KiB, re-serialised and passed through).
+  `GET /payphone/status` never fails for an admin.
+- **The token:** transport errors are logged by class name only (their text can
+  quote request headers); an upstream body that contains the token is withheld
+  (502). Never log `Upstream`, a request or an `httpx` exception here.
+- **Client:** one shared `httpx.AsyncClient` per worker, created on first use,
+  closed in the lifespan shutdown (`close_client()`).
+- **Audit:** `POST /demo/agent/run` and `POST /demo/billing-runs` write an
+  `ADMIN_AUDIT` log line and an `admin_audit_log` row (`payphone_agent_run` /
+  `payphone_billing_run`, `target_type='payphone'`, `target_id` = the scenario,
+  `detail` = scenario + the status answered). Best-effort, like the other audit
+  writers. No amounts or call parameters are stored.
+- **Tests:** `tests/test_payphone.py` (fake upstream through the
+  `services.payphone.transport` seam; one test uses the real database).
 
 ## CORS Configuration
 
@@ -435,6 +477,24 @@ All under `/v1/bots` and `/bots`; see `docs/BUILD_A_BOT_CONTRACT.md` B4 for shap
 | `POST` | `/v1/bots/jobs/{id}/cancel` | Cancel queued calls of a job |
 | `DELETE` | `/v1/bots/do-not-call/{id}` | Remove a do-not-call entry |
 | `POST` | `/v1/bots/fs/conversations` | FreeSWITCH result ingest (ingest secret) |
+
+### Payphone (Admin only)
+Proxy to the x402 demo; all under `/v1/payphone` and `/payphone`. Bodies are the demo's (`demos/x402/CONTRACT.md` C3, C5, C6).
+| Method | Path | Upstream (demo) |
+|---|---|---|
+| `GET` | `/v1/payphone/status` | `{configured, reachable, detail}`; probes `GET /health` (3 s) |
+| `GET` | `/v1/payphone/demo/health` | `GET /health` |
+| `GET` | `/v1/payphone/demo/info` | `GET /v1/info` |
+| `GET` | `/v1/payphone/demo/accounts/{address}` | `GET /v1/accounts/{address}` |
+| `GET` | `/v1/payphone/demo/events?after=&limit=` | `GET /v1/admin/events` (`limit` 1–500) |
+| `GET` | `/v1/payphone/demo/calls?limit=&offset=` | `GET /v1/admin/calls` (`limit` 1–200) |
+| `GET` | `/v1/payphone/demo/calls/{call_id}` | `GET /v1/admin/calls/{call_id}` |
+| `GET` | `/v1/payphone/demo/channels` | `GET /v1/admin/channels` |
+| `GET` / `POST` | `/v1/payphone/demo/billing-runs` | `GET` / `POST /v1/admin/billing-runs` (POST audited, no body) |
+| `GET` | `/v1/payphone/demo/summary` | `GET /v1/admin/summary` |
+| `GET` | `/v1/payphone/demo/agent/status` | `GET /v1/admin/agent/status` |
+| `POST` | `/v1/payphone/demo/agent/run` | `POST /v1/admin/agent/run` (audited, JSON object ≤ 16 KiB) |
+| `GET` | `/v1/payphone/demo/agent/runs/{run_id}` | `GET /v1/admin/agent/runs/{run_id}` |
 
 ### Docs (when ENABLE_DOCS=true)
 | Method | Path | Description |

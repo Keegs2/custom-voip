@@ -78,6 +78,15 @@ export function botsEntitled(user: User | null, isAdmin: boolean): boolean {
   return isAdmin || user?.bots_enabled === true;
 }
 
+/**
+ * Payphone (`/payphone`): the pay-per-call payments demo. Platform
+ * administrators only, like the server's `/payphone` routes (`require_admin`);
+ * no customer account has it, so it is absent in customer view.
+ */
+export function payphoneEntitled(_user: User | null, isAdmin: boolean): boolean {
+  return isAdmin;
+}
+
 /* ─── Account-wide surfaces ──────────────────────────────── */
 
 /** True for an account that belongs to a customer (every tenant user). */

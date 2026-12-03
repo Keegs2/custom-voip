@@ -39,12 +39,14 @@ src/
     homer.py                 # SIP trace search via qryn/ClickHouse (Homer 10) (admin)
     onboarding.py            # New-customer intake pipeline (public POST + admin review)
     bots.py                  # Build-a-Bot REST (status, FS ingest, gated product routes)
+    payphone.py              # Payphone: admin-only fixed-table proxy to the x402 demo
   services/
     __init__.py
     esl_client.py            # FreeSWITCH ESL TCP client
     bandwidth_client.py      # Bandwidth Numbers API (OAuth2 + XML parsing)
     bots/                    # Build-a-Bot: molds, validator, instructions, compiler, store,
                              # ingest, outbound dialler, mailer, webhooks, retention, worker
+    payphone.py              # Payphone settings, upstream paths, shared client, error mapping, audit
 ```
 
 ## main.py -- Application Lifecycle
@@ -308,6 +310,37 @@ Test seams (replace in tests, never in code): `mailer.transport`,
 `webhooks.post`, `outbound.send_originate`, `engine.read_global`.
 Tests: `tests/test_bots_unit.py` (pure + gates + golden plans in
 `tests/fixtures/bab_golden/`), `tests/test_bots_db.py` (real database).
+
+## Payphone (`routers/payphone.py` + `services/payphone.py`)
+
+Contract: `docs/PAYPHONE_TAB_CONTRACT.md`. An admin-only reverse proxy to the
+x402 demo service (`PAYPHONE_URL`), which holds the demo's admin token
+(`PAYPHONE_ADMIN_TOKEN`) so the portal needs none.
+
+- `routers/payphone.py` is the fixed table: one small handler per P2 route.
+  `require_admin` is a router-level dependency, so a route added later is
+  covered. Handlers read only their declared path / query parameters and never
+  touch the caller's headers. `POST /demo/agent/run` reads its body from the
+  stream with a 16 KiB cap; `POST /demo/billing-runs` reads no body.
+- `services/payphone.py` is everything else:
+  - `read_settings()` (read on every use; empty = off; a URL that is not
+    `http(s)://host[:port]` or a token that is not a plain header value = not
+    configured, warned once without the value);
+  - the upstream paths (`PATH_*`, `account_path()` / `call_path()` /
+    `agent_run_path()`, which refuse a segment that does not `fullmatch` its
+    pattern) — **the only place an upstream path is written**;
+  - `send()`: adds the bearer token, bounds the whole exchange
+    (`asyncio.timeout`), maps the outcome (see `docker/api/CLAUDE.md` →
+    Payphone) and returns the demo's status + raw JSON body;
+  - `status()` for `GET /payphone/status` (never raises);
+  - `record_audit()` for the two POSTs;
+  - the shared client and `close_client()` (called in the lifespan shutdown).
+- To expose another demo route: add its `PATH_*` (or builder) to the service,
+  a handler to the router, a row to `ROUTES` in `tests/test_payphone.py`, and
+  the row to the contract's P2 table. Never add a catch-all path parameter.
+- Never log or return the token: log `type(exc).__name__`, not the exception.
+- Test seam: `services.payphone.transport` (an `httpx.MockTransport`); tests
+  call `close_client()` around each use.
 
 ## Key Patterns
 

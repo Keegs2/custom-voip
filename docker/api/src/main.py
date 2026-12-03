@@ -38,6 +38,8 @@ from routers import (
     billing,
     # Payments DEMO (§9): exec-facing simulation of all rails (PAYMENTS_DEMO_MODE-gated)
     payments,
+    # Payphone: admin-only proxy to the x402 demo (docs/PAYPHONE_TAB_CONTRACT.md)
+    payphone,
 )
 from routers.chat import router as chat_router
 from routers.conference import router as conference_router
@@ -51,6 +53,7 @@ from auth.dependencies import (
 )
 from auth.ingest import ws_ingest_secret_ok
 from services.bots.store import BotIssuesError
+from services import payphone as payphone_service
 
 # Configure logging
 logging.basicConfig(
@@ -154,6 +157,7 @@ async def lifespan(app: FastAPI):
     # Cleanup
     logger.info("Shutting down...")
     await bots_worker.stop()
+    await payphone_service.close_client()
     presence_task.cancel()
     chat_task.cancel()
     presence_cleanup_task.cancel()
@@ -330,6 +334,9 @@ _mount(billing.router, "/billing", "Billing", WRITER)
 # Payments DEMO — simulation of the payment rails. Dormant unless
 # PAYMENTS_DEMO_MODE=true; mutations are admin / demo-customer only.
 _mount(payments.router, "/payments", "Payments", WRITER)
+# Payphone — the x402 demo inside the portal. Platform administrators only
+# (require_admin on the router); the proxy holds the demo's token.
+_mount(payphone.router, "/payphone", "Payphone", WRITER)
 
 # FreeSWITCH mod_xml_curl gateway. Mounted at /freeswitch (JWT-exempt in
 # middleware; the directory authenticates with HTTP Basic = ingest secret).

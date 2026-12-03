@@ -16,6 +16,7 @@ import {
   ucaasEntitled,
   voicemailEntitled,
   botsEntitled,
+  payphoneEntitled,
 } from '../auth/entitlements';
 import type { EntitlementPredicate } from '../auth/RequireProduct';
 import { CustomerViewPicker } from './CustomerViewPicker';
@@ -26,7 +27,7 @@ import {
 } from '../icons/ProductIcons';
 import {
   Package, Shield, ChevronDown, Eye, EyeOff, Server, BookOpen, FolderOpen, MessageCircle, RadioTower,
-  Mic, ListOrdered, Waves, Video, Webhook, Workflow, CalendarDays, Bot, Hash, Route, Wallet,
+  Mic, ListOrdered, Waves, Video, Webhook, Workflow, CalendarDays, Bot, Coins, Hash, Route, Wallet,
   LayoutDashboard, SlidersHorizontal, LogOut, Menu, X, BarChart3,
 } from 'lucide-react';
 import { AccessRequestForm } from './AccessRequestForm';
@@ -92,6 +93,8 @@ const allProductNavItems: NavItemDef[] = [
     label: 'Build-a-Bot', icon: <Bot size={16} strokeWidth={1.8} />, to: '/bots', accent: 'azure', entitled: botsEntitled,
     isActiveFn: (p) => p === '/bots' || p.startsWith('/bots/'),
   },
+  // Payphone — the pay-per-call payments demo; platform administrators only.
+  { label: 'Payphone', icon: <Coins size={16} strokeWidth={1.8} />, to: '/payphone', accent: 'azure', entitled: payphoneEntitled },
   // The legacy /ivr drag-and-drop builder was retired; IVR editing now lives in
   // the admin-only Call Flow Builder (/flows, `flowsItem` below).
 ];
