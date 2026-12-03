@@ -146,7 +146,7 @@ async def get_customer_filter(request: Request) -> int | None:
     SECURITY (HIGH-4): fails CLOSED. A non-admin whose JWT has a missing/null
     ``customer_id`` is DENIED (403) rather than returning None. Returning None for
     a non-admin is indistinguishable from the admin "no filter" sentinel, so every
-    tenant-scoped endpoint (cdrs / customers / ai-agents / lco / toll-free / ...)
+    tenant-scoped endpoint (cdrs / customers / bots / lco / toll-free / ...)
     would treat it as "see everything" — a cross-tenant read. Real tenant tokens
     always carry a customer_id, so this never rejects a legitimate caller; only a
     malformed/forged non-admin token with no tenant scope is refused.
@@ -182,15 +182,15 @@ def clear_entitlement_cache() -> None:
 
 
 async def get_customer_entitlements(customer_id: int) -> Optional[dict]:
-    """``{account_type, ucaas_enabled, voicemail_enabled, status}`` for a
-    customer, or None when the customer does not exist."""
+    """``{account_type, ucaas_enabled, voicemail_enabled, bots_enabled,
+    status}`` for a customer, or None when the customer does not exist."""
     now = time.monotonic()
     hit = _entitlement_cache.get(customer_id)
     if hit and hit[0] > now:
         return hit[1]
     from db import database as db
     row = await db.fetch_one(
-        """SELECT account_type, ucaas_enabled, voicemail_enabled, status
+        """SELECT account_type, ucaas_enabled, voicemail_enabled, bots_enabled, status
            FROM customers WHERE id = $1::int""",
         int(customer_id),
     )
@@ -246,11 +246,26 @@ def has_voicemail(ent: Optional[dict]) -> bool:
     return bool(ent) and (bool(ent.get("voicemail_enabled")) or has_ucaas(ent))
 
 
+def has_bots(ent: Optional[dict]) -> bool:
+    """Build-a-Bot (contract B1): the per-customer ``bots_enabled`` entitlement,
+    set by a platform admin. Independent of the account type."""
+    return bool(ent) and bool(ent.get("bots_enabled"))
+
+
 require_ucaas = _product_gate(has_ucaas)
+require_bots = _product_gate(has_bots)
 require_voicemail = _product_gate(has_voicemail)
 require_api_product = _product_gate(has_api_product)
 require_trunk_product = _product_gate(has_trunk_product)
 require_rcf_product = _product_gate(has_rcf_product)
+
+
+async def require_bots_switch(request: Request) -> None:
+    """Build-a-Bot kill switch (B1): with ``BOTS_ENABLED`` not exactly
+    ``true`` every gated ``/bots`` route answers 404, as if it did not exist."""
+    from services.bots.settings import bots_enabled
+    if not bots_enabled():
+        raise HTTPException(status_code=404, detail="Not Found")
 
 
 async def customer_has_ucaas(customer_id: Optional[int]) -> bool:

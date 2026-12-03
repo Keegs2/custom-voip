@@ -193,6 +193,34 @@ services:
       # the entrypoint adds one NAT rule that hands those packets to the NIC
       # address (docker/freeswitch/entrypoint.sh, step 6).
       - MEDIA_HAIRPIN_DNAT=${MEDIA_HAIRPIN_DNAT:-true}
+      # --- Build-a-Bot (docs/BUILD_A_BOT_ENGINE.md; contract B9) -------------
+      # Off unless BAB_ENABLED is exactly true. Then the entrypoint checks every
+      # setting, that BAB_DIR is the tmpfs below and that the audio module is in
+      # the image, and only then loads mod_bab_audio. BAB_PROJECT is required
+      # with BAB_ENABLED=true (a Google Cloud project id; the VM's service
+      # account needs roles/aiplatform.user there — docs/TEST_VM_DEPLOY.md). No
+      # key or token is configured anywhere: the helper takes the VM's token
+      # from the metadata server per conversation.
+      - BAB_ENABLED=${BAB_ENABLED:-false}
+      - BAB_PROJECT=${BAB_PROJECT:-}
+      - BAB_LOCATION=${BAB_LOCATION:-us-east1}
+      - BAB_MODEL=${BAB_MODEL:-gemini-live-2.5-flash-native-audio}
+      # Must be the tmpfs mounted below (memory only: call audio and transcripts
+      # never touch a disk).
+      - BAB_DIR=${BAB_DIR:-/dev/shm/bab}
+      # Confirmation before routing when a plan does not say (true/false).
+      - BAB_CONFIRM_ROUTING=${BAB_CONFIRM_ROUTING:-true}
+      # Optional tuning (milliseconds / seconds); empty = the engine's defaults.
+      - BAB_READY_TIMEOUT_MS=${BAB_READY_TIMEOUT_MS:-}
+      - BAB_HEARTBEAT_TIMEOUT_MS=${BAB_HEARTBEAT_TIMEOUT_MS:-}
+      - BAB_LINK_TIMEOUT_MS=${BAB_LINK_TIMEOUT_MS:-}
+      - BAB_STALL_TIMEOUT_MS=${BAB_STALL_TIMEOUT_MS:-}
+      - BAB_CALLER_SILENCE_SECONDS=${BAB_CALLER_SILENCE_SECONDS:-}
+      - BAB_RENEW_AFTER_SECONDS=${BAB_RENEW_AFTER_SECONDS:-}
+    # Build-a-Bot's conversation files (sockets, heartbeats, results): memory
+    # only, root-only, gone with the container. BAB_DIR must name this mount.
+    tmpfs:
+      - ${BAB_DIR:-/dev/shm/bab}:size=32m,mode=0700
     volumes:
       - ./docker/freeswitch/conf:/usr/local/freeswitch/conf
       - ./docker/freeswitch/scripts:/usr/local/freeswitch/scripts
@@ -332,8 +360,6 @@ services:
       # Base URL FreeSWITCH uses to reach this API; written into hosted call-flow
       # webhook URLs (contract C3). Must equal http://<FS API_HOST>:<FS API_PORT>.
       - FS_API_BASE_URL=${FS_API_BASE_URL:-http://127.0.0.1:${API_PUBLISH_PORT:-8088}}
-      # WebSocket base FreeSWITCH dials for AI voice-agent audio streams.
-      - AI_WS_PUBLIC_BASE=${AI_WS_PUBLIC_BASE:-ws://127.0.0.1:${API_PUBLISH_PORT:-8088}}
       - SBC_PROXY_IP=${SBC_PROXY_IP:-${SBC_INTERNAL_IP}}
       - TEST_MODE=${TEST_MODE:-false}
       - WEBHOOK_ALLOW_HTTP=${WEBHOOK_ALLOW_HTTP:-false}
@@ -352,7 +378,22 @@ services:
       # --- product switches (safe defaults) ---------------------------------------
       - ENV=${ENV:-development}
       - ENABLE_DOCS=${ENABLE_DOCS:-true}
-      - AI_AGENTS_ENABLED=${AI_AGENTS_ENABLED:-false}
+      # --- Build-a-Bot (contracts B1 / B8 / B9) --------------------------------
+      # Off unless exactly true: every /bots route but GET /bots/status answers
+      # 404. The engine itself is FreeSWITCH's BAB_ENABLED (above).
+      - BOTS_ENABLED=${BOTS_ENABLED:-false}
+      - BOTS_TRANSCRIPT_RETENTION_DAYS=${BOTS_TRANSCRIPT_RETENTION_DAYS:-90}
+      - BOTS_OUTBOUND_CONCURRENCY=${BOTS_OUTBOUND_CONCURRENCY:-2}
+      # Comma list. Empty = every active platform administrator.
+      - BOTS_COLLECTIONS_EMAIL_TO=${BOTS_COLLECTIONS_EMAIL_TO:-}
+      # Mail for collected details. SMTP_HOST empty = nothing is sent (the
+      # details stay fully visible in the product, marked not_configured).
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - SMTP_STARTTLS=${SMTP_STARTTLS:-true}
       - PAYMENTS_DEMO_MODE=${PAYMENTS_DEMO_MODE:-false}
       # Envelope-encryption key for voicemail, recordings and chat at rest
       # (services/envelope_crypto.py). VOICEMAIL_LOCAL_KEK is read first, then

@@ -90,7 +90,7 @@ export function useCustomerTierLine(customerId: number) {
   });
 }
 
-// ── Account actions: add-credit, UCaaS toggle, Voicemail toggle ───────────────
+// ── Account actions: add-credit, UCaaS / Voicemail / Build-a-Bot toggles ──────
 
 export function useAccountActions(customer: Customer) {
   const qc = useQueryClient();
@@ -135,6 +135,19 @@ export function useAccountActions(customer: Customer) {
     onError: (err: Error) => toastErr(err.message),
   });
 
+  // Build-a-Bot entitlement (contract B1): admin-only `bots_enabled` on the
+  // customer row. Off ⇒ the tenant's /bots routes answer 403 and FreeSWITCH
+  // rejects the customer's bot calls.
+  const botsMutation = useMutation({
+    mutationFn: (enabled: boolean) =>
+      apiRequest<Customer>('PUT', `/customers/${customer.id}`, { bots_enabled: enabled }),
+    onSuccess: () => {
+      invalidate();
+      toastOk(`Build-a-Bot ${!customer.bots_enabled ? 'enabled' : 'disabled'}`);
+    },
+    onError: (err: Error) => toastErr(err.message),
+  });
+
   function submitCredit(e: React.FormEvent) {
     e.preventDefault();
     const amount = parseFloat(creditAmount);
@@ -152,6 +165,7 @@ export function useAccountActions(customer: Customer) {
     addCreditMutation,
     ucaasMutation,
     voicemailMutation,
+    botsMutation,
   };
 }
 

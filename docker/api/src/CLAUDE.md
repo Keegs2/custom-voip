@@ -38,10 +38,13 @@ src/
     sbc.py                   # Per-SBC call distribution stats from cdrs.sbc_id (admin)
     homer.py                 # SIP trace search via qryn/ClickHouse (Homer 10) (admin)
     onboarding.py            # New-customer intake pipeline (public POST + admin review)
+    bots.py                  # Build-a-Bot REST (status, FS ingest, gated product routes)
   services/
     __init__.py
     esl_client.py            # FreeSWITCH ESL TCP client
     bandwidth_client.py      # Bandwidth Numbers API (OAuth2 + XML parsing)
+    bots/                    # Build-a-Bot: molds, validator, instructions, compiler, store,
+                             # ingest, outbound dialler, mailer, webhooks, retention, worker
 ```
 
 ## main.py -- Application Lifecycle
@@ -222,7 +225,8 @@ FastAPI `Depends` functions:
 - `require_admin(request)` -- calls `get_current_user`, checks `role == "admin"`, raises 403 if not
 - `get_customer_filter(request)` -- returns `customer_id` for row-level filtering (None for admins)
 - `require_writer(request)` / `mutations_require_writer(request)` -- 403 for `readonly` on mutations (the second is mounted on every router in `main.py`; `READONLY_ALLOWED` lists the read-like POSTs a readonly login may call)
-- `require_ucaas` / `require_api_product` / `require_trunk_product` / `require_rcf_product` / `require_voicemail` -- product gates, 403 `product_not_enabled`, admins exempt. Mounted per router in `main.py`; a new router must be mounted with `_mount(router, prefix, tag, WRITER, <gate>)`
+- `require_ucaas` / `require_api_product` / `require_trunk_product` / `require_rcf_product` / `require_voicemail` / `require_bots` -- product gates, 403 `product_not_enabled`, admins exempt. Mounted per router in `main.py`; a new router must be mounted with `_mount(router, prefix, tag, WRITER, <gate>)`
+- `require_bots_switch` -- Build-a-Bot kill switch: 404 unless `BOTS_ENABLED` is exactly `true`
 
 ## Middleware Module (middleware/)
 
@@ -281,6 +285,29 @@ Bandwidth Numbers API client. The upstream API returns **XML**, not JSON.
 - `get_all_tns()` -- full paginated fetch with caching
 - `invalidate_cache()` -- force-expire Redis cache
 - `_credentials_configured()` -- checks if env vars are set (used by router to return 503)
+
+## Build-a-Bot (`services/bots/`)
+
+Contract: `docs/BUILD_A_BOT_CONTRACT.md`. Pure modules first, DB modules on top:
+
+| Module | Role |
+|---|---|
+| `settings.py` | env (`BOTS_*`, `SMTP_*`); empty = unset; read on every use |
+| `voices.py`, `molds.py` | registries (B2, B4). `molds.py` is the only place a mold's fields exist |
+| `speech.py` | spoken forms (times, hours, phone numbers digit by digit) |
+| `validation.py` | pure `validate_bot(draft, ctx) -> [Issue]`; `SAVE_BLOCKING_CODES` decide what a `PUT` refuses |
+| `instructions.py` | the system text: fixed ground rules, how to speak, tools generated from the plan, the mold's flow, fenced customer facts, reminder. `TEMPLATE_VERSION` |
+| `compiler.py` | pure `compile_plan(draft, ctx, bot_id=, version=) -> plan` (B5) — the only plan writer; `content_hash` decides "unpublished changes" |
+| `store.py` | bots, versions, numbers; `Caller` scoping (tenant = own customer, 404 otherwise; admin = any, names `customer_id`) |
+| `conversations.py` | B6 ingest (idempotent, one transaction, Redis spill) and the conversation / collection / usage / do-not-call reads |
+| `outbound.py` | B7 jobs; the dialler (`claim_calls` under a per-customer advisory lock + `SKIP LOCKED`; `send_originate` = `bgapi luarun bab_originate.lua <id>`) |
+| `outbox.py`, `mailer.py`, `webhooks.py` | delivery queue; SMTP in a thread; signed completion webhook |
+| `retention.py`, `engine.py`, `worker.py` | transcript purge; `engine_ready` (`global_getvar bab_enabled`); the 5 s background loop |
+
+Test seams (replace in tests, never in code): `mailer.transport`,
+`webhooks.post`, `outbound.send_originate`, `engine.read_global`.
+Tests: `tests/test_bots_unit.py` (pure + gates + golden plans in
+`tests/fixtures/bab_golden/`), `tests/test_bots_db.py` (real database).
 
 ## Key Patterns
 

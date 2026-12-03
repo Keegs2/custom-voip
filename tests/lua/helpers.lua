@@ -128,6 +128,9 @@ end
 function M.run_script(path, opts)
     local src = read_file(path)
     local env = make_env(opts)
+    -- The script's globals, for a spec that must reach one (e.g. an input
+    -- callback mod_lua would call by its global name).
+    opts.sandbox = env
     local chunk, err = load(src, "@" .. path, "t", env)
     if not chunk then error("load failed: " .. tostring(err)) end
     chunk()

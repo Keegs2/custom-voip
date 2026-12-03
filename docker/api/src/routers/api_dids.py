@@ -73,23 +73,17 @@ async def _check_url_target(url: Optional[str], field: str, customer_id: int,
                             is_admin: bool) -> None:
     """A webhook URL that addresses this API's internal base is fetched by
     FreeSWITCH WITH the ingest secret, so it may only be this customer's own
-    hosted flow or AI agent. Tenants may not point a number at a loopback /
+    hosted flow. Tenants may not point a number at a loopback /
     private host at all. 422 otherwise."""
     if not url:
         return
     if hosted_flows.is_internal_url(url):
-        m = re.search(r"/ivr/webhook/ai-agent/(\d+)$", url)
-        if m:
+        flow_id = hosted_flows.hosted_flow_id(url)
+        row = None
+        if flow_id is not None:
             row = await db.fetch_one(
-                "SELECT customer_id FROM ai_agents WHERE id = $1::int", int(m.group(1))
+                "SELECT customer_id FROM ivr_flows WHERE id = $1::int", flow_id
             )
-        else:
-            flow_id = hosted_flows.hosted_flow_id(url)
-            row = None
-            if flow_id is not None:
-                row = await db.fetch_one(
-                    "SELECT customer_id FROM ivr_flows WHERE id = $1::int", flow_id
-                )
         if not row or int(row["customer_id"]) != int(customer_id):
             raise HTTPException(
                 status_code=422,

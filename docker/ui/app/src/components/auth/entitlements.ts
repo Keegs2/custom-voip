@@ -12,6 +12,7 @@
  *   | SIP Trunks                      | account_type trunk/hybrid                     |
  *   | RCF                             | account_type rcf/hybrid                       |
  *   | Voicemail                       | `voicemail_enabled`, or UCaaS                 |
+ *   | Build-a-Bot                     | `bots_enabled`                                |
  *
  * Admins are exempt from every product gate.
  *
@@ -66,6 +67,15 @@ export function ucaasEntitled(user: User | null, isAdmin: boolean): boolean {
  */
 export function voicemailEntitled(user: User | null, isAdmin: boolean): boolean {
   return user?.voicemail_enabled === true || ucaasEntitled(user, isAdmin);
+}
+
+/**
+ * Build-a-Bot (`/bots`): the per-customer `customers.bots_enabled` flag,
+ * surfaced on /auth/me + login as `User.bots_enabled` (contract B1).
+ * Independent of account_type. Admins are exempt, like the server's gate.
+ */
+export function botsEntitled(user: User | null, isAdmin: boolean): boolean {
+  return isAdmin || user?.bots_enabled === true;
 }
 
 /* ─── Account-wide surfaces ──────────────────────────────── */

@@ -15,8 +15,12 @@ passed with -c:
 
 Options (environment of the `docker exec`, e.g. `docker exec -e NAME=value`):
 
-    TEST_USERS_DOMAIN   email domain of the users (default: sandbox.example)
-    TEST_USERS_DRY_RUN  "true" = show what would change, change nothing
+    TEST_USERS_DOMAIN        email domain of the users (default: sandbox.example)
+    TEST_USERS_DRY_RUN       "true" = show what would change, change nothing
+    TEST_USERS_ENABLE_BOTS   "true" = also switch Build-a-Bot on (customers.bots_enabled)
+                             for the customers that have softphones (Granite Telephony and
+                             Test UCaaS Customer), so a bot can be tried with its *268<id>
+                             test code. Off unless set; it never switches it off.
 
 What it does (idempotent — safe to run again, e.g. to change the password):
 
@@ -69,6 +73,10 @@ TENANTS = [
 
 # extension -> email local part of the user it is linked to
 UCAAS_EXTENSIONS = {"2001": "ucaas1", "2002": "ucaas2"}
+
+# Customers Build-a-Bot is switched on for with TEST_USERS_ENABLE_BOTS=true:
+# the ones whose users have softphones (the bot test code is dialled from one).
+BOT_TEST_CUSTOMERS = ("Granite Telephony", UCAAS_CUSTOMER)
 
 _DOMAIN_RE = re.compile(r"^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$")
 
@@ -212,6 +220,7 @@ async def main() -> int:
     if not _DOMAIN_RE.match(domain):
         _fail("TEST_USERS_DOMAIN is not a valid domain")
     dry_run = (os.getenv("TEST_USERS_DRY_RUN") or "").strip().lower() in ("1", "true", "yes")
+    enable_bots = (os.getenv("TEST_USERS_ENABLE_BOTS") or "").strip().lower() == "true"
 
     password = _read_password()
     password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
@@ -246,6 +255,20 @@ async def main() -> int:
                         f"UCaaS User {extension[-1]}", has_sip_password,
                     )
                     print(f"  extension {extension}: {action} to {local}@{domain}")
+
+            if enable_bots:
+                if not await _column_exists(conn, "customers", "bots_enabled"):
+                    _fail("customers.bots_enabled is missing: apply "
+                          "docker/postgres/init/48_build_a_bot.sql first")
+                for name in BOT_TEST_CUSTOMERS:
+                    cid = customer_ids.get(name)
+                    if cid is None:
+                        continue
+                    if not dry_run:
+                        await conn.execute(
+                            "UPDATE customers SET bots_enabled = true WHERE id = $1::int", cid)
+                    print(f"customer {name!r}: Build-a-Bot switched on"
+                          f"{' (dry run)' if dry_run else ''}")
     finally:
         await conn.close()
 

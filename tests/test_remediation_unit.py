@@ -248,6 +248,7 @@ _NO_SESSION_ROUTES = [
     r"^/voicemail/ingest$", r"^/voicemail/greetings/ingest$", r"^/voicemail/pin/verify$",
     r"^/recordings/ingest$",
     r"^/ivr/webhook/",
+    r"^/bots/fs/conversations$",
     r"^/freeswitch/",
     r"^/onboarding$",
 ]
@@ -275,12 +276,14 @@ def _fill(path: str) -> str:
     return re.sub(r"\{([^}]+)\}", sub, path)
 
 
-def test_every_tenant_reachable_mutation_refuses_a_readonly_login():
+def test_every_tenant_reachable_mutation_refuses_a_readonly_login(monkeypatch):
     """Walk the app's real route table (OpenAPI): EVERY POST/PUT/PATCH/DELETE
     must answer 403 to a ``readonly`` session — unless it is on the short,
     explicit allowlist of read-like/personal routes, or carries no session at
-    all. A new mutating route is therefore gated by default."""
+    all. A new mutating route is therefore gated by default. (Build-a-Bot is
+    switched on so its routes are reached rather than answering 404.)"""
     from auth.dependencies import readonly_allowed, MSG_READONLY_WRITE
+    monkeypatch.setenv("BOTS_ENABLED", "true")
     spec = h.app().openapi()
     headers = bearer(4242, "readonly", 77)
     checked, allowed, ungated = 0, [], []
@@ -393,7 +396,6 @@ _GATED = [
     ("GET", "/v1/api-dids", "rcf"),
     ("GET", "/v1/calls/00000000-0000-0000-0000-000000000001", "ucaas"),
     ("GET", "/v1/ivr", "trunk"),
-    ("GET", "/v1/ai-agents", "rcf"),
     ("GET", "/v1/trunks", "rcf"),
     ("GET", "/v1/rcf", "api"),
     ("GET", "/v1/voicemail/mailboxes", "rcf"),
@@ -436,7 +438,7 @@ _INGEST_ROUTES = [
     ("POST", "/v1/voicemail/pin/verify"), ("POST", "/v1/voicemail/greetings/ingest"),
     ("POST", "/v1/recordings/ingest"),
     ("POST", "/v1/ivr/webhook/1"), ("GET", "/ivr/webhook/1"),
-    ("POST", "/v1/ivr/webhook/ai-agent/1"),
+    ("POST", "/v1/bots/fs/conversations"), ("POST", "/bots/fs/conversations"),
 ]
 
 
@@ -477,7 +479,7 @@ def test_media_websocket_fails_closed_without_secret(monkeypatch):
     from starlette.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect
     monkeypatch.delenv("INGEST_SHARED_SECRET", raising=False)
-    for path in ("/ws/media/abc", "/ws/ai-agent?agent_id=1&call_uuid=x"):
+    for path in ("/ws/media/abc",):
         with pytest.raises(WebSocketDisconnect):
             with TestClient(h.app()).websocket_connect(path):
                 pass
@@ -485,56 +487,6 @@ def test_media_websocket_fails_closed_without_secret(monkeypatch):
     with pytest.raises(WebSocketDisconnect):
         with TestClient(h.app()).websocket_connect("/ws/media/abc?k=wrong"):
             pass
-
-
-def test_stream_url_never_carries_the_secret_unless_fs_facing(monkeypatch):
-    from services import ai_config
-    monkeypatch.setenv("INGEST_SHARED_SECRET", INGEST_SECRET)
-    rest = ai_config.connect_twiml(3, "{{CallSid}}", 9)                  # REST default
-    assert INGEST_SECRET not in rest and "k=" not in rest
-    assert INGEST_SECRET not in ai_config.build_stream_ws_url(3, "c", 9)
-    fs = ai_config.connect_twiml(3, "abc", 9, include_secret=True)       # FS-facing render
-    assert f"k={INGEST_SECRET}" in fs
-
-
-def test_runtime_config_source_never_asks_for_the_secret():
-    """The runtime-config REST handler must render the template without the
-    secret (include_secret=False) — it is a body a tenant can read."""
-    src = (h.API_SRC / "routers" / "ai_agents.py").read_text()
-    block = src[src.index("async def get_runtime_config"):src.index("# Media WebSocket")]
-    assert "include_secret=False" in block
-    assert "include_secret=True" not in src
-    assert "INGEST_SHARED_SECRET" not in block
-
-
-def test_ai_agents_default_off(monkeypatch):
-    import importlib
-    monkeypatch.delenv("AI_AGENTS_ENABLED", raising=False)
-    from services import ai_agent
-    importlib.reload(ai_agent)
-    assert ai_agent.AGENTS_ENABLED is False
-    monkeypatch.setenv("AI_AGENTS_ENABLED", "true")
-    importlib.reload(ai_agent)
-    assert ai_agent.AGENTS_ENABLED is True
-    monkeypatch.delenv("AI_AGENTS_ENABLED", raising=False)
-    importlib.reload(ai_agent)
-
-
-def test_ai_agent_provider_fields_are_admin_only():
-    from fastapi import HTTPException
-    from routers import ai_agents as r
-    for field in ("stt_base_url", "llm_base_url", "tts_base_url",
-                  "stt_api_key_ref", "llm_api_key_ref", "tts_api_key_ref"):
-        with pytest.raises(HTTPException) as exc:
-            r._reject_admin_only_fields({field: "x"}, customer_filter=5)
-        assert exc.value.status_code == 403
-        r._reject_admin_only_fields({field: "x"}, customer_filter=None)   # admin: allowed
-    r._reject_admin_only_fields({"name": "n", "llm_base_url": None}, customer_filter=5)
-    row = {"id": 1, "llm_base_url": "http://10.0.0.5:8000", "llm_api_key_ref": "OPENAI_API_KEY",
-           "tools": [], "temperature": 0.4}
-    assert r._serialize(row, customer_filter=5)["llm_base_url"] is None
-    assert r._serialize(row, customer_filter=5)["llm_api_key_ref"] is None
-    assert r._serialize(row, customer_filter=None)["llm_base_url"] == "http://10.0.0.5:8000"
 
 
 # ===========================================================================

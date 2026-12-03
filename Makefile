@@ -55,6 +55,8 @@ test-homer:
 API_STACK_FREE_TESTS := \
 	tests/test_remediation_unit.py \
 	tests/test_remediation_db.py \
+	tests/test_bots_unit.py \
+	tests/test_bots_db.py \
 	tests/test_conference_live.py \
 	tests/test_esl_consumer.py \
 	tests/test_ledger.py \
@@ -69,6 +71,11 @@ test-api:
 	$(PYTEST) $(API_STACK_FREE_TESTS) -q -rs
 
 # ---- Everything runnable without the live stack ----
-test: test-lua test-lessons test-homer test-api
+test: test-lua test-lessons test-homer test-api test-bab
 	@echo ""
 	@echo "All Phase 0 offline test suites passed."
+
+# Build-a-Bot call helper (standard library only; the image runs Python 3.11).
+.PHONY: test-bab
+test-bab:
+	python3 -B -m unittest discover -s docker/freeswitch/scripts/bab/tests -t docker/freeswitch/scripts

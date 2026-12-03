@@ -78,6 +78,7 @@ class CustomerCreate(BaseModel):
     cpm_limit: int = 60
     ucaas_enabled: bool = False  # UCaaS add-on for api/trunk/hybrid customers
     voicemail_enabled: bool = False  # Visual Voicemail add-on — orthogonal to account_type
+    bots_enabled: bool = False  # Build-a-Bot entitlement (B1) — orthogonal to account_type
     # --- RCF fraud controls (contract with the telephony/FreeSWITCH RCF path) ---
     # international_calling_enabled gates non-NANP forward/dial destinations; the
     # FreeSWITCH RCF Lua path reads it via a synchronous PG lookup at call time,
@@ -103,6 +104,7 @@ class CustomerUpdate(BaseModel):
     cpm_limit: Optional[int] = None
     ucaas_enabled: Optional[bool] = None
     voicemail_enabled: Optional[bool] = None
+    bots_enabled: Optional[bool] = None  # Build-a-Bot entitlement (admin only, B1)
     # RCF fraud controls — admin-toggled per customer (see CustomerCreate).
     international_calling_enabled: Optional[bool] = None
     max_concurrent_calls: Optional[int] = None
@@ -128,7 +130,7 @@ async def list_customers(
     query = """
         SELECT id, name, account_type, balance, credit_limit, status,
                traffic_grade, daily_limit, cpm_limit, fraud_score,
-               ucaas_enabled, voicemail_enabled,
+               ucaas_enabled, voicemail_enabled, bots_enabled,
                international_calling_enabled, max_concurrent_calls, created_at
         FROM customers
         WHERE 1=1
@@ -167,14 +169,14 @@ async def create_customer(customer: CustomerCreate, admin: dict = Depends(requir
     signing_secret = customer.webhook_signing_secret or generate_secret()
     result = await db.fetch_one(
         """
-        INSERT INTO customers (name, account_type, credit_limit, traffic_grade, daily_limit, cpm_limit, ucaas_enabled, voicemail_enabled, international_calling_enabled, max_concurrent_calls, webhook_signing_secret)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-        RETURNING id, name, account_type, balance, status, traffic_grade, ucaas_enabled, voicemail_enabled, international_calling_enabled, max_concurrent_calls, created_at
+        INSERT INTO customers (name, account_type, credit_limit, traffic_grade, daily_limit, cpm_limit, ucaas_enabled, voicemail_enabled, international_calling_enabled, max_concurrent_calls, webhook_signing_secret, bots_enabled)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::bool)
+        RETURNING id, name, account_type, balance, status, traffic_grade, ucaas_enabled, voicemail_enabled, bots_enabled, international_calling_enabled, max_concurrent_calls, created_at
         """,
         customer.name, customer.account_type, customer.credit_limit,
         customer.traffic_grade, customer.daily_limit, customer.cpm_limit, ucaas_flag,
         voicemail_flag, customer.international_calling_enabled,
-        customer.max_concurrent_calls, signing_secret
+        customer.max_concurrent_calls, signing_secret, customer.bots_enabled
     )
     return dict(result)
 
@@ -187,7 +189,7 @@ async def get_customer(customer_id: int, admin: dict = Depends(require_admin)):
         """
         SELECT id, name, account_type, balance, credit_limit, status,
                traffic_grade, daily_limit, cpm_limit, fraud_score,
-               ucaas_enabled, voicemail_enabled,
+               ucaas_enabled, voicemail_enabled, bots_enabled,
                international_calling_enabled, max_concurrent_calls, created_at
         FROM customers WHERE id = $1
         """,
@@ -219,7 +221,8 @@ async def update_customer(customer_id: int, customer: CustomerUpdate, admin: dic
         UPDATE customers SET {', '.join(updates)}, updated_at = NOW()
         WHERE id = ${idx}
         RETURNING id, name, account_type, status, traffic_grade, ucaas_enabled,
-                  voicemail_enabled, international_calling_enabled, max_concurrent_calls
+                  voicemail_enabled, bots_enabled, international_calling_enabled,
+                  max_concurrent_calls
     """
 
     result = await db.fetch_one(query, *values)

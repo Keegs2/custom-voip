@@ -30,7 +30,7 @@ export const GUIDE_ACCENTS = {
   programmableVoice: 'var(--t-violet)', // API purple
   sipTrunking: 'var(--t-warn-solid)', // trunk amber
   unifiedComms: 'var(--t-accent-line)', // comms sky
-  aiAgents: 'var(--t-violet)', // agent violet
+  buildABot: 'var(--t-teal)', // Build-a-Bot teal (its admin switch's accent)
   tollFree: 'var(--t-violet)', // toll-free pink
   billing: 'var(--t-teal)', // billing teal
   platform: 'var(--t-accent)', // app blue
@@ -74,12 +74,12 @@ export const GUIDES: GuideMeta[] = [
     accent: GUIDE_ACCENTS.unifiedComms,
   },
   {
-    slug: 'ai-agents',
+    slug: 'build-a-bot',
     icon: Bot,
-    title: 'AI Voice Agents',
-    pitch: 'AI that answers and handles calls — and can run entirely inside your own boundary.',
-    bestFor: 'Anyone automating phone conversations who cares about privacy.',
-    accent: GUIDE_ACCENTS.aiAgents,
+    title: 'Build-a-Bot',
+    pitch: 'Pick a ready-made phone bot, fill in a few blanks, and let it answer your calls.',
+    bestFor: 'Anyone who wants every call answered — plus developers building custom bots.',
+    accent: GUIDE_ACCENTS.buildABot,
   },
   {
     slug: 'toll-free',

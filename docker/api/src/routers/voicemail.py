@@ -1289,7 +1289,9 @@ async def create_binding(
             )
             return dict(row)
 
-        # Already-owned (or admin un-inventoried) DID → bind only.
+        # Already-owned (or admin un-inventoried) DID → bind only. A number a
+        # Build-a-Bot bot answers is not available to voicemail (409).
+        await number_ownership.assert_not_bound_to_bot(body.did)
         try:
             row = await db.fetch_one(
                 """

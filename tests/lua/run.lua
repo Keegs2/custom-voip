@@ -33,6 +33,8 @@ local specs = {
     "spec/internal_url_spec.lua",
     "spec/outbound_policy_spec.lua",
     "spec/remediation_spec.lua",
+    "spec/bab_spec.lua",
+    "spec/bab_call_spec.lua",
 }
 
 for _, rel in ipairs(specs) do

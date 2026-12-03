@@ -1107,6 +1107,99 @@ function M.lookup_conference_room(customer_id, room_number)
     return row, true
 end
 
+-- ---------------------------------------------------------------------------
+-- Build-a-Bot (contract B5): three read-only views the API owns and grants to
+-- the freeswitch role. Every function returns (row, answered): answered=false
+-- means the database could not be asked (bad input, connection or query error,
+-- e.g. the views do not exist yet) and the caller must fail closed.
+-- ---------------------------------------------------------------------------
+
+local function did_forms(did)
+    local digits = tostring(did or ""):gsub("[^%d]", "")
+    if #digits == 11 and digits:sub(1, 1) == "1" then digits = digits:sub(2) end
+    if #digits == 10 then
+        return string.format("(%s, %s, %s)",
+            sql_string("+1" .. digits), sql_string("1" .. digits), sql_string(digits))
+    end
+    local clean = validate_did(did)
+    if not clean then return nil end
+    return string.format("(%s)", sql_string(clean))
+end
+
+local function one_row(sql, label)
+    local cursor, err = execute_query(sql)
+    if not cursor then
+        freeswitch.consoleLog("ERR", label .. " lookup failed: " .. tostring(err) .. "\n")
+        return nil, false
+    end
+    local row = cursor:fetch({}, "a")
+    cursor:close()
+    return row, true
+end
+
+-- The bot bound to an inbound number (bab_fs_number), or nil.
+-- Row: did, bot_id, customer_id, status, customer_active, bots_enabled.
+function M.lookup_bab_number(did)
+    local forms = did_forms(did)
+    if not forms then return nil, false end
+    return one_row(string.format([[
+        SELECT did, bot_id, customer_id, status, customer_active, bots_enabled
+        FROM bab_fs_number WHERE did IN %s LIMIT 1
+    ]], forms), "bab_fs_number")
+end
+
+-- The number bound to one bot (a test call's caller ID when the softphone has none).
+function M.lookup_bab_number_for_bot(bot_id)
+    local id = sql_number(bot_id)
+    if id == "NULL" or not tostring(id):match("^%d+$") then return nil, false end
+    return one_row(string.format([[
+        SELECT did, customer_id FROM bab_fs_number WHERE bot_id = %s LIMIT 1
+    ]], id), "bab_fs_number by bot")
+end
+
+-- One bot (bab_fs_bot). The plans come back as JSON text.
+function M.lookup_bab_bot(bot_id)
+    local id = sql_number(bot_id)
+    if id == "NULL" or not tostring(id):match("^%d+$") then return nil, false end
+    return one_row(string.format([[
+        SELECT bot_id, customer_id, customer_active, bots_enabled, status, published_version,
+               published_plan::text AS published_plan, draft_plan::text AS draft_plan, draft_ok
+        FROM bab_fs_bot WHERE bot_id = %s LIMIT 1
+    ]], id), "bab_fs_bot")
+end
+
+-- One queued outbound call (bab_fs_outbound_call). contact comes back as JSON text.
+function M.lookup_bab_outbound_call(call_id)
+    local id = sql_number(call_id)
+    if id == "NULL" or not tostring(id):match("^%d+$") then return nil, false end
+    return one_row(string.format([[
+        SELECT id, bot_id, customer_id, job_id, destination, caller_id, status, contact::text AS contact
+        FROM bab_fs_outbound_call WHERE id = %s LIMIT 1
+    ]], id), "bab_fs_outbound_call")
+end
+
+-- Is `did` a number this customer may present as caller ID on a bot's call?
+-- The existing ownership rule (customer_owns_number), or an inventory number
+-- assigned to the customer (did_inventory, status 'assigned'), or a number
+-- bound to one of the customer's bots. Returns (owned, answered).
+function M.customer_may_present(customer_id, did)
+    local owned, answered = M.customer_owns_number(customer_id, did)
+    if owned then return true, true end
+    local clean_cust = sql_number(customer_id)
+    local forms = did_forms(did)
+    if clean_cust == "NULL" or not tostring(clean_cust):match("^%d+$") or not forms then
+        return false, false
+    end
+    local row, ok = one_row(string.format([[
+        SELECT 1 AS owned FROM did_inventory
+         WHERE customer_id = %s AND status = 'assigned' AND did IN %s
+        UNION ALL
+        SELECT 1 FROM bab_fs_number WHERE customer_id = %s AND did IN %s
+        LIMIT 1
+    ]], clean_cust, forms, clean_cust, forms), "caller ID ownership")
+    return row ~= nil, ok
+end
+
 -- Close connection explicitly (for cleanup)
 function M.close()
     if conn then

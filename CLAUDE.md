@@ -97,6 +97,25 @@ These were established by the 2026-12 remediation. Each one closes a path that e
 - Softphone client path is `wss://<ui>/ws/verto/` (nginx -> plain ws on the NIC address,
   8082). No certificate ships for mod_verto's own WSS port (8083).
 
+**Build-a-Bot** (live voice bots; `docs/BUILD_A_BOT_CONTRACT.md`, engine
+`docs/BUILD_A_BOT_ENGINE.md`)
+- Three gates, all default off: `BAB_ENABLED` (FreeSWITCH: the entrypoint loads
+  `mod_bab_audio` only when the gate passes; the module sets the `bab_enabled` global),
+  `BOTS_ENABLED` (API), `customers.bots_enabled`. With `BAB_ENABLED` unset the call paths
+  are as before; a number bound to a bot (`bab_fs_number`, looked up FIRST in the DID
+  cascade) is then rejected 603, never routed to another product or the carrier.
+- The model reaches Gemini Live on Vertex AI through a per-call Python helper
+  (`docker/freeswitch/scripts/bab/`, standard library only) with the VM's own service
+  account token — one outbound connection per conversation, no key stored. The call
+  script (`scripts/lib/bab_call.lua`) owns every deadline; the helper enforces the three
+  actions (`route_call`, `save_details`, `end_conversation`); route TARGETS come only from
+  the plan through `lib/sanitize` + `lib/outbound_policy`. Audio is never written to disk;
+  `BAB_DIR` is a tmpfs. Nothing logs a token, a number, a collected detail or speech.
+- Test code `*268<bot_id>` (softphone, `default` context). Outbound:
+  `bgapi luarun bab_originate.lua <outbound_call_id>` (the API never builds a dial string).
+- Owner step before enabling: `roles/aiplatform.user` for the VM's service account on
+  `BAB_PROJECT` (`docs/TEST_VM_DEPLOY.md`, section 6).
+
 ## Architecture (multi-VM layout — production reference)
 
 The sections from here down describe the multi-VM production layout this branch was built
@@ -216,7 +235,10 @@ Each VM has its own `.env` file at `/opt/revup/.env`. The `.env` is NOT in git �
 - **Offline suites:** `make test` (Lua specs + SIP lessons guard + Homer pipeline). Lua
   only: `make test-lua` (`lua tests/lua/run.lua`). Production mod_lua is Lua 5.3: write
   Lua that is valid in 5.3 and in the local interpreter (no integer division or bitwise
-  operators, no `goto`).
+  operators, no `goto`, no variable named `global`).
+- **Build-a-Bot helper (Python, stdlib):**
+  `python3 -B -m unittest discover -s docker/freeswitch/scripts/bab/tests -t docker/freeswitch/scripts`.
+  It runs on the image's Python 3.11: no syntax newer than 3.11.
 - **UI build check:** `cd docker/ui/app && npm run build` (`tsc -b && vite build`). Do NOT
   use `tsc --noEmit`: `tsconfig.json` is a solution file and type-checks nothing.
 - **Config syntax cannot be checked without the containers.** On the VM:

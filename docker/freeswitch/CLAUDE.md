@@ -30,6 +30,22 @@ FreeSWITCH media server for the RevUp voice platform. This is the **unified** im
   4 TTS defaults, 5 E911 floor (warn-only with `SANDBOX_BLOCK_911=true`), 6 optional media
   hairpin DNAT.
 
+## Build-a-Bot (2026-12-03) — read `docs/BUILD_A_BOT_ENGINE.md` before editing
+
+- **`mod_bab_audio/mod_bab_audio.c`** — this repository's own module (ported from the
+  Granite IVR engine's audio module): one API, `bab_audio <uuid> start <socket> [16000 24000] | <uuid> stop`;
+  one `AF_UNIX SOCK_SEQPACKET` socket directly under the `bab_dir` global; non-blocking,
+  bounded, resampling in the core's Speex resampler on the media thread; sets the global
+  `bab_enabled=true` while loaded. Built in the Dockerfile's own `bab-audio` stage FROM the
+  pinned builder (`-Wall -Wextra -Werror`) and copied in a late runtime layer, so the cached
+  FreeSWITCH build is never invalidated. NOT in `modules.conf.xml` directly: it includes
+  `/etc/freeswitch/bab/modules.xml`, which entrypoint step 7 writes on every start (empty
+  unless `BAB_ENABLED=true` and `scripts/bab/run.py gate` passes); `freeswitch.xml` includes
+  `/etc/freeswitch/bab/vars.xml` (the `bab_dir` global) the same way.
+- **Runtime image** adds `python3` (the per-call helper, standard library only) and `tzdata`
+  (opening hours / on-call shifts via `TZ=<zone> date`), in a late layer.
+- **Compose**: `BAB_*` env and a tmpfs at `BAB_DIR` (default `/dev/shm/bab`, 32 MB, 0700).
+
 ## Architecture Position
 
 ```

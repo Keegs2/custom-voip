@@ -186,6 +186,12 @@
          (never a silent no-op) and recording (<Record>) is unaffected. -->
     <load module="mod_audio_stream"/>
 
+    <!-- mod_bab_audio: Build-a-Bot's audio leg (docs/BUILD_A_BOT_ENGINE.md).
+         NOT loaded unless BAB_ENABLED=true: the entrypoint (step 7) writes this
+         file on every start, with the load line only when the Build-a-Bot gate
+         passed, and empty otherwise. -->
+    <X-PRE-PROCESS cmd="include" data="/etc/freeswitch/bab/modules.xml"/>
+
     <!-- ============================================ -->
     <!-- OPTIONAL: Advanced Features                 -->
     <!-- ============================================ -->

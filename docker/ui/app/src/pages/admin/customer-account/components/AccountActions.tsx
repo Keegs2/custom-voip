@@ -1,5 +1,5 @@
 /**
- * AccountActions — the bottom action bar: edit, UCaaS/Voicemail add-on toggles,
+ * AccountActions — the bottom action bar: edit, UCaaS/Voicemail/Build-a-Bot toggles,
  * add-credit form, and delete. All mutations come from `useAccountActions`; this
  * file owns only the small UI state (input focus, toggle hover).
  */
@@ -26,6 +26,7 @@ function AddonToggle({ enabled, accent, label, mutation }: AddonToggleProps) {
     <button
       type="button"
       disabled={mutation.isPending}
+      aria-pressed={enabled}
       onClick={() => mutation.mutate(!enabled)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -46,8 +47,9 @@ interface AccountActionsProps {
 }
 
 export function AccountActions({ customer, onEdit, onDelete }: AccountActionsProps) {
-  const { creditAmount, setCreditAmount, submitCredit, addCreditMutation, ucaasMutation, voicemailMutation } =
-    useAccountActions(customer);
+  const {
+    creditAmount, setCreditAmount, submitCredit, addCreditMutation, ucaasMutation, voicemailMutation, botsMutation,
+  } = useAccountActions(customer);
   const [creditFocused, setCreditFocused] = useState(false);
 
   const showUcaasToggle =
@@ -71,6 +73,13 @@ export function AccountActions({ customer, onEdit, onDelete }: AccountActionsPro
           accent="var(--t-violet)"
           label="Voicemail"
           mutation={voicemailMutation}
+        />
+
+        <AddonToggle
+          enabled={!!customer.bots_enabled}
+          accent="var(--t-teal)"
+          label="Build-a-Bot"
+          mutation={botsMutation}
         />
 
         <form onSubmit={submitCredit} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

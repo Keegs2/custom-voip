@@ -11,7 +11,7 @@ import type { Customer } from '../types/customer';
 /** The customer an admin is previewing the app as ("View as Customer"). */
 export type ViewCustomer = Pick<
   Customer,
-  'id' | 'name' | 'account_type' | 'ucaas_enabled' | 'voicemail_enabled'
+  'id' | 'name' | 'account_type' | 'ucaas_enabled' | 'voicemail_enabled' | 'bots_enabled'
 >;
 
 /** Work a provider must finish while the session token is still valid. */
@@ -24,7 +24,7 @@ export interface AuthContextValue {
    * The identity the app should RENDER FOR: `user`, except while an admin is
    * in customer view, when it is that user with role `user` and the previewed
    * customer's `customer_id`, `customer_name`, `account_type`,
-   * `ucaas_enabled` and `voicemail_enabled`.
+   * `ucaas_enabled`, `voicemail_enabled` and `bots_enabled`.
    *
    * Use it for everything that decides what a customer sees: entitlement
    * predicates (`components/auth/entitlements.ts`), `canWrite`, and the

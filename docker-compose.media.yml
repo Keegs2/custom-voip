@@ -131,6 +131,34 @@ services:
       # SRTP). Default 'mandatory'; FS offers its supported suites incl.
       # AES_CM_128_HMAC_SHA1_80. Read by handlers/teams.lua.
       - TEAMS_SRTP_MODE=${TEAMS_SRTP_MODE:-mandatory}
+      # --- Build-a-Bot (docs/BUILD_A_BOT_ENGINE.md; contract B9) -------------
+      # Off unless BAB_ENABLED is exactly true. Then the entrypoint checks every
+      # setting, that BAB_DIR is the tmpfs below and that the audio module is in
+      # the image, and only then loads mod_bab_audio. BAB_PROJECT is required
+      # with BAB_ENABLED=true (a Google Cloud project id; the VM's service
+      # account needs roles/aiplatform.user there — docs/TEST_VM_DEPLOY.md). No
+      # key or token is configured anywhere: the helper takes the VM's token
+      # from the metadata server per conversation.
+      - BAB_ENABLED=${BAB_ENABLED:-false}
+      - BAB_PROJECT=${BAB_PROJECT:-}
+      - BAB_LOCATION=${BAB_LOCATION:-us-east1}
+      - BAB_MODEL=${BAB_MODEL:-gemini-live-2.5-flash-native-audio}
+      # Must be the tmpfs mounted below (memory only: call audio and transcripts
+      # never touch a disk).
+      - BAB_DIR=${BAB_DIR:-/dev/shm/bab}
+      # Confirmation before routing when a plan does not say (true/false).
+      - BAB_CONFIRM_ROUTING=${BAB_CONFIRM_ROUTING:-true}
+      # Optional tuning (milliseconds / seconds); empty = the engine's defaults.
+      - BAB_READY_TIMEOUT_MS=${BAB_READY_TIMEOUT_MS:-}
+      - BAB_HEARTBEAT_TIMEOUT_MS=${BAB_HEARTBEAT_TIMEOUT_MS:-}
+      - BAB_LINK_TIMEOUT_MS=${BAB_LINK_TIMEOUT_MS:-}
+      - BAB_STALL_TIMEOUT_MS=${BAB_STALL_TIMEOUT_MS:-}
+      - BAB_CALLER_SILENCE_SECONDS=${BAB_CALLER_SILENCE_SECONDS:-}
+      - BAB_RENEW_AFTER_SECONDS=${BAB_RENEW_AFTER_SECONDS:-}
+    # Build-a-Bot's conversation files (sockets, heartbeats, results): memory
+    # only, root-only, gone with the container. BAB_DIR must name this mount.
+    tmpfs:
+      - ${BAB_DIR:-/dev/shm/bab}:size=32m,mode=0700
     volumes:
       - ./docker/freeswitch/conf:/usr/local/freeswitch/conf
       - ./docker/freeswitch/scripts:/usr/local/freeswitch/scripts

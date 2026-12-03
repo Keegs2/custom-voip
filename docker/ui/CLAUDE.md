@@ -120,8 +120,9 @@ from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
 /                         DashboardPage            (public home; always dark)
 /docs                     DocsHubPage              (guides hub)
 /docs/rcf | programmable-voice | sip-trunking | unified-communications
-     | ai-agents | toll-free | billing | platform      one guide page each
+     | build-a-bot | toll-free | billing | platform    one guide page each
 /documentation, /docs/api, /docs/integration           → redirects into /docs
+/docs/ai-agents                                       → /docs/build-a-bot (retired guide)
 
 ── inside AppLayout + RequireAuth ──
 /rcf                      RcfPage                  RequireProduct(rcfEntitled)
@@ -130,6 +131,8 @@ from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
 /programmable-voice       ProgrammableVoicePage    RequireProduct(programmableVoiceEntitled)
 /call-quality             CallQualityPage          RequireProduct(callQualityEntitled)
 /billing                  PaymentsPage             RequireProduct(billingEntitled)
+/bots, /bots/new, /bots/:id/edit, /bots/:id,
+/bots/:id/conversations/:cid (email link)            RequireProduct(botsEntitled) — Build-a-Bot (§16)
 /account                  AccountPage              (any signed-in user)
 /communications, /calendar, /live-calls, /recordings, /queues,
 /media-streams, /conferences/live                  RequireProduct(ucaasEntitled)
@@ -218,7 +221,7 @@ function. A wrong CURRENT password on `PUT /auth/me` is a 400, not a 401.
 ### `src/components/auth/entitlements.ts` — the ONE source of predicates
 
 `rcfEntitled`, `trunksEntitled`, `programmableVoiceEntitled`, `ucaasEntitled`,
-`voicemailEntitled`, `billingEntitled`, `callQualityEntitled` — each
+`voicemailEntitled`, `botsEntitled`, `billingEntitled`, `callQualityEntitled` — each
 `(user, isAdmin) => boolean`, mirroring the server's product gates (403
 `product_not_enabled`; admins exempt) — and **`canWrite(user)`** (false for
 `readonly`). They are called with `effectiveUser` + `isAdmin` by:
@@ -272,7 +275,7 @@ apiRequest<T>(method, path, body?): Promise<T>
 
 `PUT /customers/{id}`, `PUT /api-dids/{did}` (addressed by the **number**, e.g.
 `+16175551234`, URL-encoded — not the row id), `PUT /chat/messages/{id}`,
-`PUT /trunks/{id}`. Carriers, rates, tiers, AI agents, LCO decks and toll-free
+`PUT /trunks/{id}`, `PUT /bots/{id}`. Carriers, rates, tiers, LCO decks and toll-free
 numbers are `PATCH`. Check the router before adding a call.
 
 ### Normalisation pattern
@@ -289,7 +292,8 @@ normalise to `{ items, total }`.
 | `tiers.ts` | tier CRUD + per-customer tiers: `getCustomerTier` → `{ trunk_tier, api_tier }`, `assignCustomerTier(id, 'trunk'\|'api', tierId)`, `removeCustomerTier(id, type)` |
 | `rcf.ts`, `trunks.ts`, `apiDids.ts` | product CRUD (trunks: IPs, DIDs, delete) |
 | `didInventory.ts` | inventory, `requestDid(did, productType, notes?)` — a requested number is `reserved` ("Pending approval") until an admin assigns it; `requestDidRelease(did)` — a customer's release REQUEST (the number keeps working, shows "Release requested"); `unassignDid` is admin-only |
-| `cdrs.ts`, `lco.ts`, `rates.ts`, `carriers.ts`, `sbc.ts`, `homer.ts`, `tollFree.ts`, `aiAgents.ts`, `onboarding.ts` | admin / reporting |
+| `cdrs.ts`, `lco.ts`, `rates.ts`, `carriers.ts`, `sbc.ts`, `homer.ts`, `tollFree.ts`, `onboarding.ts` | admin / reporting |
+| `bots.ts` | Build-a-Bot (§16): every `/bots` route of the contract, normalising each response |
 | `sipp.ts` | `getSippStatus` (`{ configured }`), presets, run |
 | `payments.ts` | billing reads + the simulated payment rails; **`getPaymentsStatus`** (`{ demo_mode, can_mutate }`) |
 | `webrtc.ts`, `extensions.ts`, `presence.ts` | softphone credentials, directory, presence |
@@ -423,7 +427,8 @@ which is "joined" only for the call id its own Join created), `CalendarPage`,
   trunk and API CPS tiers), customer trunks, user lookup.
 - **`PlatformManagementPage`** shell (`/admin/platform`): carriers, CDRs, rates,
   tiers, SIPp testing (shows "not configured" from `GET /sipp/status`), DID
-  inventory, AI voice agents, toll-free, least-cost outbound.
+  inventory, toll-free, least-cost outbound (`/admin/platform/ai-agents` now
+  redirects to `/bots`: the AI Voice Agents page was retired).
 - **Payments demo**: `/admin/payments/control`, `/admin/payments/dashboard`.
 - **`TroubleshootingPage`** (`/troubleshooting`) — native SIP-trace search
   (`POST /homer/search`) with the `<SipLadder>` diagram. Admin only.
@@ -499,7 +504,7 @@ All types live in `src/types/`. They map 1:1 to FastAPI Pydantic schemas.
 | `sipp.ts` | `SippPreset`, `SippRunConfig`, `SippRunResponse`, `SippResults`, `SippVerdict`, `SippStatus` |
 | `softphone.ts` | `ActiveCall`, `CallState`, `SoftphoneConnectionState`, `WebRTCCredentials`, `Extension`, `PresenceStatus` |
 | `chat.ts` | `Conversation`, `Message`, `Attachment`, `ChatEvent`, `CHAT_WINDOW_EVENTS` (the thread's live-update events) |
-| `recording.ts`, `conference.ts`, `voicemail.ts`, `calendar.ts`, `payments.ts`, `lco.ts`, `tollFree.ts`, `aiAgent.ts`, `queue.ts`, `liveCall.ts`, `mediaStream.ts`, `callFlow.ts` | One file per product surface |
+| `recording.ts`, `conference.ts`, `voicemail.ts`, `calendar.ts`, `payments.ts`, `lco.ts`, `tollFree.ts`, `bots.ts`, `queue.ts`, `liveCall.ts`, `mediaStream.ts`, `callFlow.ts` | One file per product surface |
 | `didInventory.ts` | `DidStatus`, `DidInventoryItem`, `DidStats`, `DidAssignRequest`, `DidInventoryListParams`, `DidInventoryListResponse`, `DidAvailableParams` |
 | `onboarding.ts` | `OnboardingStatus`, `OnboardingRequest`, `DIDConfigEntry`, `OnboardingSubmitPayload`, `ApprovePayload`, `ApproveResponse` |
 
@@ -624,7 +629,7 @@ page. It is not the production (`RCF-V1`) UI, which ships a smaller set.
 - **Billing & Payments** — a DEMO: simulated providers, no real money. Always
   labelled "Demo — simulated payments".
 - **Admin suite** — customers, trunks, CDRs, rates, tiers, carriers, SIPp, DID
-  inventory, AI voice agents, toll-free, least-cost outbound, payments demo,
+  inventory, toll-free, least-cost outbound, payments demo,
   troubleshooting, the Call Flow Builder.
 
 A product a customer is not entitled to is absent from their nav AND refused by
@@ -763,3 +768,54 @@ RCF console, Calls & Quality, Reporting, voicemail, IVR, My Account, docs)
 are this branch's own pages re-coloured, not production's page layouts;
 `HaArchitectureViz` keeps its dark-only palette. The brand is **Granite
 CRAG** in every user-visible string.
+
+---
+
+## 16. Build-a-Bot (`/bots`)
+
+Contract: `docs/BUILD_A_BOT_CONTRACT.md` (Part 1 = the API shapes, Part 4 = this
+UI). The older three-engine AI Voice Agents admin page, its client and types
+were retired; `/admin/platform/ai-agents` and `/docs/ai-agents` redirect.
+
+- **Gate:** `botsEntitled` (`User.bots_enabled`, admins exempt) on the route
+  and the Sidebar row; `bots_enabled` also rides customer view
+  (`ViewCustomer`). Every page reads `GET /bots/status` first (`StatusGate`):
+  product off / not entitled → an explanation; `engine_ready: false` /
+  `email_configured: false` / read-only → quiet notices, never blockers. The
+  admin switch is the "Build-a-Bot" toggle in `customer-account/AccountActions`.
+- **Files:** server shapes ONLY in `src/types/bots.ts` + `src/api/bots.ts`
+  (which normalises every response). Pages and parts in `src/pages/bots/`
+  (`BotsHomePage`, `BotBuilderPage`, `BotDetailPage`, `hooks.ts`, `values.ts`
+  coercers/defaults, `issues.ts` validation-path mapping, `labels.ts`,
+  `format.ts` plain-word labels). Styles: `src/styles/bab.css` (`bab-*`, on
+  the daylight `dl-*` console; tokens only).
+- **Molds are data.** `components/fields/FieldRenderer` renders any B2 field
+  from its description (text, long_text, phone, email, choice, yes_no,
+  time_zone, hours, holidays, routes, faq_list, collect_fields,
+  on_call_roster, nested list). Never hard-code a mold's fields; the summary
+  ("What callers will experience") is also built from field TYPES.
+- **Builder:** the bot is created when the mold is picked; then
+  `useBotDraft` autosaves (debounced `PUT`, localStorage backup restored
+  only onto the same server `updated_at`, `beforeunload` guard, read-only
+  mode never saves). Step/part live in the URL (`?step=&part=`). Server
+  issues (`/validate`, 422 on save/publish) map onto fields by path
+  (`answers.<id>[i].<key>`) with "Fix this" links.
+- **Try it:** `GET /bots/{id}/test` → `*268<id>`; dialled with
+  `useSoftphone().makeCall` only when the softphone is registered AND belongs
+  to the bot's customer; otherwise the code and why.
+- **Query keys** start `['bots', '<userId>:<viewed customer>']`; mutations
+  invalidate `['bots']`.
+- **Server rules the UI mirrors** (`services/bots/validation.py`, `store.py`,
+  `outbound.py`; constants in `types/bots.ts` `BOT_LIMITS` etc.): the symbols
+  `$ { } [ ] | \`` are refused in any text (save-blocking), checked as you
+  type; route ids are unique across the whole bot and `on_call` is reserved;
+  opening-hours rows close after they open (a 12:00 AM close is stored as
+  `24:00`) and may not overlap; After hours / On call get an automatic
+  "Urgent" detail (shown locked). A `PUT` refuses only save-blocking codes;
+  everything else surfaces from `/validate` (never called for read-only users)
+  or `/publish`.
+- **State:** binding a number never makes a bot live; publishing (Go live) or
+  resuming does, unbinding a live bot returns it to draft. A bot that places
+  calls has no number step at all and goes live on publish; its batches can
+  be queued only while it is live.
+

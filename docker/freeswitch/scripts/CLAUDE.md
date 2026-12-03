@@ -32,6 +32,21 @@ HMAC-SHA256 (`X-Revup-Signature`, `lib/hmac_sha256.lua`).
 > | `default_outbound.lua` | Softphone -> PSTN: gate (customer_id, active customer, destination, caller ID, calls-per-minute and concurrency caps) then the carrier bridge. |
 > | `conference_join.lua` | `*88<room>[*<pin>]`: room lookup per customer, PIN check, `conference` join. |
 >
+> **Build-a-Bot (2026-12-03, `docs/BUILD_A_BOT_ENGINE.md`)** — also `loadfile()`-loaded:
+>
+> | File | Purpose |
+> |---|---|
+> | `lib/bab.lua` | Pure decisions: gates (B1/B5), plan check (refuses unknown plan version / route kind), opening hours, on-call tiers, route result, outcome, result-file reader (empty environment), JSON encoder, envelope, B6 body. |
+> | `lib/bab_call.lua` | One bot call: conversation segments (port of the reference `granite_converse.lua`: helper start, heartbeat, every deadline, keypad `0`), route execution (extension -> `verto.rtc/<ext>@customer_<id>...`; number -> sanitize + outbound policy + carrier bridge), failed-route returns (<= 2), fallback, goodbye, the B6 POST (curl config on stdin). |
+> | `handlers/bot.lua` | Product `bot` (inbound). `inbound_router.lua` looks up `bab_fs_number` FIRST. |
+> | `bab_test.lua` | `*268<bot_id>` from a softphone: the draft, same customer only. |
+> | `bab_originate.lua` | `bgapi luarun bab_originate.lua <outbound_call_id>`: validation, dial string, answer, bot. |
+> | `bab/` (Python) | The per-call helper (`run.py converse`), the entrypoint gate (`run.py gate`), the operator probe (`run.py probe`); tests in `bab/tests/`. |
+>
+> `lib/db_client.lua` gained `lookup_bab_number`, `lookup_bab_number_for_bot`,
+> `lookup_bab_bot`, `lookup_bab_outbound_call`, `customer_may_present`.
+> Specs: `tests/lua/spec/bab_spec.lua`, `bab_call_spec.lua`.
+>
 > `handlers/api_voice.lua` passes every TwiML text node / attribute through `lib/sanitize`
 > before `session:execute`, a dial string or a channel variable; `<Dial callerId>` must be a
 > number the customer owns, else the call's API number is presented. A peer-supplied

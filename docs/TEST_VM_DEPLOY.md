@@ -282,6 +282,54 @@ See `docker/sipp/scenarios/README.md`.
 sudo docker compose -f /opt/revup/docker-compose.yml --profile replica up -d --build postgres-replica
 ```
 
+**Build-a-Bot (off by default)** — the live voice bots (`docs/BUILD_A_BOT_ENGINE.md`).
+Nothing below is needed unless bots are tried on this sandbox.
+
+1. Owner steps in Google Cloud (not run by agents; replace the placeholders). The
+   bots use Vertex AI in the project named in `BAB_PROJECT`, with the VM's own
+   service account (no key):
+   - enable the API: `gcloud services enable aiplatform.googleapis.com --project <BAB_PROJECT>`
+   - grant the VM's service account the Vertex AI user role:
+     `gcloud projects add-iam-policy-binding <BAB_PROJECT> --member=serviceAccount:<the VM's service account email> --role=roles/aiplatform.user`
+   - the VM's access scopes must allow it (`cloud-platform`); check with
+     `gcloud compute instances describe <VM name> --zone <zone> --format="value(serviceAccounts[0].scopes)"`
+     (changing scopes needs the VM stopped);
+   - the VM needs outbound HTTPS to `<BAB_LOCATION>-aiplatform.googleapis.com`.
+2. In `.env` (FreeSWITCH side, then the API side):
+   ```
+   BAB_ENABLED=true
+   BAB_PROJECT=<the project id>
+   BOTS_ENABLED=true
+   ```
+   Optional: `BAB_LOCATION` (us-east1), `BAB_MODEL`, `BAB_CONFIRM_ROUTING`, and for
+   emailed collections `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` /
+   `SMTP_PASSWORD` / `SMTP_FROM` (empty = nothing is emailed; the details stay in
+   the product). Keep `BAB_DIR` at its default: compose mounts the tmpfs there.
+3. Rebuild FreeSWITCH (the audio module and Python are in the image) and restart
+   the API. Calls in progress are dropped:
+   ```
+   sudo docker compose -f /opt/revup/docker-compose.yml up -d --build freeswitch api
+   ```
+4. Check (each line; expected results in `docs/BUILD_A_BOT_ENGINE.md`, "VM checks"):
+   ```
+   sudo docker logs voip-freeswitch 2>&1 | grep -m1 'Build-a-Bot'
+   ```
+   ```
+   sudo docker exec voip-freeswitch sh -c '/usr/local/freeswitch/bin/fs_cli -p "$ESL_PASSWORD" -x "global_getvar bab_enabled"'
+   ```
+   ```
+   sudo docker exec voip-freeswitch python3 -B -P /usr/local/freeswitch/scripts/bab/run.py probe
+   ```
+   The last one must say `setup: ACCEPTED`. A `403` at connect or `closed 1008`
+   at setup is the permission, the scope or the model name.
+5. Entitle a customer (the Build-a-Bot switch on the customer's account page, as
+   a platform administrator), build a bot, and from a softphone of that customer
+   dial `*268<bot id>` (the "Try it" step shows it).
+
+To switch it off again: `BAB_ENABLED=false` (and `BOTS_ENABLED=false`), then
+`sudo docker compose -f /opt/revup/docker-compose.yml up -d freeswitch api`.
+Bot numbers are then answered with a rejection (603), never routed elsewhere.
+
 **What this single host does not exercise** — the multi-VM SBC path (load
 balancer, two SBCs, cross-SBC in-dialog routing). That path is covered by
 `tests/lessons/` and by the per-VM compose files.

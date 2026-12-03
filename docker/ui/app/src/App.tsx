@@ -7,6 +7,7 @@ import { RequireAdmin } from './components/auth/RequireAdmin';
 import { RequireProduct } from './components/auth/RequireProduct';
 import {
   billingEntitled,
+  botsEntitled,
   callQualityEntitled,
   programmableVoiceEntitled,
   rcfEntitled,
@@ -29,7 +30,7 @@ import { RcfDocsPage } from './pages/docs/RcfDocsPage';
 import { ProgrammableVoiceDocsPage } from './pages/docs/ProgrammableVoiceDocsPage';
 import { SipTrunkingDocsPage } from './pages/docs/SipTrunkingDocsPage';
 import { UnifiedCommsDocsPage } from './pages/docs/UnifiedCommsDocsPage';
-import { AiAgentsDocsPage } from './pages/docs/AiAgentsDocsPage';
+import { BuildABotDocsPage } from './pages/docs/BuildABotDocsPage';
 import { TollFreeDocsPage } from './pages/docs/TollFreeDocsPage';
 import { BillingDocsPage } from './pages/docs/BillingDocsPage';
 import { PlatformDocsPage } from './pages/docs/PlatformDocsPage';
@@ -43,9 +44,9 @@ import { RatesAdminPage } from './pages/admin/RatesAdminPage';
 import { TiersAdminPage } from './pages/admin/TiersAdminPage';
 import { CarriersAdminPage } from './pages/admin/CarriersAdminPage';
 import { SippAdminPage } from './pages/admin/SippAdminPage';
-// Leapfrog wave — in-boundary AI voice agents, toll-free/RespOrg, least-cost outbound.
-// All three are admin platform surfaces (RequireAdmin via the Platform shell).
-import { AiAgentsAdminPage } from './pages/admin/AiAgentsAdminPage';
+// Leapfrog wave — toll-free/RespOrg and least-cost outbound. Both are admin
+// platform surfaces (RequireAdmin via the Platform shell). The older AI Voice
+// Agents admin page was retired: Build-a-Bot (/bots) replaces it.
 import { TollFreeAdminPage } from './pages/admin/TollFreeAdminPage';
 import { LcoAdminPage } from './pages/admin/LcoAdminPage';
 // Homer moved to standalone Troubleshooting page
@@ -79,6 +80,10 @@ import { MediaStreamsPage } from './pages/MediaStreamsPage';
 import { LiveConferencesPage } from './pages/LiveConferencesPage';
 import { QueuesPage } from './pages/QueuesPage';
 import { ProgrammableVoicePage } from './pages/ProgrammableVoicePage';
+// Build-a-Bot — the customer's own voice bots (guided molds + developer mode).
+import { BotsHomePage } from './pages/bots/BotsHomePage';
+import { BotBuilderPage } from './pages/bots/BotBuilderPage';
+import { BotDetailPage } from './pages/bots/BotDetailPage';
 
 /** Redirects /admin/user/:userId → /admin/customers/users/:userId */
 function UserDetailRedirect() {
@@ -118,7 +123,7 @@ export function App() {
             <Route path="docs/programmable-voice"     element={<ProgrammableVoiceDocsPage />} />
             <Route path="docs/sip-trunking"           element={<SipTrunkingDocsPage />} />
             <Route path="docs/unified-communications" element={<UnifiedCommsDocsPage />} />
-            <Route path="docs/ai-agents"              element={<AiAgentsDocsPage />} />
+            <Route path="docs/build-a-bot"            element={<BuildABotDocsPage />} />
             <Route path="docs/toll-free"              element={<TollFreeDocsPage />} />
             <Route path="docs/billing"                element={<BillingDocsPage />} />
             <Route path="docs/platform"               element={<PlatformDocsPage />} />
@@ -128,6 +133,8 @@ export function App() {
             <Route path="documentation"     element={<Navigate to="/docs" replace />} />
             <Route path="docs/api"          element={<Navigate to="/docs/programmable-voice" replace />} />
             <Route path="docs/integration"  element={<Navigate to="/docs/programmable-voice" replace />} />
+            {/* The AI Voice Agents guide was replaced by Build-a-Bot. */}
+            <Route path="docs/ai-agents"    element={<Navigate to="/docs/build-a-bot" replace />} />
 
             {/* Protected — all other routes require authentication.
 
@@ -152,6 +159,19 @@ export function App() {
               <Route path="api-dids" element={<Navigate to="/programmable-voice" replace />} />
               <Route element={<RequireProduct entitled={programmableVoiceEntitled}><Outlet /></RequireProduct>}>
                 <Route path="programmable-voice" element={<ProgrammableVoicePage />} />
+              </Route>
+
+              {/* Build-a-Bot — guarded by botsEntitled (customers.bots_enabled,
+                  admins exempt), the predicate the Sidebar uses. The pages also
+                  read GET /bots/status and explain a switched-off product. */}
+              <Route element={<RequireProduct entitled={botsEntitled}><Outlet /></RequireProduct>}>
+                <Route path="bots"          element={<BotsHomePage />} />
+                <Route path="bots/new"      element={<BotBuilderPage />} />
+                <Route path="bots/:botId/edit" element={<BotBuilderPage />} />
+                <Route path="bots/:botId"   element={<BotDetailPage />} />
+                {/* The path collection emails link to (B8): the bot page with
+                    that conversation open on the Conversations tab. */}
+                <Route path="bots/:botId/conversations/:conversationId" element={<BotDetailPage />} />
               </Route>
 
               {/* Call Quality — the customer's own call records (the API scopes
@@ -228,8 +248,9 @@ export function App() {
                 <Route path="tiers"     element={<TiersAdminPage />} />
                 <Route path="sipp"      element={<SippAdminPage />} />
                 <Route path="dids"      element={<DIDSearchPage />} />
-                {/* Leapfrog wave — admin-only (inherits RequireAdmin from this shell) */}
-                <Route path="ai-agents" element={<AiAgentsAdminPage />} />
+                {/* Leapfrog wave — admin-only (inherits RequireAdmin from this shell).
+                    The retired AI Voice Agents tab now points at Build-a-Bot. */}
+                <Route path="ai-agents" element={<Navigate to="/bots" replace />} />
                 <Route path="toll-free" element={<TollFreeAdminPage />} />
                 <Route path="lco"       element={<LcoAdminPage />} />
               </Route>

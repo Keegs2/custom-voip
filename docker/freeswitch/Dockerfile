@@ -311,6 +311,27 @@ RUN export PKG_CONFIG_PATH=/usr/local/freeswitch/lib/pkgconfig && \
     ls -la /usr/local/freeswitch/lib/freeswitch/mod/mod_audio_stream.so
 
 # =============================================================================
+# Stage 1b: mod_bab_audio — Build-a-Bot's audio leg (docs/BUILD_A_BOT_ENGINE.md)
+#
+# This repository's own C module (mod_bab_audio/, no third-party source): the
+# local socket between a call and its conversation helper. Compiled against the
+# PINNED FreeSWITCH source tree of the builder stage above, in its OWN stage, so
+# the builder's layers (and the runtime layers that copy from it) are never
+# invalidated by a change to the module: the runtime stage copies only the one
+# .so file, in a late layer. Links only libfreeswitch and the C library.
+# Loaded only when the entrypoint's Build-a-Bot gate passes (BAB_ENABLED=true).
+# =============================================================================
+FROM builder AS bab-audio
+COPY mod_bab_audio/ /usr/src/mod_bab_audio/
+RUN mkdir -p /out \
+    && gcc -shared -fPIC -O2 -Wall -Wextra -Werror \
+      -isystem /usr/src/freeswitch/src/include -isystem /usr/src/freeswitch/libs/libteletone/src \
+      -o /out/mod_bab_audio.so /usr/src/mod_bab_audio/mod_bab_audio.c \
+      -L/usr/local/freeswitch/lib -Wl,-rpath,/usr/local/freeswitch/lib -lfreeswitch \
+    && strip --strip-unneeded /out/mod_bab_audio.so \
+    && ls -la /out/mod_bab_audio.so
+
+# =============================================================================
 # Stage 2: Create minimal production image
 # =============================================================================
 FROM debian:bookworm-slim AS runtime
@@ -511,6 +532,27 @@ ENV PIPER_DEFAULT_MODEL=en_US-lessac-medium
 # Set Lua path environment variables for mod_lua to find libraries
 ENV LUA_PATH="/usr/local/freeswitch/scripts/?.lua;/usr/local/freeswitch/scripts/lib/?.lua;/usr/local/share/lua/5.3/?.lua;/usr/local/share/lua/5.3/?/init.lua;/usr/share/lua/5.3/?.lua;/usr/share/lua/5.3/?/init.lua;;"
 ENV LUA_CPATH="/usr/local/lib/lua/5.3/?.so;/usr/lib/lua/5.3/?.so;;"
+
+# =============================================================================
+# Build-a-Bot (docs/BUILD_A_BOT_ENGINE.md). Late, additive layers: nothing
+# above is rebuilt when these change.
+#   python3  the per-call conversation helper (scripts/bab/), standard library
+#            only — no pip package is installed. The build refuses an
+#            interpreter that lacks a module the helper uses.
+#   tzdata   IANA time zones for a bot's opening hours and on-call shifts
+#            (`TZ=<zone> date`, scripts/lib/bab_call.lua).
+#   mod_bab_audio.so  from the bab-audio stage. It is NOT in modules.conf.xml:
+#            the entrypoint writes its load line only when BAB_ENABLED=true and
+#            every setting, the tmpfs and the module check out (step 7).
+# =============================================================================
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 \
+    tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -c "import base64, dataclasses, hashlib, json, os, queue, re, select, socket, ssl, struct, threading, urllib.request" \
+    && test -f /usr/share/zoneinfo/America/New_York
+COPY --from=bab-audio /out/mod_bab_audio.so /usr/local/freeswitch/lib/freeswitch/mod/mod_bab_audio.so
+RUN if ldd /usr/local/freeswitch/lib/freeswitch/mod/mod_bab_audio.so | grep 'not found'; then exit 1; fi
 
 # Network ports
 # SIP signaling

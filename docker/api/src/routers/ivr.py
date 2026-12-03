@@ -1005,56 +1005,6 @@ async def get_ivr_branch_xml(
 # Webhook endpoint (called by FreeSWITCH / voice platform)
 # ---------------------------------------------------------------------------
 
-@router.post("/webhook/ai-agent/{agent_id}")
-@router.get("/webhook/ai-agent/{agent_id}")
-async def ai_agent_webhook(agent_id: int, request: Request):
-    """FS-facing TwiML that hands a call to an AI voice agent (contract C2).
-
-    This is the ONLY place the media-stream URL is rendered WITH the ingest
-    secret (``k=``): it is fetched by FreeSWITCH with ``X-Ingest-Secret`` and
-    never by a browser. ``GET /ai-agents/{id}/runtime-config`` (a REST
-    response a tenant can read) returns the same URL WITHOUT the secret.
-
-    An API number's voice_url is pointed at
-    ``<FS_API_BASE_URL>/ivr/webhook/ai-agent/<agent_id>`` to route calls here.
-    The agent must belong to the customer FreeSWITCH says owns the call
-    (``AccountSid``); otherwise the call is hung up.
-    """
-    if not ingest_secret_ok(request):
-        return ingest_auth_error()
-
-    from services import ai_config
-
-    params: dict = dict(request.query_params)
-    if request.method == "POST":
-        try:
-            form = await request.form()
-            for key in ("CallSid", "AccountSid"):
-                if form.get(key) is not None:
-                    params[key] = str(form.get(key))
-        except Exception:
-            pass
-
-    call_sid = str(params.get("CallSid") or "")
-    account_sid = str(params.get("AccountSid") or "")
-    row = await db.fetch_one(
-        "SELECT id, customer_id, enabled FROM ai_agents WHERE id = $1::int", agent_id
-    )
-    if (not row or not row["enabled"] or not account_sid.isdigit()
-            or int(account_sid) != int(row["customer_id"])
-            or not re.fullmatch(r"[A-Za-z0-9\-]{1,64}", call_sid)):
-        return Response(content=_SAFE_FAILURE_TWIML, media_type="application/xml")
-
-    xml_str = ai_config.connect_twiml(
-        row["id"], call_sid, row["customer_id"], include_secret=True
-    )
-    return Response(
-        content='<?xml version="1.0" encoding="UTF-8"?>\n' + xml_str + "\n",
-        media_type="application/xml",
-        headers={"Cache-Control": "no-store"},
-    )
-
-
 @router.post("/webhook/{flow_id}")
 async def ivr_webhook(
     flow_id: int,

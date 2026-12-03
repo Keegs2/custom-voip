@@ -1048,44 +1048,6 @@ def test_legacy_webhook_urls_are_rewritten_once(pg, monkeypatch):
     pg.run(go())
 
 
-def test_ai_agent_twiml_secret_only_on_the_fs_route(pg):
-    async def go():
-        a, b = await mk_customer("api"), await mk_customer("api")
-        ua = await mk_user(a)
-        aid = (await q1("INSERT INTO ai_agents (customer_id, name) VALUES ($1, 'Bot') RETURNING id", a))["id"]
-
-        # REST: a tenant-readable body never contains the secret
-        r = await call("GET", f"/v1/ai-agents/{aid}/runtime-config", headers=bearer(ua, "user", a))
-        assert r.status_code == 200, r.text
-        assert INGEST_SECRET not in r.text and "k=" not in r.json()["connect_twiml_template"]
-        assert r.json()["voice_url"] == f"http://127.0.0.1:8088/ivr/webhook/ai-agent/{aid}"
-        assert INGEST_SECRET not in (await call("GET", f"/v1/ai-agents/{aid}", headers=bearer(ua, "user", a))).text
-
-        # FS-facing render (fetched with the ingest secret): embeds it
-        fs = {"X-Ingest-Secret": INGEST_SECRET}
-        r = await call("POST", f"/v1/ivr/webhook/ai-agent/{aid}", headers=fs,
-                       data={"CallSid": "0f8fad5b-d9cb-469f-a165-70867728950e", "AccountSid": str(a)})
-        assert r.status_code == 200 and f"k={INGEST_SECRET}" in r.text and "<Stream" in r.text
-        # ... only for the agent's own customer, and never without the secret
-        r = await call("POST", f"/v1/ivr/webhook/ai-agent/{aid}", headers=fs,
-                       data={"CallSid": "0f8fad5b-d9cb-469f-a165-70867728950e", "AccountSid": str(b)})
-        assert INGEST_SECRET not in r.text and "<Hangup" in r.text
-        r = await call("POST", f"/v1/ivr/webhook/ai-agent/{aid}",
-                       data={"CallSid": "x", "AccountSid": str(a)})
-        assert r.status_code == 401 and INGEST_SECRET not in r.text
-
-        # provider endpoints / key references: admin-only to set, hidden from tenants
-        r = await call("PATCH", f"/v1/ai-agents/{aid}", headers=bearer(ua, "user", a),
-                       json={"llm_base_url": "https://attacker.example/v1", "llm_api_key_ref": "OPENAI_API_KEY"})
-        assert r.status_code == 403
-        r = await call("PATCH", f"/v1/ai-agents/{aid}", headers=admin_headers(),
-                       json={"llm_base_url": "http://llm.internal:8000/v1"})
-        assert r.status_code == 200 and r.json()["llm_base_url"] == "http://llm.internal:8000/v1"
-        r = await call("GET", f"/v1/ai-agents/{aid}", headers=bearer(ua, "user", a))
-        assert r.json()["llm_base_url"] is None
-    pg.run(go())
-
-
 # ===========================================================================
 # Numbers — request, reserved gate, release request, replica mode
 # ===========================================================================
