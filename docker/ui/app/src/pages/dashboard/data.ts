@@ -82,7 +82,7 @@ export const PRODUCT_CARDS: ProductCardData[] = [
   },
   {
     icon: MessageCircle,
-    title: 'Unified Comms',
+    title: 'GUCaaS',
     subtitle: 'Chat, meetings, calendar & documents',
     active: true,
     route: '/communications',

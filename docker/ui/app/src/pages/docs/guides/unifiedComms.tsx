@@ -15,13 +15,13 @@ export const unifiedCommsGuide: ProductGuideData = {
   slug: 'unified-communications',
   icon: MessageCircle,
   eyebrow: 'Product Guide',
-  title: 'Unified Communications',
+  title: 'GUCaaS — Granite UCaaS',
   subtitle: 'A full business phone system in your browser and apps.',
   accent: ACCENT,
 
   plainEnglish: (
     <>
-      Unified Communications is a complete business phone system that lives in your browser and apps — no desk
+      GUCaaS (Granite UCaaS) is a complete business phone system that lives in your browser and apps — no desk
       phones required. Make and take calls, get visual voicemail with transcripts, chat with your team, hold
       video meetings, run call queues, and share a calendar and documents, all in one place.
     </>
@@ -62,7 +62,7 @@ export const unifiedCommsGuide: ProductGuideData = {
   ),
 
   gettingStarted: [
-    { title: 'Enable Unified Communications', body: 'Have UCaaS turned on for your account and your extension provisioned.' },
+    { title: 'Enable GUCaaS', body: 'Have UCaaS turned on for your account and your extension provisioned.' },
     { title: 'Set your voicemail greeting', body: 'Record or upload a greeting for your encrypted mailbox.' },
     { title: 'Start calling', body: 'Place your first call straight from the browser softphone.' },
   ],
