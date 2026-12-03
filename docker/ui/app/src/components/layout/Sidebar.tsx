@@ -80,10 +80,9 @@ interface NavItemDef {
 
 /* ─── Nav item definitions ────────────────────────────────── */
 
+/* Order (owner, 2026-12-03): newest products first. GUCaaS is rendered above
+ * this list and Voicemail below it (see the Products group in the render). */
 const allProductNavItems: NavItemDef[] = [
-  { label: 'RCF', icon: <IconRCF size={18} />, to: '/rcf', accent: 'azure', entitled: rcfEntitled },
-  // SIP Trunks — trunk/hybrid product.
-  { label: 'SIP Trunks', icon: <IconTrunk size={16} />, to: '/trunks', accent: 'azure', entitled: trunksEntitled },
   // Programmable Voice — api/hybrid product. The single API-Calling surface: the
   // customer's programmable numbers + their webhook programming + signing secret.
   { label: 'Programmable Voice', icon: <Webhook size={16} strokeWidth={1.9} />, to: '/programmable-voice', accent: 'azure', entitled: programmableVoiceEntitled },
@@ -95,6 +94,10 @@ const allProductNavItems: NavItemDef[] = [
   },
   // Payphone — the pay-per-call payments demo; platform administrators only.
   { label: 'Payphone', icon: <Coins size={16} strokeWidth={1.8} />, to: '/payphone', accent: 'azure', entitled: payphoneEntitled },
+  // SIP Trunks — trunk/hybrid product.
+  { label: 'SIP Trunks', icon: <IconTrunk size={16} />, to: '/trunks', accent: 'azure', entitled: trunksEntitled },
+  // RCF — rcf/hybrid product.
+  { label: 'RCF', icon: <IconRCF size={18} />, to: '/rcf', accent: 'azure', entitled: rcfEntitled },
   // The legacy /ivr drag-and-drop builder was retired; IVR editing now lives in
   // the admin-only Call Flow Builder (/flows, `flowsItem` below).
 ];
@@ -115,7 +118,7 @@ const allVoiceOpsNavItems: NavItemDef[] = [
 ];
 
 /* ─── GUCaaS — ONE expandable PRODUCT item (not its own section) ───────
- * "GUCaaS" lives in the Products list directly under Programmable Voice.
+ * "GUCaaS" is the first item of the Products list.
  * Clicking it navigates to /communications; it expands to reveal Chat / Meetings /
  * Calendar / Documents (allCommsNavItems below) as nested children. Every item
  * is gated on `ucaasEntitled`.
@@ -131,7 +134,7 @@ const allCommsNavItems: NavItemDef[] = [
   { label: 'Documents',      icon: <FolderOpen size={14} strokeWidth={1.8} />, to: '/documents', accent: 'azure', entitled: ucaasEntitled },
 ];
 
-/* ─── Voicemail — standalone encrypted product (sits directly above GUCaaS) ──
+/* ─── Voicemail — standalone encrypted product (last in the Products list) ──
  * Visual Voicemail is its own product, entitled via `customers.voicemail_enabled`
  * (surfaced on the /auth/me + login payload as `User.voicemail_enabled`), or by
  * UCaaS. Carries the unread-voicemail badge. See `showVoicemail` in Sidebar. */
@@ -753,22 +756,7 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
               isOpen={groupOpen.products}
               onToggle={toggleGroup}
             >
-              {productNavItems.map((item) => (
-                <SidebarNavItem key={item.to} item={item} onNavigate={closeMobile} small />
-              ))}
-
-              {/* Voicemail — standalone encrypted product, directly above Unified
-                  Comms. Gated on the voicemail entitlement OR the legacy
-                  UCaaS/admin condition (see `showVoicemail`). */}
-              {showVoicemail && (
-                <SidebarNavItem
-                  item={{ ...voicemailItem, badge: unreadVoicemailCount }}
-                  onNavigate={closeMobile}
-                  small
-                />
-              )}
-
-              {/* GUCaaS — expandable item. Click → /communications; the
+              {/* GUCaaS — first in the list; expandable item. Click → /communications; the
                   chevron toggles the nested Chat / Meetings / Calendar /
                   Documents rows. Gated on ucaasEntitled (hasUcaas). */}
               {hasUcaas && commsNavItems.length > 0 && (
@@ -790,6 +778,21 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
                     />
                   ))}
                 </ExpandableNavItem>
+              )}
+
+              {productNavItems.map((item) => (
+                <SidebarNavItem key={item.to} item={item} onNavigate={closeMobile} small />
+              ))}
+
+              {/* Voicemail — standalone encrypted product, last in the
+                  Products list. Gated on the voicemail entitlement OR the legacy
+                  UCaaS/admin condition (see `showVoicemail`). */}
+              {showVoicemail && (
+                <SidebarNavItem
+                  item={{ ...voicemailItem, badge: unreadVoicemailCount }}
+                  onNavigate={closeMobile}
+                  small
+                />
               )}
             </CollapsibleGroup>
 
