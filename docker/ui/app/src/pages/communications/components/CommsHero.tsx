@@ -15,9 +15,9 @@ export function CommsHero() {
         <IconHeadset size={34} color={GLASS.accentText} />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-        <h1 style={heroTitle()}>Communications</h1>
+        <h1 style={heroTitle()}>GUCaaS</h1>
         <p style={heroSubtitle}>
-          Your unified communications hub — chat, meetings, documents, and voicemail.
+          Granite UCaaS — your chat, meetings, calendar, documents and voicemail in one place.
         </p>
       </div>
     </header>

@@ -68,7 +68,7 @@ export const GUIDES: GuideMeta[] = [
   {
     slug: 'unified-communications',
     icon: MessageCircle,
-    title: 'Unified Communications',
+    title: 'GUCaaS',
     pitch: 'A full business phone system in your browser and apps.',
     bestFor: 'Teams that want calling, voicemail, chat, and meetings in one place.',
     accent: GUIDE_ACCENTS.unifiedComms,

@@ -42,7 +42,7 @@ import { ThemeToggle } from './ThemeToggle';
    --t-sb-accent-* token). Light = a white daylight panel; dark = the
    original dark shell. What differs from production is the NAV CONTENT:
    this branch carries every product (RCF, SIP Trunks, Programmable Voice,
-   Billing, Voicemail, Unified Comms, Voice Operations, the admin suite).
+   Billing, Voicemail, GUCaaS, Voice Operations, the admin suite).
    The few extra rules those need (nested rows, presence menu) are the
    `sbx-*` classes in styles/unified-extras.css.
    ───────────────────────────────────────────────────────────── */
@@ -85,18 +85,18 @@ const allProductNavItems: NavItemDef[] = [
   // Programmable Voice — api/hybrid product. The single API-Calling surface: the
   // customer's programmable numbers + their webhook programming + signing secret.
   { label: 'Programmable Voice', icon: <Webhook size={16} strokeWidth={1.9} />, to: '/programmable-voice', accent: 'azure', entitled: programmableVoiceEntitled },
-  // Billing & Payments — every customer account carries a prepaid balance, so
-  // it shows for all customers and admins.
-  { label: 'Billing & Payments', icon: <Wallet size={16} strokeWidth={1.9} />, to: '/billing', accent: 'azure', entitled: billingEntitled },
   // The legacy /ivr drag-and-drop builder was retired; IVR editing now lives in
   // the admin-only Call Flow Builder (/flows, `flowsItem` below).
 ];
 
-/* ─── Voice Operations nav items (UCaaS media/control plane) ───
- * Live calls, recordings, queues, media streams, live conferences. Every item
- * is gated on `ucaasEntitled`, the predicate their routes are guarded with.
+/* ─── Operations nav items ─────────────────────────────────────
+ * Billing & Payments (every customer account carries a prepaid balance, so it
+ * shows for all customers and admins), then the live voice-operations pages
+ * (live calls, recordings, queues, media streams, live conferences), each
+ * gated on `ucaasEntitled`, the predicate their routes are guarded with.
  */
 const allVoiceOpsNavItems: NavItemDef[] = [
+  { label: 'Billing & Payments', icon: <Wallet size={15} strokeWidth={1.8} />,    to: '/billing',           accent: 'azure', entitled: billingEntitled },
   { label: 'Live Calls',       icon: <RadioTower size={15} strokeWidth={1.8} />,  to: '/live-calls',        accent: 'azure', entitled: ucaasEntitled },
   { label: 'Recordings',       icon: <Mic size={15} strokeWidth={1.8} />,         to: '/recordings',        accent: 'azure', entitled: ucaasEntitled },
   { label: 'Queues',           icon: <ListOrdered size={15} strokeWidth={1.8} />, to: '/queues',            accent: 'azure', entitled: ucaasEntitled },
@@ -104,14 +104,14 @@ const allVoiceOpsNavItems: NavItemDef[] = [
   { label: 'Live Conferences', icon: <Video size={15} strokeWidth={1.8} />,       to: '/conferences/live',  accent: 'azure', entitled: ucaasEntitled },
 ];
 
-/* ─── Unified Comms — ONE expandable PRODUCT item (not its own section) ───────
- * "Unified Comms" lives in the Products list directly under Programmable Voice.
+/* ─── GUCaaS — ONE expandable PRODUCT item (not its own section) ───────
+ * "GUCaaS" lives in the Products list directly under Programmable Voice.
  * Clicking it navigates to /communications; it expands to reveal Chat / Meetings /
  * Calendar / Documents (allCommsNavItems below) as nested children. Every item
  * is gated on `ucaasEntitled`.
  */
 const unifiedCommsItem: NavItemDef = {
-  label: 'Unified Comms', icon: <MessageCircle size={16} strokeWidth={1.9} />, to: '/communications', accent: 'azure', entitled: ucaasEntitled,
+  label: 'GUCaaS', icon: <MessageCircle size={16} strokeWidth={1.9} />, to: '/communications', accent: 'azure', entitled: ucaasEntitled,
 };
 
 const allCommsNavItems: NavItemDef[] = [
@@ -121,7 +121,7 @@ const allCommsNavItems: NavItemDef[] = [
   { label: 'Documents',      icon: <FolderOpen size={14} strokeWidth={1.8} />, to: '/documents', accent: 'azure', entitled: ucaasEntitled },
 ];
 
-/* ─── Voicemail — standalone encrypted product (sits directly above Unified Comms) ──
+/* ─── Voicemail — standalone encrypted product (sits directly above GUCaaS) ──
  * Visual Voicemail is its own product, entitled via `customers.voicemail_enabled`
  * (surfaced on the /auth/me + login payload as `User.voicemail_enabled`), or by
  * UCaaS. Carries the unread-voicemail badge. See `showVoicemail` in Sidebar. */
@@ -358,7 +358,7 @@ interface ExpandableNavItemProps {
 
 /**
  * A normal product row (click → the product's page) with a chevron button
- * that opens its nested children (Unified Comms → Chat / Meetings / …).
+ * that opens its nested children (GUCaaS → Chat / Meetings / …).
  */
 function ExpandableNavItem({ item, isOpen, onToggle, onNavigate, children }: ExpandableNavItemProps) {
   return (
@@ -396,24 +396,16 @@ interface CollapsibleGroupProps {
   isOpen: boolean;
   onToggle: (id: string) => void;
   children: React.ReactNode;
-  /** When provided: first click expands the group (if collapsed), second click navigates here. */
-  to?: string;
   /** Darkened header for the pre-launch (Coming Soon) group. */
   muted?: boolean;
 }
 
-function CollapsibleGroup({ id, label, icon, isOpen, onToggle, children, to, muted = false }: CollapsibleGroupProps) {
-  const navigate = useNavigate();
-
-  const handleClick = () => {
-    if (to && isOpen) {
-      // Group is already open — navigate to the landing page
-      navigate(to);
-    } else {
-      // Collapsed or no `to` — just toggle
-      onToggle(id);
-    }
-  };
+function CollapsibleGroup({ id, label, icon, isOpen, onToggle, children, muted = false }: CollapsibleGroupProps) {
+  // The header ONLY opens and closes its group — every group collapses, every
+  // time. (It used to navigate to the group's landing page once open, which
+  // meant a group with a landing page could never be closed again.) The
+  // landing page is a normal row inside the group instead.
+  const handleClick = () => onToggle(id);
 
   return (
     <div className="sb-group">
@@ -422,26 +414,10 @@ function CollapsibleGroup({ id, label, icon, isOpen, onToggle, children, to, mut
         type="button"
         onClick={handleClick}
         aria-expanded={isOpen}
-        title={to && isOpen ? `Go to ${label}` : undefined}
         className={muted ? 'sb-group-head sb-group-head--muted' : 'sb-group-head'}
       >
         <span className="sb-group-head-icon">{icon}</span>
         <span className="sb-group-head-label">{label}</span>
-        {/* Small arrow indicator when this group is navigable and expanded */}
-        {to && isOpen && (
-          <svg
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="sb-group-go"
-            aria-hidden="true"
-          >
-            <path d="M4 12 12 4M12 4H5M12 4v7" />
-          </svg>
-        )}
         <ChevronDown
           size={12}
           strokeWidth={2.5}
@@ -546,7 +522,7 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
     const productPaths = productNavItems.map((i) => i.to);
     const commPaths    = ['/communications', '/chat', '/conference', '/calendar', '/documents', '/voicemail'];
     // '/conferences/live' lives in Voice Ops; '/conference' (singular) is Comms.
-    const voiceOpsPaths = ['/live-calls', '/recordings', '/queues', '/media-streams', '/conferences/live'];
+    const voiceOpsPaths = ['/billing', '/live-calls', '/recordings', '/queues', '/media-streams', '/conferences/live'];
     // /call-quality sits under Insights for customers, Administration for admins.
     const adminPaths   = isAdmin
       ? ['/admin', '/call-quality', '/admin/platform', '/admin/payments', '/troubleshooting', '/flows']
@@ -752,7 +728,6 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
                 icon={<BookOpen size={11} strokeWidth={2.5} />}
                 isOpen={groupOpen.documentation}
                 onToggle={toggleGroup}
-                to="/docs"
               >
                 {docNavItems.map((item) => (
                   <SidebarNavItem key={item.to} item={item} onNavigate={closeMobile} small />
@@ -788,7 +763,7 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
                 />
               )}
 
-              {/* Unified Comms — expandable item. Click → /communications; the
+              {/* GUCaaS — expandable item. Click → /communications; the
                   chevron toggles the nested Chat / Meetings / Calendar /
                   Documents rows. Gated on ucaasEntitled (hasUcaas). */}
               {hasUcaas && commsNavItems.length > 0 && (
@@ -813,14 +788,15 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
               )}
             </CollapsibleGroup>
 
-            {/* ── GROUP 2: Voice Operations (UCaaS media/control) ──
-                Same gate as Unified Comms: ucaasEntitled. */}
-            {hasUcaas && voiceOpsNavItems.length > 0 && (
+            {/* ── GROUP 2: Operations — Billing & Payments for every
+                account, plus the live voice-operations pages for accounts
+                with GUCaaS. Each row is filtered by its own entitlement. */}
+            {voiceOpsNavItems.length > 0 && (
               <>
                 <div style={{ height: 6 }} />
                 <CollapsibleGroup
                   id="voiceOps"
-                  label="Voice Operations"
+                  label="Operations"
                   icon={<RadioTower size={11} strokeWidth={2.5} />}
                   isOpen={groupOpen.voiceOps}
                   onToggle={toggleGroup}
@@ -856,7 +832,6 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
               icon={<BookOpen size={11} strokeWidth={2.5} />}
               isOpen={groupOpen.documentation}
               onToggle={toggleGroup}
-              to="/docs"
             >
               {docNavItems.map((item) => (
                 <SidebarNavItem key={item.to} item={item} onNavigate={closeMobile} small />

@@ -45,7 +45,7 @@ export function CalendarEmptyState({ onConnect, connecting }: CalendarEmptyState
       <h2 style={emptyTitle}>Bring your calendars together</h2>
       <p style={emptyLead}>
         Connect your Google Calendar and Microsoft 365 (Outlook) accounts to view a single,
-        unified schedule right inside Unified Comms. Read-only and private — we never change,
+        unified schedule right inside GUCaaS. Read-only and private — we never change,
         create, or delete anything on your calendars.
       </p>
 

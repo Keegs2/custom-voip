@@ -22,7 +22,7 @@ const ACCOUNT_TYPE_LABEL: Record<string, string> = {
   api: 'Programmable Voice',
   trunk: 'SIP Trunking',
   hybrid: 'Hybrid',
-  ucaas: 'Unified Comms',
+  ucaas: 'GUCaaS',
 };
 
 interface CustomerViewPickerProps {
