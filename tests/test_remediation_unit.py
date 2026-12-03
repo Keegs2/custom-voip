@@ -606,7 +606,11 @@ def test_directory_xml_escapes_every_value():
     user = next(root.iter("user"))
     params = {p.get("name"): p.get("value") for p in user.iter("param")}
     variables = {v.get("name"): v.get("value") for v in user.iter("variable")}
-    assert params == {"password": 'p"a<s>s&w\'d', "vm-password": "123456"}
+    assert params == {
+        "password": 'p"a<s>s&w\'d', "vm-password": "123456",
+        "jsonrpc-allowed-methods": "verto",
+        "jsonrpc-allowed-event-channels": "conference,presence",
+    }
     assert variables == {
         "user_context": "default", "customer_id": "5",
         "customer_domain": "customer_5.voiceplatform.local", "extension_id": "42",

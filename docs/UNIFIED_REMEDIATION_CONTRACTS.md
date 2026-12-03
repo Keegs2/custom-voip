@@ -377,3 +377,11 @@ Known gaps left open:
   are built but not loaded).
 - The live-stack test suites (`test_multitenant_isolation.py`, recordings and
   storage round-trips) were not run and may need updating for the new gates.
+
+Correction after the first live softphone call (2026-12-02): the C1 directory
+document also carries two `<params>` entries,
+`jsonrpc-allowed-methods="verto"` and
+`jsonrpc-allowed-event-channels="conference,presence"`. mod_verto (pinned
+commit, `check_permissions` / `jrpc_get_func`) grants a signed-in user only
+`login` plus what `jsonrpc-allowed-methods` names, so without it every
+`verto.invite` is refused with -32601. No jsapi / fsapi permission is granted.
