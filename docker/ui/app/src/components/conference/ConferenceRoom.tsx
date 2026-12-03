@@ -607,6 +607,18 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     let cancelled = false;
 
     async function acquireMedia() {
+      // Browsers only expose the camera and microphone on a secure page
+      // (https, or localhost). On plain http `navigator.mediaDevices` does not
+      // exist at all, so say that plainly instead of surfacing a TypeError.
+      if (!navigator.mediaDevices?.getUserMedia) {
+        if (!cancelled) {
+          setMediaError(
+            'The camera and microphone are only available on a secure (https) page. '
+            + 'Open this site with https:// and try again.',
+          );
+        }
+        return;
+      }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
