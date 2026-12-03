@@ -46,9 +46,13 @@ jobs:
           python-version: "3.12"
       - name: Install Lua (bundled busted-shim runner uses it)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lua5.4
-      - name: Install pytest
-        run: python -m pip install pytest
-      - name: make test (Lua specs + SIP lessons + Homer pipeline)
+      - name: Install test dependencies
+        run: python -m pip install -r tests/requirements.txt
+      # The API database tests build a throwaway PostgreSQL from the real init
+      # scripts; the runner image ships PostgreSQL 16 binaries here.
+      - name: make test (Lua specs + SIP lessons + Homer pipeline + API suites)
+        env:
+          TEST_PG_BIN: /usr/lib/postgresql/16/bin
         run: make test
 
   # --- Kamailio config validation inside the production image ----------------
@@ -74,6 +78,7 @@ jobs:
           -e FS_PUBLIC_IP=198.51.100.20
           -e SBC_INTERNAL_IP=10.0.0.2
           -e HOMER_IP=10.0.0.4
+          -e DB_PASS=ci-dummy-db-pass
           kamailio-ci -c -f /etc/kamailio/kamailio.cfg
 
   # --- Frontend type gate (the documented pre-push check) ---------------------
