@@ -1,0 +1,182 @@
+/*
+ * Granite CRAG theme tokens, light and dark. The values are the platform
+ * portal's (docker/ui/app/src/styles/theme.css), copied here so the demo has
+ * no dependency on it. Mechanism: <html data-theme="light|dark">, set before
+ * first paint by the script in index.html and then by useTheme.
+ */
+:root {
+  --brand-azure: #2f7df6;
+  --brand-azure-deep: #1d63dd;
+  --brand-azure-bright: #4f92ff;
+  --brand-cobalt: #113398;
+
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Archivo', 'IBM Plex Sans', -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* The header band is granite in both themes. */
+  --t-band-text: #e8eef9;
+  --t-band-text-strong: #ffffff;
+  --t-band-text-dim: #93a4c0;
+  --t-band-line: rgba(255, 255, 255, 0.1);
+  --t-band-tint: rgba(255, 255, 255, 0.05);
+  --t-band-tint-hover: rgba(255, 255, 255, 0.1);
+  --t-band-warn-bg: rgba(245, 158, 11, 0.12);
+  --t-band-warn-border: rgba(245, 158, 11, 0.36);
+  --t-band-warn-text: #fcd34d;
+  --t-band-warn-strong: #fde68a;
+}
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --t-canvas-bg: #f4f6f9;
+  --t-surface: #ffffff;
+  --t-panel-bg: #ffffff;
+  --t-surface-raised: #ffffff;
+  --t-surface-sunken: #f7f9fc;
+  --t-tint: #f7f9fc;
+  --t-tint-hover: #f2f7ff;
+  --t-hover: rgba(14, 23, 38, 0.04);
+  --t-scrim: rgba(14, 23, 38, 0.34);
+
+  --t-line: #e2e8f2;
+  --t-line-soft: #edf1f7;
+  --t-line-strong: #cdd8e8;
+
+  --t-text: #0e1726;
+  --t-text-strong: #0e1726;
+  --t-text-soft: #46566f;
+  --t-text-dim: #5d6f8c;
+  --t-text-on-accent: #ffffff;
+
+  --t-accent: var(--brand-azure);
+  --t-accent-hover: var(--brand-azure-deep);
+  --t-accent-line: var(--brand-azure);
+  --t-accent-text: var(--brand-azure-deep);
+  --t-accent-text-hover: var(--brand-cobalt);
+  --t-accent-tint: rgba(47, 125, 246, 0.09);
+  --t-accent-border: rgba(47, 125, 246, 0.24);
+  --t-btn-bg: linear-gradient(180deg, var(--brand-azure) 0%, var(--brand-azure-deep) 62%);
+
+  --t-focus: var(--brand-azure);
+  --t-focus-halo: 0 0 0 3px rgba(47, 125, 246, 0.16);
+
+  --t-field-bg: #ffffff;
+  --t-field-border: #c9d5e6;
+  --t-field-border-hover: #a3b6d3;
+  --t-field-placeholder: #9aa9c0;
+
+  --t-ok-fg: #15803d;
+  --t-ok-bg: rgba(22, 163, 74, 0.1);
+  --t-ok-border: rgba(22, 163, 74, 0.26);
+  --t-ok-solid: #16a34a;
+  --t-warn-fg: #b45309;
+  --t-warn-bg: rgba(180, 83, 9, 0.09);
+  --t-warn-border: rgba(180, 83, 9, 0.26);
+  --t-warn-solid: #d97706;
+  --t-danger-fg: #b91c1c;
+  --t-danger-bg: rgba(220, 38, 38, 0.07);
+  --t-danger-border: rgba(220, 38, 38, 0.26);
+  --t-danger-solid: #dc2626;
+  --t-info-fg: var(--brand-azure-deep);
+  --t-info-bg: rgba(47, 125, 246, 0.09);
+  --t-info-border: rgba(47, 125, 246, 0.24);
+  --t-neutral-fg: #5d6f8c;
+  --t-neutral-bg: rgba(93, 111, 140, 0.08);
+  --t-neutral-border: rgba(93, 111, 140, 0.2);
+  --t-neutral-solid: #8b99b0;
+  --t-violet: #7c3aed;
+  --t-teal: #0e7490;
+
+  --t-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(14, 23, 38, 0.06),
+    0 10px 28px -12px rgba(14, 23, 38, 0.18);
+  --t-shadow-modal: 0 4px 12px rgba(14, 23, 38, 0.08), 0 30px 80px -24px rgba(14, 23, 38, 0.35);
+  --t-glow: 0 0 0 0 transparent;
+
+  --t-band-bg: linear-gradient(180deg, #0c1424 0%, #070c16 100%);
+  --t-band-edge: rgba(7, 12, 22, 0.9);
+  --t-band-shadow: 0 2px 4px rgba(7, 12, 22, 0.18), 0 18px 36px -22px rgba(7, 12, 22, 0.55);
+
+  --t-selection-bg: rgba(47, 125, 246, 0.2);
+  --t-scrollbar: #b7c7dd;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --t-canvas-bg:
+    radial-gradient(1200px 560px at 78% -10%, rgba(47, 125, 246, 0.09), transparent 64%), #070c16;
+  --t-surface: #0f1727;
+  --t-panel-bg: linear-gradient(180deg, rgba(148, 170, 214, 0.05) 0%, rgba(148, 170, 214, 0) 52%), #0f1727;
+  --t-surface-raised: #151f33;
+  --t-surface-sunken: #0a101c;
+  --t-tint: #121b2d;
+  --t-tint-hover: #142036;
+  --t-hover: rgba(151, 168, 198, 0.08);
+  --t-scrim: rgba(3, 7, 15, 0.72);
+
+  --t-line: rgba(151, 168, 198, 0.16);
+  --t-line-soft: rgba(151, 168, 198, 0.1);
+  --t-line-strong: rgba(151, 168, 198, 0.28);
+
+  --t-text: #f2f6ff;
+  --t-text-strong: #ffffff;
+  --t-text-soft: #c6d3ea;
+  --t-text-dim: #97a8c6;
+  --t-text-on-accent: #ffffff;
+
+  --t-accent: var(--brand-azure);
+  --t-accent-hover: var(--brand-azure-deep);
+  --t-accent-line: var(--brand-azure-bright);
+  --t-accent-text: var(--brand-azure-bright);
+  --t-accent-text-hover: #8ab6ff;
+  --t-accent-tint: rgba(79, 146, 255, 0.14);
+  --t-accent-border: rgba(79, 146, 255, 0.36);
+
+  --t-focus: var(--brand-azure-bright);
+  --t-focus-halo: 0 0 0 3px rgba(79, 146, 255, 0.3);
+
+  --t-field-bg: #0a101c;
+  --t-field-border: rgba(151, 168, 198, 0.28);
+  --t-field-border-hover: rgba(151, 168, 198, 0.46);
+  --t-field-placeholder: #6f7f9d;
+
+  --t-ok-fg: #6ee7b7;
+  --t-ok-bg: rgba(52, 211, 153, 0.12);
+  --t-ok-border: rgba(52, 211, 153, 0.34);
+  --t-ok-solid: #34d399;
+  --t-warn-fg: #fbbf24;
+  --t-warn-bg: rgba(245, 158, 11, 0.12);
+  --t-warn-border: rgba(245, 158, 11, 0.36);
+  --t-warn-solid: #f59e0b;
+  --t-danger-fg: #f87171;
+  --t-danger-bg: rgba(248, 113, 113, 0.12);
+  --t-danger-border: rgba(248, 113, 113, 0.36);
+  --t-danger-solid: #ef4444;
+  --t-info-fg: #a9c8ff;
+  --t-info-bg: rgba(79, 146, 255, 0.13);
+  --t-info-border: rgba(79, 146, 255, 0.38);
+  --t-neutral-fg: #a9b6cf;
+  --t-neutral-bg: rgba(151, 168, 198, 0.08);
+  --t-neutral-border: rgba(151, 168, 198, 0.24);
+  --t-neutral-solid: #6f7f9d;
+  --t-violet: #b49cfc;
+  --t-teal: #5eead4;
+
+  --t-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.4), 0 24px 48px -30px rgba(0, 0, 0, 0.85);
+  --t-shadow-modal: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 40px 90px -30px rgba(0, 0, 0, 0.85);
+  --t-glow: 0 0 24px -6px rgba(79, 146, 255, 0.55);
+
+  --t-band-bg:
+    radial-gradient(120% 140% at 50% -40%, rgba(47, 125, 246, 0.16), transparent 62%),
+    linear-gradient(180deg, #111b2f 0%, #0c1424 100%);
+  --t-band-edge: rgba(151, 168, 198, 0.2);
+  --t-band-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), 0 18px 36px -22px rgba(0, 0, 0, 0.8);
+
+  --t-selection-bg: rgba(47, 125, 246, 0.28);
+  --t-scrollbar: #2a2f45;
+}

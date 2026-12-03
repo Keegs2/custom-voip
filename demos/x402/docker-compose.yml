@@ -1,0 +1,87 @@
+# The x402 payments demo: the service (with the page) and the buyer agent.
+# Its own project name, so no command here can ever touch the platform stacks.
+#
+#   docker compose up -d --build        (from demos/x402, with a .env beside this file)
+#
+# The service listens on this machine only unless X402_BIND says otherwise.
+# The agent is reachable only from the service, over the project network.
+name: x402-demo
+
+services:
+  service:
+    build:
+      context: .
+      dockerfile: service/Dockerfile
+    image: x402-demo-service
+    env_file: .env
+    environment:
+      X402_DATA_DIR: /data
+      X402_WEB_DIR: /app/web
+      X402_AGENT_URL: http://agent:8403
+      # The address the agent pays at; it is written into every payment request.
+      X402_PUBLIC_URL: ${X402_PUBLIC_URL:-http://service:8402}
+    ports:
+      - "${X402_BIND:-127.0.0.1}:8402:8402"
+    volumes:
+      - service-data:/data
+    networks:
+      - demo
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys,urllib.request as u; sys.exit(0 if u.urlopen('http://127.0.0.1:8402/health', timeout=2).status == 200 else 1)"
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+    # Time to end live calls and settle them before the process is killed.
+    stop_grace_period: 30s
+
+  agent:
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    image: x402-demo-agent
+    env_file: .env
+    environment:
+      X402_AGENT_DATA_DIR: /data
+      X402_AGENT_PORT: "8403"
+      X402_SERVICE_URL: http://service:8402
+    expose:
+      - "8403"
+    volumes:
+      - agent-data:/data
+    networks:
+      - demo
+    depends_on:
+      service:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys,urllib.request as u; sys.exit(0 if u.urlopen('http://127.0.0.1:8403/agent/health', timeout=2).status == 200 else 1)"
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  service-data:
+  agent-data:
+
+networks:
+  demo:

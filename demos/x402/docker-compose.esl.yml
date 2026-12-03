@@ -1,0 +1,63 @@
+# The x402 demo placing REAL calls on the sandbox FreeSWITCH (X402_CALL_DRIVER=esl).
+# Use this file INSTEAD of docker-compose.yml, on the VM that runs FreeSWITCH:
+#
+#   docker compose -f docker-compose.esl.yml up -d --build
+#
+# FreeSWITCH admits Event Socket clients from loopback only (plus the platform
+# API). So both containers use the host's network and listen on 127.0.0.1:
+# nothing is published, the Event Socket is reached as loopback, and no
+# platform file or access list changes. Reach the page through an SSH tunnel
+# to 127.0.0.1:8402. Read docs/TELEPHONY.md before the first call.
+name: x402-demo
+
+services:
+  service:
+    build:
+      context: .
+      dockerfile: service/Dockerfile
+    image: x402-demo-service
+    network_mode: host
+    env_file: .env
+    environment:
+      X402_CALL_DRIVER: esl
+      X402_DATA_DIR: /data
+      X402_WEB_DIR: /app/web
+      X402_AGENT_URL: http://127.0.0.1:8403
+      X402_PUBLIC_URL: http://127.0.0.1:8402
+    command: ["uvicorn", "x402demo.main:create", "--factory", "--host", "127.0.0.1", "--port", "8402", "--workers", "1", "--no-server-header"]
+    volumes:
+      - service-data:/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    # Time to end live calls and settle them before the process is killed.
+    stop_grace_period: 30s
+
+  agent:
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    image: x402-demo-agent
+    network_mode: host
+    env_file: .env
+    environment:
+      X402_AGENT_DATA_DIR: /data
+      X402_AGENT_PORT: "8403"
+      X402_SERVICE_URL: http://127.0.0.1:8402
+    command: ["python", "-m", "x402agent", "serve", "--host", "127.0.0.1"]
+    volumes:
+      - agent-data:/data
+    depends_on:
+      service:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  service-data:
+  agent-data:
