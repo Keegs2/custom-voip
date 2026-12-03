@@ -1,0 +1,14 @@
+# Runtime dependencies of the x402 demo (service and agent). Pinned.
+# ORCH
+x402[evm,httpx]==2.30.0
+fastapi==0.136.0
+uvicorn[standard]==0.44.0
+httpx==0.28.1
+pydantic==2.13.2
+# PAY
+# The SDK's gas-sponsoring extensions (x402.extensions) import jsonschema.
+jsonschema==4.26.0
+
+# SVC
+
+# TEL

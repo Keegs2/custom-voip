@@ -1,0 +1,11 @@
+# Build context of service/Dockerfile (demos/x402): only what the image needs.
+*
+!requirements.txt
+!service/x402demo
+!web
+web/node_modules
+web/dist
+**/__pycache__
+**/*.pyc
+**/.env
+**/*.key

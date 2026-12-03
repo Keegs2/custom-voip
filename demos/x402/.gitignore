@@ -1,0 +1,7 @@
+.env
+.venv/
+data/
+agent-data/
+web/node_modules/
+web/dist/
+*.key
