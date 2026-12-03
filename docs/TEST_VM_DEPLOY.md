@@ -132,9 +132,9 @@ above (the database container can stay up while you do).
 
 1. Apply the new schema scripts (each is safe to run again):
    ```
-   sudo docker exec -i voip-postgres sh -c 'for f in /docker-entrypoint-initdb.d/3[4-9]_*.sql /docker-entrypoint-initdb.d/4[0-6]_*.sql; do echo "== $f"; psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -f "$f" || exit 1; done; echo ALL-APPLIED'
+   sudo docker exec -i voip-postgres sh -c 'for f in /docker-entrypoint-initdb.d/3[4-9]_*.sql /docker-entrypoint-initdb.d/4[0-7]_*.sql; do echo "== $f"; psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -f "$f" || exit 1; done; echo ALL-APPLIED'
    ```
-   Expect one `== ...` line per script (13 of them) and `ALL-APPLIED` at the end.
+   Expect one `== ...` line per script (14 of them) and `ALL-APPLIED` at the end.
    If the container was started from an older checkout and the files are not
    there yet, run `sudo git -C /opt/revup pull` first.
 2. Retire the three logins that older versions seeded with a published

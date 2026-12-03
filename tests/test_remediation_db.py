@@ -492,6 +492,21 @@ def test_auto_provision_generates_random_credentials(pg):
     pg.run(go())
 
 
+def test_api_role_can_use_every_sequence(pg):
+    """The API role needs USAGE on every sequence, or inserts into the table
+    that owns it fail (the live symptom: every CDR refused with "permission
+    denied for sequence cdrs_id_seq" while ingest answered 200)."""
+    async def go():
+        rows = await q(
+            "SELECT sequence_name FROM information_schema.sequences "
+            "WHERE sequence_schema = 'public' AND NOT has_sequence_privilege("
+            "'api', quote_ident(sequence_schema) || '.' || quote_ident(sequence_name), 'USAGE') "
+            "ORDER BY 1"
+        )
+        assert [r["sequence_name"] for r in rows] == []
+    pg.run(go())
+
+
 def test_staff_extension_for_a_platform_admin(pg):
     """An administrator (no customer) can give THEMSELVES one softphone
     extension in a UCaaS customer; it moves when they pick another customer."""
