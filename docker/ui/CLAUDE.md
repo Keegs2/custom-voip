@@ -133,6 +133,7 @@ from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
 /billing                  PaymentsPage             RequireProduct(billingEntitled)
 /bots, /bots/new, /bots/:id/edit, /bots/:id,
 /bots/:id/conversations/:cid (email link)            RequireProduct(botsEntitled) — Build-a-Bot (§16)
+/payphone                 PayphonePage             RequireProduct(payphoneEntitled) — admins only (§17)
 /account                  AccountPage              (any signed-in user)
 /communications, /calendar, /live-calls, /recordings, /queues,
 /media-streams, /conferences/live                  RequireProduct(ucaasEntitled)
@@ -221,7 +222,8 @@ function. A wrong CURRENT password on `PUT /auth/me` is a 400, not a 401.
 ### `src/components/auth/entitlements.ts` — the ONE source of predicates
 
 `rcfEntitled`, `trunksEntitled`, `programmableVoiceEntitled`, `ucaasEntitled`,
-`voicemailEntitled`, `botsEntitled`, `billingEntitled`, `callQualityEntitled` — each
+`voicemailEntitled`, `botsEntitled`, `payphoneEntitled` (administrators only), `billingEntitled`,
+`callQualityEntitled` — each
 `(user, isAdmin) => boolean`, mirroring the server's product gates (403
 `product_not_enabled`; admins exempt) — and **`canWrite(user)`** (false for
 `readonly`). They are called with `effectiveUser` + `isAdmin` by:
@@ -295,6 +297,7 @@ normalise to `{ items, total }`.
 | `cdrs.ts`, `lco.ts`, `rates.ts`, `carriers.ts`, `sbc.ts`, `homer.ts`, `tollFree.ts`, `onboarding.ts` | admin / reporting |
 | `bots.ts` | Build-a-Bot (§16): every `/bots` route of the contract, normalising each response |
 | `sipp.ts` | `getSippStatus` (`{ configured }`), presets, run |
+| `payphone.ts` | Payphone (§17): `GET /payphone/status` and the proxied `/payphone/demo/*` routes; `payphoneErrorCode()` reads the body's `error` code |
 | `payments.ts` | billing reads + the simulated payment rails; **`getPaymentsStatus`** (`{ demo_mode, can_mutate }`) |
 | `webrtc.ts`, `extensions.ts`, `presence.ts` | softphone credentials, directory, presence |
 | `chat.ts` | conversations, messages, `editMessage(id, content)`, `uploadFile(conversationId, file, messageId?)` |
@@ -819,3 +822,41 @@ were retired; `/admin/platform/ai-agents` and `/docs/ai-agents` redirect.
   calls has no number step at all and goes live on publish; its batches can
   be queued only while it is live.
 
+---
+
+## 17. Payphone (`/payphone`)
+
+Contract: `docs/PAYPHONE_TAB_CONTRACT.md`. The x402 payments demo
+(`demos/x402`) inside the portal: a software agent pays for phone calls three
+ways on the Base Sepolia test network (no real money). The page is a port of
+the demo's own page; nothing is imported from `demos/x402/web`.
+
+- **Gate:** `payphoneEntitled` = `isAdmin` (the server's routes are
+  `require_admin`), on the route and the Products nav row. In customer view
+  the row is gone and the route redirects, like every admin surface. Run
+  buttons also need `canWrite(effectiveUser)`.
+- **The page talks only to the platform API** (`src/api/payphone.ts`, types in
+  `src/types/payphone.ts`) with the normal session. The API proxies the demo
+  and holds its admin token; the UI never sees, asks for or stores a token.
+- **States:** `GET /payphone/status` first (`usePayphoneStatus`, which keeps
+  polling). Not configured → an explanation pointing at
+  `demos/x402/DEPLOY.md`; configured but not reachable → a quiet "waiting"
+  panel; once the dashboard has opened it stays through an outage, with a
+  notice and polling paused. Error sentences: `pages/payphone/errors.ts`
+  (409 `busy`, 502 `payphone_unreachable` / `payphone_misconfigured`, 503
+  `payphone_not_configured`, network).
+- **Polling** (`pages/payphone/hooks.ts`): React Query `refetchInterval` with
+  `staleTime: 0` and `retry: false`; it stops while the tab is hidden and
+  never overlaps (manual refreshes pass `cancelRefetch: false`). The event
+  feed asks only for events after the last id it holds. A run this page
+  starts is followed once a second until it ends.
+- **Files:** `pages/payphone/PayphonePage.tsx` + `components/` (frame,
+  status strip, the three scenario cards, timeline, calls table, rating
+  drawer, billing), `format.ts` (money as decimal strings / BigInt, never
+  floats), `labels.ts`. Styles: `src/styles/payphone.css` (`pp-*`, on the
+  daylight `dl-*` console and the layout kit's `Disclosure`; tokens only).
+- **Copy rules:** plain words first; scheme names, the 402 requirement and
+  the wire JSON sit behind a disclosure or a "Detail" button. The test-network
+  notice is always on screen. `stop_paying_after` is a number of extra blocks
+  (0 = only the first block), not seconds. Transaction hashes link to
+  `https://sepolia.basescan.org/tx/<hash>` (new tab, `rel="noreferrer"`).

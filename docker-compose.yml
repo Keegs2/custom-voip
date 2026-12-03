@@ -407,6 +407,13 @@ services:
       # SIPp runner. Empty = the SIPp page shows "not configured". Set to
       # http://sipp:8001 together with COMPOSE_PROFILES=sipp.
       - SIPP_SERVICE_URL=${SIPP_SERVICE_URL:-}
+      # Payphone: the x402 demo (demos/x402) inside the portal, admins only.
+      # Both empty = the Payphone page shows "not set up". PAYPHONE_URL is the
+      # demo service as this container reaches it (http://172.28.0.1:8402 when
+      # the demo runs with X402_BIND=172.28.0.1); PAYPHONE_ADMIN_TOKEN is the
+      # demo's X402_ADMIN_TOKEN. See demos/x402/DEPLOY.md.
+      - PAYPHONE_URL=${PAYPHONE_URL:-}
+      - PAYPHONE_ADMIN_TOKEN=${PAYPHONE_ADMIN_TOKEN:-}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8080,https://localhost:8443}
       # --- carrier number inventory API (optional) --------------------------------
       - BANDWIDTH_API_CLIENT_ID=${BANDWIDTH_API_CLIENT_ID:-}

@@ -277,6 +277,13 @@ sudo docker compose -f /opt/revup/docker-compose.yml up -d --build sipp api
 ```
 See `docker/sipp/scenarios/README.md`.
 
+**Payphone (the x402 payments demo in the portal)** — a tab for platform
+administrators that runs the demo in `demos/x402` (test network only, simulated
+calls). The demo is its own compose project; the API needs `PAYPHONE_URL` and
+`PAYPHONE_ADMIN_TOKEN` in `.env` and is then recreated alone. Every step, in
+order, with the expected output: `demos/x402/DEPLOY.md` (sections 2 to 4).
+Both variables empty = the tab says it is not set up.
+
 **Read replica of the shared number inventory** — see `infra/replica/README.md`:
 ```
 sudo docker compose -f /opt/revup/docker-compose.yml --profile replica up -d --build postgres-replica

@@ -9,6 +9,7 @@ import {
   billingEntitled,
   botsEntitled,
   callQualityEntitled,
+  payphoneEntitled,
   programmableVoiceEntitled,
   rcfEntitled,
   trunksEntitled,
@@ -84,6 +85,8 @@ import { ProgrammableVoicePage } from './pages/ProgrammableVoicePage';
 import { BotsHomePage } from './pages/bots/BotsHomePage';
 import { BotBuilderPage } from './pages/bots/BotBuilderPage';
 import { BotDetailPage } from './pages/bots/BotDetailPage';
+// Payphone — the pay-per-call payments demo (platform administrators only).
+import { PayphonePage } from './pages/payphone/PayphonePage';
 
 /** Redirects /admin/user/:userId → /admin/customers/users/:userId */
 function UserDetailRedirect() {
@@ -172,6 +175,12 @@ export function App() {
                 {/* The path collection emails link to (B8): the bot page with
                     that conversation open on the Conversations tab. */}
                 <Route path="bots/:botId/conversations/:conversationId" element={<BotDetailPage />} />
+              </Route>
+
+              {/* Payphone — platform administrators only (payphoneEntitled, the
+                  predicate the Sidebar uses; the server's routes are admin-only). */}
+              <Route element={<RequireProduct entitled={payphoneEntitled}><Outlet /></RequireProduct>}>
+                <Route path="payphone" element={<PayphonePage />} />
               </Route>
 
               {/* Call Quality — the customer's own call records (the API scopes

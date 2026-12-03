@@ -6,8 +6,14 @@ the official Python SDK and the public test facilitator on the **Base Sepolia
 test network** with test USDC. **No real money moves**, and the service refuses
 to start on any other network.
 
-It is separate from the platform: its own containers, its own small database,
-nothing under `docker/` is used or changed. Sandbox only.
+It is separate from the platform: its own containers, its own small database.
+Sandbox only.
+
+**Using it:** platform administrators open the **Payphone** tab in the portal.
+The platform API proxies a fixed list of the demo's routes
+(`docker/api/src/routers/payphone.py`) and holds the demo's admin token, so
+nobody types a token. `DEPLOY.md` section 4 connects the two. The demo's own
+page (`web/`) still works behind an SSH tunnel as the fallback.
 
 ## What it shows
 
@@ -28,7 +34,7 @@ afterwards) expressed in x402.
 | Payments | `service/x402demo/payments/` | The three schemes on the x402 SDK: verify, charge, credit, batch claim, close |
 | Calls | `service/x402demo/calls/` | `simulated` (default, no phone rings) or `esl` (a real call on the sandbox FreeSWITCH) |
 | Agent | `agent/` | The buyer, with its own test wallet and spending limits. Runs the scenarios |
-| Page | `web/` | Run each scenario and watch every step, the calls and the billing |
+| Page | `web/` | The demo's own page (the fallback): run each scenario and watch every step, the calls and the billing. The portal's Payphone tab shows the same |
 | Tools | `tools/` | Make a test wallet, check balances |
 
 Read next: `DEPLOY.md` (run it), `docs/PAYMENTS.md` (how each scheme works
@@ -57,6 +63,11 @@ driver and the agent together over a fake facilitator and chain.
   accepted once more (it pays only the seller, never above what the payer
   signed). Explained in `docs/PAYMENTS.md`; decide before any real use.
 - Requests without payment are not rate-limited and each adds a timeline
-  line. The service listens on 127.0.0.1 by default for that reason.
+  line. The service listens on 127.0.0.1 by default for that reason; for the
+  Payphone tab it listens on the platform bridge's host address
+  (`X402_BIND=172.28.0.1`), which is reachable from the VM and its containers
+  only.
+- With real calls (`docker-compose.esl.yml`) the service listens on 127.0.0.1
+  only, so the Payphone tab cannot reach it; use the demo's own page.
 - A real call costs real carrier minutes while the payer pays test tokens.
   The destination allow-list and the concurrent-call limit bound that.
