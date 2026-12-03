@@ -54,7 +54,7 @@
 
 /* ─── Notices + states ──────────────────────────────────────────────────── */
 
-.bab-notices { display: flex; flex-direction: column; gap: 8px; margin-bottom: var(--rcf-zone, 24px); }
+.bab-notices { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
 
 .bab-notice {
   display: flex;
@@ -140,7 +140,7 @@
 .bab-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 
 .bab-card {
@@ -218,9 +218,11 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
   text-align: left;
-  padding: 18px;
+  padding: 14px 16px;
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -264,7 +266,49 @@
   color: var(--t-text-strong);
 }
 
-.bab-mold-tagline { font-size: 0.8rem; color: var(--t-text-soft); line-height: 1.5; }
+.bab-mold-tagline { font-size: 0.78rem; color: var(--t-text-soft); line-height: 1.45; }
+
+.bab-mold-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+/* A mold card plus its "sample call" link (and the sample, when open). The
+   card keeps a free line at the bottom; the link sits on it. */
+.bab-moldwrap { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bab-moldwrap > .bab-mold { flex: 1; height: auto; padding-bottom: 36px; }
+.bab-linkbtn.bab-mold-sample {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: -30px 0 6px 16px;
+  font-size: 0.74rem;
+  line-height: 18px;
+}
+
+/* The sample opens over the page under its card, so the row keeps its height. */
+.bab-mold-samplepanel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  margin-top: 6px;
+  background: var(--t-surface-raised, var(--t-surface));
+  box-shadow: var(--t-shadow-card-hover);
+}
+
+/* Compact intro over the ready-made bots (first visit). */
+.bab-stack--tight { gap: 12px; }
+.bab-intro { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; }
+.bab-intro-title {
+  margin: 0;
+  font-family: "Archivo", "IBM Plex Sans", sans-serif;
+  font-weight: 700;
+  font-size: 1rem;
+  color: var(--t-text-strong);
+}
+.bab-intro-body { margin: 0; font-size: 0.8rem; color: var(--t-text-soft); }
 
 .bab-mold-dev {
   border-style: dashed;
