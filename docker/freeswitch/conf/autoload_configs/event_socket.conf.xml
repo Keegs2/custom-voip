@@ -1,35 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Event Socket Configuration for API Integration
-  SECURITY WARNING: Event Socket provides full control of FreeSWITCH!
+  Event Socket (ESL)
 
-  The API server uses ESL to:
-  - Originate outbound calls (API Calling product)
-  - Monitor call status
-  - Execute dialplan actions
-  - Collect real-time statistics
+  The Event Socket gives full control of FreeSWITCH: originate, hangup,
+  transfer, execute. Two things protect it, and both are required:
 
-  Password (Phase 4 — no ClueCon): the <param name="password"> below reads the
-  $${esl_password} global, which freeswitch.xml templates from the ESL_PASSWORD
-  env var via X-PRE-PROCESS exec-set at parse time (dev fallback fs_esl_dev_pw,
-  NEVER ClueCon). entrypoint.sh additionally hard-fails on a literal "ClueCon".
+    password  the esl_password global, read from the ESL_PASSWORD environment
+              variable when the configuration is parsed (freeswitch.xml). There
+              is no default: entrypoint.sh refuses to start FreeSWITCH when the
+              variable is unset, empty or the well-known "ClueCon".
+    ACL       apply-inbound-acl=event_socket (acl.conf.xml): loopback, for
+              fs_cli and the healthcheck, plus the API's address. Nothing else.
+
+  The listener stays on 0.0.0.0: mod_event_socket takes one listen address, and
+  it must serve both fs_cli on loopback and the API, which connects from its
+  own address (a bridge container address on the all-in-one host, the services
+  VM address in a multi-VM deployment). The ACL, not the bind address, limits
+  who can connect; port 8021 must also stay closed in the VPC firewall.
 -->
 <configuration name="event_socket.conf" description="Event Socket">
   <settings>
     <!-- Disable NAT mapping (container networking handles this) -->
     <param name="nat-map" value="false"/>
 
-    <!-- Listen on all interfaces within Docker network -->
-    <!-- In production, could bind to specific internal IP -->
+    <!-- One listen address for fs_cli (loopback) and the API; see the header. -->
     <param name="listen-ip" value="0.0.0.0"/>
     <param name="listen-port" value="8021"/>
 
-    <!-- Env-driven (see header). SECURITY: set a strong ESL_PASSWORD in .env
-         for production. The well-known "ClueCon" default is refused at startup. -->
+    <!-- From ESL_PASSWORD (see the header). No default. -->
     <param name="password" value="$${esl_password}"/>
 
-    <!-- ACL for network-level access control -->
-    <!-- Only allows connections from event_socket ACL defined in acl.conf.xml -->
+    <!-- Network-level access control: the event_socket list in acl.conf.xml -->
     <param name="apply-inbound-acl" value="event_socket"/>
 
     <!-- Don't stop on bind error - allows IPv4 to work when IPv6 fails in Docker -->

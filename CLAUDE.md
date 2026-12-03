@@ -1,13 +1,107 @@
-# Custom VoIP Platform — RCF-V1
+# Granite CRAG — `unified` branch (sandbox / staging)
 
 ## What This Is
 
-Production Remote Call Forwarding (RCF) platform built for Granite Telecommunications.
-Nationwide utility company deployment — carrier-grade, no POC shortcuts.
+The `unified` branch of the Granite CRAG voice platform: the call-forwarding / SIP-trunk /
+programmable-voice base **plus** the UCaaS stack (browser softphone over mod_verto, meeting
+rooms, voicemail, recordings, call queues, media streaming, chat), run **all-in-one on a
+single sandbox VM** from `docker-compose.yml`.
 
-**Branch:** `RCF-V1` (production). `Full-System` branch has the full UCaaS stack (WebRTC, voicemail, conferencing, chat) — not deployed in production.
+- **Production does not run this branch.** Production runs `RCF-V1` (its own checkout and
+  its own `CLAUDE.md`). Where a production fix is needed here it is PORTED from
+  `git show origin/RCF-V1:<path>`, not re-invented.
+- The sandbox can place and receive **real carrier calls**. Treat every config change as if
+  it carried real traffic: fail closed on missing secrets, never default a secret, never
+  leave an unauthenticated path to the carrier bridge.
+- The repository is public and the cloud project is shared: no secrets, passwords or new
+  internal host names in any file. Env examples carry placeholders only.
+- Sandbox procedure: `docs/TEST_VM_DEPLOY.md`. Contracts between the API / telephony / UI
+  layers: `docs/UNIFIED_REMEDIATION_CONTRACTS.md`.
 
-## Architecture
+## Unified sandbox — the rules that keep it safe
+
+These were established by the 2026-12 remediation. Each one closes a path that existed.
+
+**Secrets and boot**
+- Every secret is REQUIRED and has NO default: compose stops on a missing one
+  (`${VAR:?...}`), and the entrypoints refuse to start (FreeSWITCH: `ESL_PASSWORD`,
+  `INGEST_SHARED_SECRET` of at least 32 characters, `DB_PASS`; Kamailio: `DB_PASS`;
+  coturn: `TURN_SECRET`).
+- Ports only this host needs (PostgreSQL, PgBouncer, Redis, MinIO, API, HEP, Grafana, qryn)
+  are published on `127.0.0.1`.
+- `INGEST_SHARED_SECRET` is the FreeSWITCH/API shared secret: HTTP Basic password (user
+  `freeswitch`) of the directory fetch, and `X-Ingest-Secret` on ingest / hosted-flow calls.
+  It is read from the environment at config-parse time (`freeswitch.xml` exec-set) and is
+  never written to a file.
+
+**Addressing (one host)**
+- `SBC_INTERNAL_IP` = the VM's NIC (internal) address. FreeSWITCH binds SIP and Verto on it
+  (never on loopback), so `FREESWITCH_IP`, `SBC_PROXY_IP`, `INTERNAL_SUBNET` and
+  `VERTO_PROXY_TARGET` all derive from it. `127.0.0.1` cannot work for any of them.
+- `API_PUBLISH_PORT` = host port the API is published on. FreeSWITCH's `API_HOST` /
+  `API_PORT` = where FreeSWITCH reaches the API. `FS_API_BASE_URL` (API side) must equal
+  `http://API_HOST:API_PORT`.
+
+**Who may reach the carrier**
+- FreeSWITCH accepts SIP from the SBC address(es) ONLY: the `trusted` ACL
+  (`acl.conf.xml`, env-driven from `SBC_PROXY_IP` / `SBC_PROXY_IP_FAILOVER` /
+  `SBC_ACL_EXTRA_IP`) is `apply-inbound-acl` on BOTH sofia profiles with `auth-calls=false`.
+  `X-Trunk-ID` is honoured only from it (profile ACL + an `acl()` condition in the dialplan).
+- Kamailio sends a request to `route[TO_CARRIER]` (or honours `X-PBX-Dest`) only when it
+  comes from FreeSWITCH itself: `route[IS_FS_SOURCE]` = source address equals
+  `FREESWITCH_IP` (or `FREESWITCH_IP_2`) AND, over UDP, source port 5090/5080. Never
+  "internal subnet + User-Agent". `IS_INTERNAL_SOURCE` only decides direction.
+- The Event Socket admits loopback and the API's address only (`ESL_API_IP`).
+
+**Softphone identity (directory)**
+- There are NO static users. Every login is `<ext>@customer_<id>.voiceplatform.local`,
+  authenticated by mod_xml_curl against the API (`POST /freeswitch/directory`) with
+  `extensions.sip_password` — never the voicemail PIN.
+- The dialplan trusts only directory variables (`customer_id`, `customer_domain`,
+  `effective_caller_id_number`, `outbound_caller_id_number`). The `caller_id_number` a
+  client sends is never an identity. FreeSWITCH has no default operator for channel
+  variables (the shell-style colon-dash form does nothing): a fallback is a dialplan
+  condition.
+- A channel in the `default` context without a numeric `customer_id` cannot dial an
+  extension, join a room or reach the carrier (403).
+
+**Softphone PSTN calls** (`default_outbound` -> `scripts/default_outbound.lua`, decision in
+`lib/outbound_policy.lua`)
+- NANP only; premium (NPA 900, NXX 976) always refused; NANP area codes outside the US and
+  Canada need `customers.international_calling_enabled`; per-customer calls-per-minute cap
+  (mod_hash `limit`, key `customer_<id>_out`) and the shared concurrent-call cap.
+- Caller ID = the directory's `outbound_caller_id_number` (the API fills it only for an
+  inventory number assigned to that customer). The database lookup keyed on
+  `customer_id` + extension can only confirm or revoke it, never supply one. Empty,
+  removed or changed since sign-in -> `CALL_REJECTED`. There is no default number.
+
+**Customer text never reaches FreeSWITCH unescaped** (`lib/sanitize.lua`)
+- Every TwiML text node / attribute and every ring-plan target that reaches
+  `session:execute`, a dial string or a channel variable is checked first. A value
+  containing a dollar sign, a brace, a backtick, a pipe, a square bracket, CR, LF or NUL
+  (or a comma / whitespace in a dial position) is REJECTED, never repaired. `<Play>` =
+  https or the API base; `<Sip>` = `sip:user@host[:port]` with a public host;
+  `<Dial callerId>` = a number the customer owns, else the call's API number.
+- A webhook URL is "internal" only when scheme + host + port equal
+  `http://API_HOST:API_PORT` (`lib/internal_url.lua`): http is allowed for it, and it is
+  the only URL that receives `X-Ingest-Secret`.
+
+**Other**
+- `SANDBOX_BLOCK_911=true` (all-in-one default): 911 is answered locally and never bridged;
+  933 unchanged. Per-VM compose defaults to `false`.
+- TURN: required secret, private peers denied, relay limited to FreeSWITCH's media address
+  (`TURN_RESTRICT_PEERS` + `TURN_ALLOWED_PEER_IPS`), no TCP relay.
+- No `proxy_media` on any softphone path: FreeSWITCH terminates SRTP and transcodes.
+- Meeting rooms: `*88<room>[*<pin>]`; the PIN the API stored is checked in
+  `scripts/conference_join.lua`, never passed to mod_conference as `+<pin>`.
+- Softphone client path is `wss://<ui>/ws/verto/` (nginx -> plain ws on the NIC address,
+  8082). No certificate ships for mod_verto's own WSS port (8083).
+
+## Architecture (multi-VM layout — production reference)
+
+The sections from here down describe the multi-VM production layout this branch was built
+on. They remain the reference for the per-VM compose files and for the SIP lessons, which
+apply unchanged on the sandbox.
 
 4-VM deployment in GCP us-east1-b, expanding to 3 GCP zones. Each zone is self-contained for SIP/RTP — calls never cross zones.
 
@@ -33,10 +127,12 @@ Services VM          (PostgreSQL + PgBouncer, FastAPI, React UI, Homer)
 
 | File | Purpose |
 |------|---------|
-| `docker-compose.yml` | Local dev — all services on one machine |
-| `docker-compose.sbc.yml` | Production SBC VM — Kamailio only |
-| `docker-compose.media.yml` | Production media VM — FreeSWITCH + Redis |
-| `docker-compose.services.yml` | Production services VM — API + UI + Homer |
+| `docker-compose.yml` | **Unified sandbox** — every service on one VM (`.env.test.example`) |
+| `docker-compose.sbc.yml` | Multi-VM layout: SBC VM — Kamailio only |
+| `docker-compose.media.yml` | Multi-VM layout: media VM — FreeSWITCH + Redis + coturn |
+| `docker-compose.services.yml` | Multi-VM layout: services VM — API + UI + SIP capture |
+| `docs/TEST_VM_DEPLOY.md` | Sandbox deployment procedure and VM-side checks |
+| `docs/UNIFIED_REMEDIATION_CONTRACTS.md` | Contracts between API / telephony / UI |
 | `GCP_DEPLOYMENT_PLAN.md` | Multi-zone GCP architecture, IPs, NLB config, env vars |
 | `PRODUCTION_ARCHITECTURE.md` | Full system design doc (capacity planning, scaling) |
 
@@ -66,8 +162,8 @@ Services VM          (PostgreSQL + PgBouncer, FastAPI, React UI, Homer)
 ## Docker Compose Usage
 
 ```bash
-# Local dev (all services)
-docker compose up -d
+# Unified sandbox (all services on one VM)
+sudo docker compose up -d --build
 
 # Production per-VM
 sudo docker compose -f docker-compose.sbc.yml up -d      # SBC VMs
@@ -107,19 +203,29 @@ Each VM has its own `.env` file at `/opt/revup/.env`. The `.env` is NOT in git �
 
 | Type | Description | Features |
 |------|------------|----------|
-| `rcf` | Remote Call Forwarding | DID → forward_to mapping only. No UI access for end customer. |
-| `api` | API Calling | Programmable voice via webhooks |
+| `rcf` | Remote Call Forwarding | DID → forward_to mapping |
+| `api` | Programmable voice | Webhook-driven call control, hosted call flows |
 | `trunk` | SIP Trunking | IP-authenticated SIP trunks |
-| `hybrid` | API + Trunk | Both API and trunk features |
-| `ucaas` | UCaaS (Full-System branch only) | WebRTC, voicemail, conferencing, chat |
+| `hybrid` | Several products | RCF + trunk + programmable voice |
+| `ucaas` | UCaaS | Browser softphone, voicemail, meeting rooms, chat |
 
-**RCF customers NEVER see UCaaS features.** Only api/trunk/hybrid get those (Full-System branch).
+**RCF customers NEVER see UCaaS features.** Product gates are enforced by the API (403 `product_not_enabled`) and mirrored by the UI route guards.
 
 ## Testing
 
-- **Type-check before push:** `tsc --noEmit` — unused imports break Docker build
+- **Offline suites:** `make test` (Lua specs + SIP lessons guard + Homer pipeline). Lua
+  only: `make test-lua` (`lua tests/lua/run.lua`). Production mod_lua is Lua 5.3: write
+  Lua that is valid in 5.3 and in the local interpreter (no integer division or bitwise
+  operators, no `goto`).
+- **UI build check:** `cd docker/ui/app && npm run build` (`tsc -b && vite build`). Do NOT
+  use `tsc --noEmit`: `tsconfig.json` is a solution file and type-checks nothing.
+- **Config syntax cannot be checked without the containers.** On the VM:
+  `sleep 20; sudo docker exec voip-kamailio kamailio -c -f /etc/kamailio/kamailio.cfg` and
+  `sudo docker exec voip-freeswitch sh -c '/usr/local/freeswitch/bin/fs_cli -p "$ESL_PASSWORD" -x "reloadxml"'`
+  (more in `docs/TEST_VM_DEPLOY.md` section 4).
 - **Do not push until tested** — user confirms locally first
-- **Live call test DID:** +16174544217 → forwards to +17744045256
+- **The production test DID (+16174544217) routes to production.** Use a dedicated
+  sandbox number for sandbox call tests.
 
 ## Multi-VM SIP Architecture — Hard-Won Lessons
 
@@ -178,8 +284,10 @@ These are specific Kamailio behaviors that caused production bugs:
 
 Bandwidth sometimes sends `Session-Expires: 30` in 200 OK (below RFC 4028 minimum of 90). FreeSWITCH has `minimum-session-expires=90` and silently ignores any value below that, never setting up the refresh timer. Bandwidth then kills the call when its 30-second timer expires.
 
-- **Fix:** Kamailio REPLY_HANDLER normalizes all carrier Session-Expires to 1800.
-- **Both sides:** FS exports `sip_session_timeout=1800` and `sip_min_session_expires=90` to the B-leg. Kamailio adds `Session-Expires: 1800;refresher=uac` and `Min-SE: 90` on outbound INVITEs.
+- **B-leg (FS → carrier):** Kamailio `route[TO_CARRIER]` adds `Session-Expires: 1800;refresher=uac` + `Min-SE: 90` to the outbound INVITE. (The `sip_session_timeout` / `sip_minimum_session_expires` / `enable_timer` dial-string and export variables are not read by mod_sofia; they are inert and kept only so dial strings stay unchanged.)
+- **Carrier replies only (REPLY_HANDLER):** Session-Expires below 90 (or unparseable) or above 1800 → `1800;refresher=uac`; 90..1800 → the carrier's interval is KEPT (never raised), always `refresher=uac` (= FS). `Min-SE: 90` appended if absent. "Carrier" = a source that is not FreeSWITCH (`route[IS_FS_SOURCE]` / VOIP_SUBNET / docker / loopback).
+- **FreeSWITCH's own replies are NEVER rewritten** (ported from production's 2026-09-24 fix). Rewriting FS's A-leg `200 OK Session-Expires: 120;refresher=uac` to 1800 made the carrier plan its refresh at ~900 s while FS's real 120 s timer fired → BYE 408 "Session timeout" at ~108 s.
+- **A-leg (carrier/PBX → FS internal profile):** `inbound_router.lua` and `trunk_outbound.lua` `set` (not export) `sofia_session_timeout=1800` at top level before any answer/bridge. It is the ONLY per-call knob, read in `sofia_answer_channel` AFTER the `aggressive-nat-detection` override (90, raised to sofia-sip's 120). Do NOT "fix" the profile param name to `session-timeout` — the NAT override would still give 90.
 
 ### Bandwidth Carrier Behaviors
 
@@ -190,7 +298,7 @@ Bandwidth sometimes sends `Session-Expires: 30` in 200 OK (below RFC 4028 minimu
 
 ### FreeSWITCH Media Handling
 
-- **No proxy_media in RCF path.** Default media mode works correctly. proxy_media was removed after the Cloud NAT fix resolved the actual audio issue.
+- **No proxy_media in RCF path — and none on any softphone (WebRTC) path.** Default media mode works correctly. proxy_media was removed after the Cloud NAT fix resolved the actual audio issue; on a PSTN ↔ WebRTC call FreeSWITCH must terminate SRTP and transcode, which proxy_media cannot do. (Only the SIP-trunk PBX paths still set it.)
 - **No sip_enable_soa=false.** SOA stays enabled for proper B-leg media setup. The "duplicate SDP answer" in 200 OK is cosmetic in default media mode.
 - **183 SDP passthrough works.** PSTN ringback flows through naturally in default media mode. No special handling needed.
 - **Gateway syntax deprecated.** All outbound bridges use `sofia/external/dest@proxy:5060` with X-Carrier header. The old `sofia/gateway/carrier/dest` syntax produced corrupted Contact headers (`sip:gw+carrier_primary@...`).
@@ -229,7 +337,7 @@ GCE has a 30-second UDP idle timeout on NAT pinholes. Without keepalive:
 3. **PgBouncer + asyncpg:** Must use `statement_cache_size=0` — PgBouncer transaction mode doesn't support prepared statements.
 4. **SoftphoneWidget hooks:** ALL React hooks must be above early return nulls. Has caused React #310 three times.
 5. **Kamailio subst():** Cannot fix SIP header corruption in TO_CARRIER route context. Use remove_hf/append_hf instead.
-6. **xml_curl fallback:** When API is unreachable, FS falls back to local XML config. Modules without local config (mod_local_stream) CRIT abort — disabled in RCF-V1.
+6. **xml_curl:** bound to the `directory` section only (the `bindings` ATTRIBUTE of the `gateway-url` param — a separate param named `bindings` is ignored and makes every section wait on the API). The static directory has no users, so an unreachable API means softphone sign-in is refused. mod_local_stream stays unloaded (no local config).
 7. **FS `-nonat` flag:** Do NOT use it. Disables ext-rtp-ip/ext-sip-ip processing, causing SDP to contain Docker internal IPs instead of public IP.
 8. **Two sofia profiles required:** Internal (5080) receives inbound. External (5090) sends outbound. The internal profile does NOT apply ext-sip-ip to outbound Via/Contact — that's why external exists.
 9. **local-network-acl=loopback.auto:** Required on both FS sofia profiles. Without it, Kamailio's 172.28.0.1 is treated as "local" and SDP gets the private IP instead of ext-rtp-ip.

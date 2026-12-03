@@ -1,20 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Internal SIP Profile - Optimized for High Volume Voice Platform
-  This profile receives traffic from Kamailio SBC and handles:
-  - RCF (Remote Call Forwarding) calls
-  - API Calling product calls
-  - SIP Trunk customer calls
-  - LOCAL TESTING: Zoiper softphone registration (extensions 1001-1003)
+  Internal SIP profile (port 5080) - receives calls from the Kamailio SBC
 
-  Design Notes:
-  - Traffic comes from Kamailio (trusted) on port 5080
-  - Outbound carrier calls use the EXTERNAL profile (sofia/external/dest@proxy)
-    which correctly applies ext-sip-ip to Via/Contact/SDP on outbound INVITEs.
-    The internal profile does NOT apply ext-sip-ip to outbound calls.
-  - Carrier selection is communicated via X-Carrier header to Kamailio
-  - NAT handling done at Kamailio layer
-  - For local testing: Zoiper can register on port 5080 with digest auth
+  - The ONLY SIP peer is the SBC: apply-inbound-acl=trusted with auth-calls=false
+    (see AUTHENTICATION / SECURITY below and acl.conf.xml). There is no SIP
+    registration path here; softphones use mod_verto.
+  - Calls enter the `public` dialplan context: carrier inbound (RCF, API,
+    UCaaS DIDs, voicemail) and customer-trunk outbound (X-Trunk-ID).
+  - Outbound carrier calls use the EXTERNAL profile (sofia/external/dest@proxy),
+    which applies ext-sip-ip to Via/Contact/SDP. This profile does not.
+  - Carrier selection travels to the SBC in the X-Carrier header.
 -->
 <profile name="internal">
   <settings>
@@ -92,10 +87,9 @@
     <!-- Greedy codec negotiation - prefer our list over remote -->
     <param name="inbound-codec-negotiation" value="greedy"/>
 
-    <!-- Late codec negotiation DISABLED — matches Full-System branch.
-         With proxy_media=true and ignore_early_media=false, FS handles
-         the 183 SDP as early media setup. The 200 OK SDP updates the
-         established session. This is the production-proven pattern. -->
+    <!-- Late codec negotiation DISABLED: FreeSWITCH answers the A-leg SDP
+         itself (default media mode), so carrier 183 early media and the
+         200 OK both work without delaying the answer. -->
     <param name="inbound-late-negotiation" value="false"/>
 
     <!-- ============================================ -->
@@ -165,15 +159,20 @@
     <!-- AUTHENTICATION / SECURITY                   -->
     <!-- ============================================ -->
 
-    <!-- ACL-based authentication (traffic from Kamailio is trusted) -->
+    <!-- Admission control = the `trusted` ACL, which holds the SBC address(es)
+         and nothing else (acl.conf.xml; env-driven). With auth-calls=false,
+         mod_sofia answers 403 to an INVITE from any source that is not in the
+         ACL, so it never reaches the dialplan. Do NOT widen the ACL and do NOT
+         remove it: the `public` context trusts what the SBC stamped on the
+         request (X-Trunk-ID, X-Customer-ID, ...) and bridges to the carrier on
+         that basis. -->
     <param name="apply-inbound-acl" value="trusted"/>
 
-    <!-- Auth disabled — Kamailio SBC handles security -->
-    <!-- Zoiper local testing still works via ACL trust -->
+    <!-- No digest challenge for calls: the SBC authenticated the caller. -->
     <param name="auth-calls" value="false"/>
     <param name="auth-all-packets" value="false"/>
 
-    <!-- Accept registrations for local testing -->
+    <!-- No blind registration / blind auth -->
     <param name="accept-blind-reg" value="false"/>
     <param name="accept-blind-auth" value="false"/>
 
@@ -187,27 +186,10 @@
     <!-- DOMAIN NORMALIZATION (Multi-Tenant)         -->
     <!-- ============================================ -->
     <!--
-      Multi-tenant UCaaS: Do NOT force a single registration domain.
-
-      Each customer registers under their own domain:
-        customer_{id}.voiceplatform.local
-      e.g., 100@customer_5.voiceplatform.local
-
-      FreeSWITCH resolves users via mod_xml_curl, which queries the API
-      with the domain from the SIP request. The API extracts customer_id
-      from the domain and returns the correct extension record.
-
-      Legacy test extensions (1001-1003) still register against
-      voiceplatform.local and are served by the static directory XML.
-
-      PREVIOUS BEHAVIOR (single-tenant):
-        force-register-domain = $${domain}
-        force-register-db-domain = $${domain}
-        force-subscription-domain = $${domain}
-
-      This has been removed so each customer's registrations are stored
-      under their own domain, enabling overlapping extension numbers
-      (Customer A ext 100 != Customer B ext 100).
+      Multi-tenant: no registration domain is forced. Every extension lives
+      in its own customer domain, customer_<id>.voiceplatform.local, and is
+      resolved through mod_xml_curl (the API), so the same extension number can
+      exist in two customers. There are no static users.
     -->
 
     <!-- ============================================ -->
@@ -239,7 +221,10 @@
     -->
     <param name="apply-nat-acl" value="rfc1918.auto"/>
 
-    <!-- NAT detection - enabled for local Zoiper testing -->
+    <!-- NAT detection. NOTE: with this on, every SBC-relayed INVITE is flagged
+         as NATed and mod_sofia answers with a 90 s session interval unless the
+         call sets sofia_session_timeout (inbound_router.lua and
+         trunk_outbound.lua set it to 1800). Do not remove that variable. -->
     <param name="aggressive-nat-detection" value="true"/>
     <param name="NDLB-force-rport" value="true"/>
 
@@ -330,101 +315,18 @@
 
   </settings>
 
-  <!-- ============================================ -->
-  <!-- CARRIER GATEWAYS (DEPRECATED)               -->
-  <!-- ============================================ -->
-  <!--
-    IMPORTANT: Carrier gateways are NO LONGER USED for outbound bridging.
-
-    All Lua scripts and the ESL client now use sofia/external/dest@proxy
-    instead of sofia/gateway/carrier/dest. This eliminates the corrupted
-    Contact header (sip:gw+carrier_primary@...) and orphaned Via
-    parameter fragments that the gateway bridge syntax produced.
-
-    How outbound routing works now:
-      1. FreeSWITCH bridges with: sofia/external/+17742184477@172.28.0.1:5060
-         - Produces a standard INVITE with clean Via/Contact headers
-         - Via and Contact use ext-sip-ip (public IP 34.74.71.32)
-         - The EXTERNAL profile is used because the internal profile does
-           NOT apply ext-sip-ip to outbound calls
-      2. X-Carrier header tells Kamailio which Bandwidth IP to route to:
-         - X-Carrier: primary   -> Bandwidth Dallas 67.231.2.12
-         - X-Carrier: secondary -> Bandwidth LA 216.82.238.134
-      3. Kamailio's route[TO_CARRIER] reads X-Carrier, sets $rd/$du,
-         does topology hiding, and relays to Bandwidth.
-
-    The gateway definitions below are kept disabled for reference only.
-    They document the carrier trunk configurations and Bandwidth signaling IPs.
-  -->
-  <gateways>
-    <!--
-      Bandwidth Trunk Configuration 4 - GraniteTelecommunicationsLLC_O3
-      Primary carrier for all products (RCF, Trunk, API).
-      Signaling: Dallas proxy 67.231.2.12:5060
-      Mapped to X-Carrier: primary
-    -->
-    <!-- DISABLED: Outbound calls now use sofia/external/dest@proxy with X-Carrier header
-    <gateway name="carrier_primary">
-      <param name="proxy" value="172.28.0.1"/>
-      <param name="port" value="5060"/>
-      <param name="realm" value="172.28.0.1"/>
-      <param name="register" value="false"/>
-      <param name="caller-id-in-from" value="true"/>
-      <param name="codec-prefs" value="PCMU,PCMA"/>
-      <param name="enabled" value="true"/>
-    </gateway>
-    -->
-
-    <!--
-      Bandwidth Trunk Configuration 4 - GraniteTelecommunicationsLLC_O3
-      Secondary/failover carrier for all products (RCF, Trunk, API).
-      Signaling: Los Angeles proxy 216.82.238.134:5060
-      Mapped to X-Carrier: secondary
-    -->
-    <!-- DISABLED: Outbound calls now use sofia/external/dest@proxy with X-Carrier header
-    <gateway name="carrier_secondary">
-      <param name="proxy" value="172.28.0.1"/>
-      <param name="port" value="5060"/>
-      <param name="realm" value="172.28.0.1"/>
-      <param name="register" value="false"/>
-      <param name="caller-id-in-from" value="true"/>
-      <param name="codec-prefs" value="PCMU,PCMA"/>
-      <param name="enabled" value="true"/>
-    </gateway>
-    -->
-
-    <!--
-      Test Gateway (Loopback for testing)
-      Echoes audio back for testing without carrier
-    -->
-    <gateway name="test_echo">
-      <param name="proxy" value="$${local_ip_v4}:5080"/>
-      <param name="register" value="false"/>
-      <param name="enabled" value="true"/>
-    </gateway>
-  </gateways>
+  <!-- No gateways. Every outbound bridge is sofia/external/<dest>@<SBC>:5060
+       with an X-Carrier header; the SBC picks the carrier address. (The old
+       sofia/gateway/... form produced corrupted Contact headers and is not
+       used anywhere.) -->
 
   <!-- ============================================ -->
   <!-- DOMAIN HANDLING                             -->
   <!-- ============================================ -->
   <!--
-    RCF-V1: parse="false" — do NOT parse the directory per request.
-
-    WHY: With parse="true", mod_sofia performs a directory lookup for the
-    request domain on inbound INVITEs (to load per-domain user_data/variables).
-    On the media VM the only xml_curl binding is "directory" (pointed at the
-    API's /freeswitch/directory endpoint), which has no entry for carrier
-    traffic and returns HTTP 404. That produced a per-call error:
-        [ERR] mod_xml_curl.c:319 Received HTTP error 404 trying to fetch
-              http://API:8088/freeswitch/directory
-    RCF inbound is IP-trusted carrier traffic in the public context with
-    auth-calls=false — it never needs a user/directory lookup, so the 404 was
-    pure noise masquerading as an error on every call.
-
-    parse="false" + alias="false" matches the external profile and eliminates
-    the per-call directory fetch. Static directory users (test extensions
-    1001-1003 in directory/default.xml) are still loaded for local Zoiper
-    registration; only the per-request domain PARSE is disabled here.
+    parse="false": the profile does not look up a directory domain for inbound
+    requests. Calls here come from the SBC (carrier and customer-trunk traffic,
+    already authenticated there) and never need a directory user.
   -->
   <domains>
     <domain name="all" alias="false" parse="false"/>

@@ -324,3 +324,56 @@ Cleanup:
 21. Remove the unused `class-variance-authority` dependency only if `npm run build` stays green and the lockfile is updated consistently (`npm install --package-lock-only`); otherwise leave it.
 
 Report: build + eslint results, each numbered item done / not done with the file touched, and anything in a contract you could not meet.
+
+---
+
+## Part 5 — Outcome (2026-12-02)
+
+All three work orders were implemented and reviewed. Where the result differs
+from the text above, this section is the record.
+
+Additions agreed during the work (they are part of the contracts now):
+
+- **Ingest auth has two accepted forms**: `X-Ingest-Secret`, or HTTP Basic user
+  `freeswitch` with the secret as password (mod_xml_curl and mod_json_cdr cannot
+  send a custom header). One implementation: `auth/ingest.py`.
+- **WebSockets** `/ws/chat`, `/ws/presence`: the server accepts, then closes with
+  4001 / 4003 (a close before accept reaches a browser as 1006).
+- **Number release**: tenants call `POST /numbers/{did}/release-request` → 202;
+  `GET /numbers/my` rows carry `release_requested_at`. Admins keep `unassign`.
+- **Voicemail number claim** follows the reserve rule: an available number is
+  reserved and the bind answers 409 `number_pending_approval` until an admin
+  assigns it. The 5-pending cap is shared with `POST /numbers/{did}/request`.
+- **Extensions**: reads never return `voicemail_pin`; create / auto-provision
+  return `initial_voicemail_pin` once.
+- **Conferences**: `GET /conferences/{id}` returns PINs only to the creator,
+  moderators and admins (`has_pin` / `has_moderator_pin` otherwise). Rooms are
+  dialled `*88<room>` or `*88<room>*<pin>`; the PIN is checked in
+  `scripts/conference_join.lua` against the database (mod_conference's `+pin`
+  dial syntax is caller-supplied, so it was not used).
+- **SIPp**: the runner is reached only through the API (`SIPP_SERVICE_URL`);
+  nginx has no route to it.
+- **AI agents**: an API number reaches an agent through
+  `<FS_API_BASE_URL>/ivr/webhook/ai-agent/<agent_id>`.
+- **Softphone bridges** are `verto.rtc/<ext>@<customer_domain>` only.
+
+Verified on a local throwaway stack (fresh database from every init script,
+the API image, the FreeSWITCH image built from the pinned sources): API start
+and bootstrap admin, sign-in, the directory fetch by FreeSWITCH, a softphone
+WebSocket login with the right and a wrong `sip_password`, CDR ingest with
+Basic auth, the SIP access list, module load, `reloadxml`, the rendered
+Kamailio config (`kamailio -c`), and the new FreeSWITCH SQL as the read-only
+role. Not verified anywhere: a real call (carrier, media, TURN relay, 911
+block, session timers), the UI against the live API, and the linux/amd64
+image build on the VM.
+
+Known gaps left open:
+
+- The admin "User 360" view calls `GET /search/user/{id}/360`, which has no
+  route (it predates this work).
+- Kamailio `WITHINDIALOG` relays any in-dialog-looking request without checking
+  it against a known dialog.
+- `<Play>` of an http(s) URL probably does not work (mod_httapi / mod_http_cache
+  are built but not loaded).
+- The live-stack test suites (`test_multitenant_isolation.py`, recordings and
+  storage round-trips) were not run and may need updating for the new gates.

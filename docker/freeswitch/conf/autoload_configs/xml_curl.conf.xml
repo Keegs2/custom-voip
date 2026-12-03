@@ -1,45 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  mod_xml_curl Configuration - Dynamic Directory Provisioning
-  Fetches user directory entries from the API on demand for multi-tenant
-  UCaaS extension namespacing.
+  mod_xml_curl - dynamic directory (softphone identity)
 
-  How it works:
-  - When FreeSWITCH needs to authenticate a user (REGISTER, INVITE) or
-    resolve a user/ dial string, it POSTs to the API gateway URL.
-  - The API looks up the extension in PostgreSQL scoped by the customer
-    domain extracted from the SIP request (customer_{id}.voiceplatform.local).
-  - The API returns FreeSWITCH-compatible XML with user params/variables.
-  - If the user is not found, the API returns an empty <section/> and
-    FreeSWITCH falls back to the static directory (default.xml).
+  When FreeSWITCH has to authenticate a softphone (mod_verto login) or resolve a
+  user/ or verto.rtc/ dial string, it POSTs the lookup (section=directory, user,
+  domain, action, ...) to the API:
 
-  Domain convention:
-    customer_{customer_id}.voiceplatform.local
-    e.g., customer_5.voiceplatform.local for customer ID 5
+      POST http://<API_HOST>:<API_PORT>/freeswitch/directory
 
-  Performance:
-  - The API caches directory lookups in Redis (30s TTL) to avoid hitting
-    PostgreSQL on every REGISTER refresh (which happens every 60-120s).
-  - gateway-timeout is set to 3s so a slow/dead API does not block call setup.
-  - If the API is unreachable, FS falls back to static XML directory.
+  Domain convention: customer_<customer_id>.voiceplatform.local
+  User id:           the extension number
 
-  Security:
-  - The API endpoint requires no authentication (internal network from FS to API).
-  - The endpoint only serves directory XML; it does not accept writes.
+  The API answers HTTP 200 with the user element: the SIP/Verto password
+  (extensions.sip_password, never the voicemail PIN), the voicemail PIN as
+  vm-password, and the channel variables the dialplan relies on (customer_id,
+  customer_domain, extension_id, effective_caller_id_number,
+  outbound_caller_id_number, toll_allow, user_context). Unknown user or domain,
+  a disabled extension, a suspended customer, and any request that is not
+  authenticated, get HTTP 200 with a "not found" result. There are NO static
+  users to fall back to (directory/default.xml defines none), so "not found" or
+  an unreachable API means the login is refused.
 
-  Multi-VM: api_host and api_port are set in freeswitch.xml from env vars
-  API_HOST and API_PORT. Default for Docker: api:8000. For multi-VM, set
-  API_HOST=10.142.0.103 API_PORT=8088 (or whatever VM3 exposes).
+  Authentication: HTTP Basic, user "freeswitch", password = the ingest shared
+  secret. The secret is read from the INGEST_SHARED_SECRET environment variable
+  into the ingest_shared_secret global when the configuration is parsed
+  (freeswitch.xml); it is not stored in any file. entrypoint.sh refuses to start
+  FreeSWITCH when it is unset or shorter than 32 characters.
+
+  The binding is limited to the directory section with the bindings ATTRIBUTE
+  of the gateway-url param, which is the form mod_xml_curl reads. (A separate
+  param named "bindings" is ignored by the module, and a binding without a
+  section mask is consulted for every section: configuration, dialplan and
+  phrases lookups would then all wait on the API.)
+
+  Timeout 3 s so a slow API cannot stall call setup.
 -->
 <configuration name="xml_curl.conf" description="cURL XML Gateway">
   <bindings>
     <binding name="directory">
-      <param name="gateway-url" value="http://$${api_host}:$${api_port}/freeswitch/directory"/>
-      <param name="bindings" value="directory"/>
+      <param name="gateway-url" value="http://$${api_host}:$${api_port}/freeswitch/directory" bindings="directory"/>
+      <param name="gateway-credentials" value="freeswitch:$${ingest_shared_secret}"/>
+      <param name="auth-scheme" value="basic"/>
       <param name="method" value="POST"/>
-      <!-- Timeout in milliseconds: 3 seconds to avoid blocking call setup -->
+      <!-- seconds -->
       <param name="timeout" value="3"/>
-      <!-- Disable SSL verification (internal network, no TLS needed) -->
       <param name="disable-100-continue" value="true"/>
     </binding>
   </bindings>

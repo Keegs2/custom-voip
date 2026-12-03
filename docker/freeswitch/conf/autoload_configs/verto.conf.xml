@@ -1,46 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  mod_verto Configuration - WebRTC Gateway
-  Provides WebSocket-based signaling for browser-based softphones.
+  mod_verto - WebRTC signaling for the browser softphone and meeting rooms
 
-  Architecture:
-  - WSS on port 8082 (secure WebSocket over TLS)
-  - Uses self-signed certs from Dockerfile TLS generation
-  - Same user directory as SIP (extensions 1001-1003)
-  - Same default context as internal SIP profile
+  CLIENT PATH (the only documented one):
+      browser  wss://<ui host>/ws/verto/   (TLS ends at the UI's nginx)
+      nginx    ws://<VERTO_PROXY_TARGET>   = <this host's NIC IP>:8082
+  The plain-WS listener on 8082 exists for that proxy hop only. It binds the
+  host's NIC address (local_ip_v4) because nginx runs in a bridge container and
+  cannot reach the host's loopback. Port 8082 must stay closed in the VPC
+  firewall: a browser never connects to it directly, and a page served over
+  https could not use a ws:// URL anyway.
 
-  Security:
-  - All connections require digest authentication against the directory
-  - TLS is mandatory (WSS only, no plain WS)
-  - ICE candidates restricted via ACL
+  The WSS listener on 8083 only works when a certificate is mounted and
+  VERTO_TLS_PEM / VERTO_TLS_CHAIN point at it. No certificate ships in this
+  repository, so by default 8083 is not a usable path and nothing should be
+  pointed at it.
 
-  Codec Notes:
-  - Opus is the primary codec for WebRTC audio (required by browsers)
-  - VP8 is the primary codec for WebRTC video (universally supported)
-  - PCMU/PCMA as fallback for interop with SIP endpoints
+  IDENTITY: every login is authenticated against the directory served by the API
+  (mod_xml_curl): login <extension>@customer_<id>.voiceplatform.local, password
+  extensions.sip_password - a random secret the API hands the signed-in user
+  through GET /webrtc/credentials. It is NOT the voicemail PIN, and there are no
+  static users. The directory also sets the channel variables the dialplan
+  trusts (customer_id, customer_domain, effective_caller_id_number,
+  outbound_caller_id_number). The caller_id_number a client sends in its own
+  INVITE is not trusted for anything.
+
+  Codecs: Opus first (WebRTC native), VP8 for video, G.711 for interop.
 -->
 <configuration name="verto.conf" description="Verto WebRTC Configuration">
   <settings>
-    <!-- Enable debug logging during development -->
     <param name="debug" value="0"/>
+
+    <!-- How long an ANSWERED call is kept after its WebSocket drops, waiting
+         for the client to come back with verto.attach. The softphone does not
+         implement verto.attach (after a socket drop it ends its calls locally),
+         so a long wait only leaves an orphaned leg holding the far end. The
+         module default is 120 s. Unanswered calls are hung up as soon as the
+         socket closes, whatever this value is. -->
+    <param name="detach-timeout-sec" value="15"/>
   </settings>
 
   <profiles>
     <profile name="default-v4">
-      <!--
-        WSS bind address.
-        Format: IP:port for secure WebSocket.
-        The ~~ prefix denotes a secure (TLS) listener in mod_verto.
-      -->
-      <!-- Plain WS on 8082 (for HTTP sites) + WSS on 8083 (for HTTPS sites) -->
+      <!-- Plain WS for the nginx proxy hop (see the header). -->
       <param name="bind-local" value="$${local_ip_v4}:8082"/>
+      <!-- WSS; usable only with a mounted certificate (see the header). -->
       <param name="bind-local" value="$${local_ip_v4}:8083" secure="true"/>
 
-      <!-- TLS certificate configuration (env-driven via freeswitch.xml globals).
-           Combined PEM = certificate + private key concatenated ($${verto_tls_pem}).
-           Chain = cert/CA chain ($${verto_tls_chain}). Dev defaults are the
-           self-signed pair under conf/tls/ (wss.pem / wss.crt). PRODUCTION:
-           mount CA-issued certs and set VERTO_TLS_PEM / VERTO_TLS_CHAIN. -->
+      <!-- TLS material for 8083 (env-driven via freeswitch.xml globals):
+           combined PEM = certificate + private key, chain = certificate chain. -->
       <param name="secure-combined" value="$${verto_tls_pem}"/>
       <param name="secure-chain" value="$${verto_tls_chain}"/>
 
@@ -49,13 +57,14 @@
         Each customer registers under their own domain
         (customer_{id}.voiceplatform.local) so FreeSWITCH can resolve
         extensions per-customer via mod_xml_curl directory lookups.
-        Previously this was: force-register-domain=$${domain}
       -->
 
-      <!-- Require user authentication from the directory -->
+      <!-- Every login must authenticate against the directory (the API). There
+           is no blind registration and no shared password. -->
       <param name="userauth" value="true"/>
 
-      <!-- Dialplan context: same as internal SIP profile for extension dialing -->
+      <!-- Softphone calls enter the `default` context. (SIP from the SBC enters
+           `public`; the two never share an entry point.) -->
       <param name="context" value="default"/>
       <param name="dialplan" value="XML"/>
 

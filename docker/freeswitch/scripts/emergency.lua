@@ -130,6 +130,14 @@ local caller_id_number = get_var("caller_id_number", "")
 local caller_id_name = get_var("caller_id_name", "")
 local customer_id = get_var("customer_id", "")
 local sip_call_id = get_var("sip_call_id", uuid)
+-- The Call-ID is supplied by the far end and is placed inside a dial string
+-- (sip_h_X-CID=...). Keep it only as a plain token: a value carrying a dial-string
+-- metacharacter is reduced to its safe characters (Homer correlation for that
+-- one call is lost; the call is not).
+if sip_call_id:find("[%s,%$%{%}`|%[%]]") then
+    sip_call_id = (sip_call_id:gsub("[^%w%-%._@]", ""))
+    if sip_call_id == "" then sip_call_id = "unknown" end
+end
 
 local sbc_proxy_ip = os.getenv("SBC_PROXY_IP") or "127.0.0.1"
 local sbc_proxy_ip_failover = os.getenv("SBC_PROXY_IP_FAILOVER") or sbc_proxy_ip
@@ -156,7 +164,8 @@ if call_timeout < 30 then call_timeout = 180 end
 -- Resolve a valid CALLBACK number (must be a DID we own for carrier auth + so the
 -- PSAP can call back). Priority:
 --   1. emergency_caller_id channel var (explicit per-line provisioning)
---   2. DB assigned DID when the caller is a short internal extension (softphone)
+--   2. the DID assigned to this customer's extension (softphone): database
+--      lookup keyed on customer_id + extension, else the directory variable
 --   3. caller_id_number when it is already a 10/11-digit number (trunk/DID line)
 --   4. EMERGENCY_DEFAULT_CALLBACK env (a real account DID)
 --   5. caller_id_number as-is (last resort — better some callback than none)
@@ -168,13 +177,29 @@ local function resolve_callback()
     local cidn = caller_id_number or ""
     local cid_digits = cidn:gsub("[^%d]", "")
 
-    -- Short internal extension (1-6 digits, no +) -> look up its assigned DID.
-    if cidn ~= "" and not cidn:match("^%+") and #cid_digits >= 1 and #cid_digits <= 6 then
-        if db and db.lookup_did_for_extension then
-            local ok, row = pcall(db.lookup_did_for_extension, cidn)
+    -- Softphone (extension) line -> the number assigned to THIS customer's
+    -- extension. The lookup is keyed on customer_id + extension (contract C1):
+    -- extension numbers repeat across customers, so a lookup by extension alone
+    -- could hand the PSTN another tenant's number as the 911 callback. The
+    -- extension is the directory's value (effective_caller_id_number /
+    -- verto_user), not the client-supplied caller_id_number. The directory's
+    -- own outbound_caller_id_number is the second source when the database
+    -- cannot be asked.
+    if customer_id ~= "" and customer_id:match("^%d+$") then
+        local ext = get_var("caller_extension", nil) or get_var("effective_caller_id_number", nil)
+        if not (ext and ext:match("^%d+$") and #ext <= 6) then
+            ext = (get_var("verto_user", "") or ""):match("^(%d+)@")
+        end
+        if ext and #ext <= 6 and db and db.lookup_did_for_extension then
+            local ok, row = pcall(db.lookup_did_for_extension, ext, customer_id)
             if ok and type(row) == "table" and row.assigned_did and row.assigned_did ~= "" then
                 return to_10digit(row.assigned_did), "extension-assigned-did"
             end
+        end
+        local dir_did = get_var("outbound_caller_id_number", "")
+        local dir_digits = dir_did:gsub("[^%d]", "")
+        if #dir_digits == 10 or (#dir_digits == 11 and dir_digits:sub(1, 1) == "1") then
+            return to_10digit(dir_did), "directory-assigned-did"
         end
     end
 
@@ -315,6 +340,45 @@ if emergency_number == "933" then
     end
     pcall(function() session:sleep(500) end)
     pcall(function() session:hangup("NORMAL_CLEARING") end)
+    return
+end
+
+-- ===========================================================================
+-- SANDBOX GUARD — a test / staging stack must never ring a real PSAP.
+-- ===========================================================================
+-- SANDBOX_BLOCK_911=true (the all-in-one sandbox compose default) answers a 911
+-- dial locally, plays an unmistakable announcement and hangs up. NOTHING is
+-- bridged, no carrier leg is created and the Kari's Law notification is not
+-- sent (there is no emergency call to notify about). 933 — the local test echo
+-- above — is unchanged. Only the exact value "true" blocks; unset or anything
+-- else routes 911 normally, so a production-shaped deployment that does not
+-- set the variable keeps full 911 service.
+if os.getenv("SANDBOX_BLOCK_911") == "true" then
+    freeswitch.consoleLog("CRIT", string.format(
+        "[%s] SANDBOX_BLOCK_911=true: 911 dial from %s NOT routed to a PSAP "
+        .. "(sandbox). callback=%s location=%s\n",
+        uuid, caller_id_number, callback, (location ~= "" and location or "<none>")))
+    set_var("is_emergency", "true")
+    set_var("is_emergency_test", "true")
+    set_var("emergency_blocked", "sandbox")
+    set_var("lua_routed", "true")
+    pcall(function() session:answer() end)
+    pcall(function() session:sleep(500) end)
+    local sb_engine = os.getenv("TTS_ENGINE") or "tts_commandline"
+    local sb_voice = os.getenv("TTS_DEFAULT_VOICE") or "slt"
+    -- Fixed text (no caller-supplied value is spoken).
+    local sb_phrase = "This is a test system. Emergency calls are not connected from here. "
+        .. "If this is an emergency, hang up and dial nine one one from another phone."
+    for _ = 1, 2 do
+        -- A tone first, so the caller hears something even when TTS is unavailable.
+        pcall(function()
+            session:execute("playback", "tone_stream://%(500,250,950);%(500,250,1400);%(500,500,1800)")
+        end)
+        pcall(function()
+            session:execute("speak", sb_engine .. "|" .. sb_voice .. "|" .. sb_phrase)
+        end)
+    end
+    pcall(function() session:hangup("CALL_REJECTED") end)
     return
 end
 

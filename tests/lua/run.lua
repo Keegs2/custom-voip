@@ -29,6 +29,10 @@ local specs = {
     "spec/trunk_richplan_spec.lua",
     "spec/trunk_outbound_spec.lua",
     "spec/voicemail_spec.lua",
+    "spec/sanitize_spec.lua",
+    "spec/internal_url_spec.lua",
+    "spec/outbound_policy_spec.lua",
+    "spec/remediation_spec.lua",
 }
 
 for _, rel in ipairs(specs) do

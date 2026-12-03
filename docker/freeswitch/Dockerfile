@@ -1,19 +1,40 @@
-# FreeSWITCH — RCF-V1 Production Build
-# Multi-stage build for optimized production image
-# Stripped to Remote Call Forwarding only (no UCaaS/WebRTC/voicemail/conferencing).
+# FreeSWITCH — Granite CRAG unified image
+# Call forwarding, SIP trunks, programmable voice, softphone (mod_verto),
+# meeting rooms, voicemail, call queues (mod_fifo), media streaming
+# (mod_audio_stream), TTS (Piper via mod_tts_commandline, flite fallback).
 #
-# Key Features:
-# - Built from official SignalWire/FreeSWITCH source
-# - mod_lua enabled for dynamic RCF routing via Lua scripts
-# - lua-hiredis for Redis connectivity (velocity/caching)
-# - luasql-postgres for PostgreSQL connectivity (RCF lookups)
-# - Multi-architecture support (AMD64/ARM64)
-# - TLS certs provided by CA (not self-signed) — mount at /usr/local/freeswitch/conf/tls/
+# - Multi-stage build from the SignalWire/FreeSWITCH source.
+# - EVERY source is pinned to an exact commit (see the ARG block below): a
+#   routine rebuild can never pull new upstream code.
+# - mod_lua (Lua 5.3) + luasql-postgres / luasocket / redis-lua for routing.
+# - Multi-architecture (amd64 / arm64).
+# - No TLS certificate is baked in for run time: the compose files bind-mount
+#   ./conf over the image's conf directory, and *.pem / *.crt / *.key are not in
+#   the repository. Browsers reach mod_verto through the UI's nginx.
+
+# =============================================================================
+# Stage 0: preflight — fail in seconds, not after the FreeSWITCH compile.
+# mod_audio_stream is pinned by commit and has no default (see its build block
+# below). This stage only checks that the commit was supplied; the builder
+# copies a constant marker file from it, so changing the commit does not
+# invalidate the cached FreeSWITCH build layers.
+# =============================================================================
+FROM debian:bookworm-slim AS preflight
+ARG MOD_AUDIO_STREAM_REF=
+RUN if ! printf '%s' "${MOD_AUDIO_STREAM_REF}" | grep -Eq '^[0-9a-f]{40}$'; then \
+      echo "ERROR: MOD_AUDIO_STREAM_REF must be the full 40-character commit SHA of"; \
+      echo "       https://github.com/amigniter/mod_audio_stream to build (got '${MOD_AUDIO_STREAM_REF}')."; \
+      echo "       Pick one with:  git ls-remote https://github.com/amigniter/mod_audio_stream.git HEAD"; \
+      echo "       and set MOD_AUDIO_STREAM_REF=<sha> in .env (or pass --build-arg)."; \
+      exit 1; \
+    fi; \
+    echo ok > /preflight.ok
 
 # =============================================================================
 # Stage 1: Build FreeSWITCH and dependencies from source
 # =============================================================================
 FROM debian:bookworm AS builder
+COPY --from=preflight /preflight.ok /tmp/preflight.ok
 
 LABEL maintainer="Voice Platform Team"
 LABEL description="FreeSWITCH build stage with mod_lua"
@@ -83,14 +104,35 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     luarocks \
     && rm -rf /var/lib/apt/lists/*
 
-# Clone FreeSWITCH source and dependencies
-# Use full clone for libks to get git tags (needed for cmake)
+# Fetch FreeSWITCH source and dependencies
 WORKDIR /usr/src
-RUN git clone --depth 1 https://github.com/signalwire/freeswitch.git /usr/src/freeswitch
-RUN git clone https://github.com/signalwire/libks.git /usr/src/libs/libks
-RUN git clone --depth 1 https://github.com/freeswitch/sofia-sip.git /usr/src/libs/sofia-sip
-RUN git clone --depth 1 https://github.com/freeswitch/spandsp.git /usr/src/libs/spandsp
-RUN git clone --depth 1 https://github.com/signalwire/signalwire-c.git /usr/src/libs/signalwire-c
+# PINNED to the exact commits production (branch RCF-V1) builds. Every source is
+# fixed to one commit so a routine `docker compose build` can never pull new
+# upstream code (an unpinned rebuild once produced a different FreeSWITCH
+# version on one node than the rest of the fleet was running).
+#   FREESWITCH_REF   = FreeSWITCH 1.11.2-dev, git 0a54a48 (2026-07-17)
+#   library refs     = each repository's last commit before 2026-07-18, i.e.
+#                      what that FreeSWITCH build was compiled against
+# To upgrade: bump the refs deliberately, rebuild, test calls, then roll.
+#
+# NOT applied here: production's RTP quality patch
+# (patches/0001-rcf-rtp-quality-v1.patch on RCF-V1). It changes core RTP
+# accounting (switch_types.h, switch_core_media.c, switch_rtp.c), which on this
+# branch also carries WebRTC / SRTP legs that production never runs; it has not
+# been built or tested with them. This image is the pinned upstream tree,
+# unpatched.
+ARG FREESWITCH_REF=0a54a48f3762ddb7ac9c263b7800f6da09fda3dd
+ARG LIBKS_REF=b756a6da9ccbc5ed92d1416d45cdb8b06a75d35b
+ARG SOFIA_SIP_REF=7333682a297f28130ff46d5ef0f9e2f72adca0e8
+ARG SPANDSP_REF=0c7bcebef4f057b99832a338aafab7e379ef1395
+ARG SIGNALWIRE_C_REF=d1d524c5a0fe3bd0b0023af69deab81401e75728
+# Shallow fetch of one exact commit (GitHub allows fetch-by-SHA).
+RUN git init -q /usr/src/freeswitch && git -C /usr/src/freeswitch fetch -q --depth 1 https://github.com/signalwire/freeswitch.git ${FREESWITCH_REF} && git -C /usr/src/freeswitch checkout -q FETCH_HEAD
+# libks needs full history + tags (cmake derives its version from git describe).
+RUN git clone -q https://github.com/signalwire/libks.git /usr/src/libs/libks && git -C /usr/src/libs/libks checkout -q ${LIBKS_REF}
+RUN git init -q /usr/src/libs/sofia-sip && git -C /usr/src/libs/sofia-sip fetch -q --depth 1 https://github.com/freeswitch/sofia-sip.git ${SOFIA_SIP_REF} && git -C /usr/src/libs/sofia-sip checkout -q FETCH_HEAD
+RUN git init -q /usr/src/libs/spandsp && git -C /usr/src/libs/spandsp fetch -q --depth 1 https://github.com/freeswitch/spandsp.git ${SPANDSP_REF} && git -C /usr/src/libs/spandsp checkout -q FETCH_HEAD
+RUN git init -q /usr/src/libs/signalwire-c && git -C /usr/src/libs/signalwire-c fetch -q --depth 1 https://github.com/signalwire/signalwire-c.git ${SIGNALWIRE_C_REF} && git -C /usr/src/libs/signalwire-c checkout -q FETCH_HEAD
 
 # Build libks
 # Note: libks uses git describe for version, fetch tags if shallow clone causes issues
@@ -214,6 +256,25 @@ RUN luarocks install luasocket && \
     luarocks install luasql-postgres PGSQL_INCDIR=/usr/include/postgresql
 
 # =============================================================================
+# Stock prompt set: en-us-callie, 8 kHz.
+# `make sounds-install` downloads the version named in the pinned source tree
+# (build/sounds_version.txt) from files.freeswitch.org and installs it under
+# /usr/local/freeswitch/share/freeswitch/sounds, which the runtime stage copies with the rest of
+# the installation and links to /usr/share/freeswitch/sounds (the sounds_dir in
+# conf/freeswitch.xml) — no configuration change. 8 kHz only (the prompts are
+# played on G.711 legs; FreeSWITCH resamples for wideband legs).
+# Skip with --build-arg INSTALL_SOUNDS=false (the dialplan and voicemail phrase
+# macros use tones and do not depend on the files).
+# =============================================================================
+ARG INSTALL_SOUNDS=true
+RUN if [ "${INSTALL_SOUNDS}" = "true" ]; then \
+      cd /usr/src/freeswitch && make sounds-install \
+      && test -d /usr/local/freeswitch/share/freeswitch/sounds/en/us/callie; \
+    else \
+      echo "INSTALL_SOUNDS=${INSTALL_SOUNDS}: prompt set not installed"; \
+    fi
+
+# =============================================================================
 # mod_audio_stream — fork call audio (L16) to a WebSocket for AI/transcription.
 # (Phase 6: powers the <Stream>/<Connect><Stream> TwiML verbs.)
 #
@@ -227,8 +288,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libevent-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN git clone --recurse-submodules \
-    https://github.com/amigniter/mod_audio_stream.git /usr/src/mod_audio_stream
+# PINNED by commit, like every other source in this image. There is no default:
+# the commit must be supplied as a build argument, and the build stops (in the
+# preflight stage) with instructions when it is missing. (Compose passes MOD_AUDIO_STREAM_REF from
+# .env.) The submodule (the WebSocket client) is pinned by that commit.
+#   one-time, to pick the commit to pin:
+#     git ls-remote https://github.com/amigniter/mod_audio_stream.git HEAD
+#   then put the 40-character SHA in .env as MOD_AUDIO_STREAM_REF=<sha>
+# (The preflight stage at the top of this file already refused an empty or
+# malformed value.)
+ARG MOD_AUDIO_STREAM_REF=
+RUN git init -q /usr/src/mod_audio_stream \
+    && git -C /usr/src/mod_audio_stream fetch -q --depth 1 https://github.com/amigniter/mod_audio_stream.git ${MOD_AUDIO_STREAM_REF} \
+    && git -C /usr/src/mod_audio_stream checkout -q FETCH_HEAD \
+    && git -C /usr/src/mod_audio_stream submodule update --init --recursive
 WORKDIR /usr/src/mod_audio_stream
 RUN export PKG_CONFIG_PATH=/usr/local/freeswitch/lib/pkgconfig && \
     mkdir -p build && cd build && \
@@ -243,7 +316,7 @@ RUN export PKG_CONFIG_PATH=/usr/local/freeswitch/lib/pkgconfig && \
 FROM debian:bookworm-slim AS runtime
 
 LABEL maintainer="Voice Platform Team"
-LABEL description="FreeSWITCH RCF-V1 production image — Remote Call Forwarding only"
+LABEL description="FreeSWITCH — Granite CRAG unified image"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -295,6 +368,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # iproute2 provides the 'ip' command, needed by entrypoint.sh to add
     # the public IP to loopback for GCE hairpin NAT workaround
     iproute2 \
+    # iptables: entrypoint.sh step 6 (MEDIA_HAIRPIN_DNAT=true) adds one NAT rule
+    # so a TURN relay on the same host can reach FreeSWITCH's media address.
+    iptables \
     && rm -rf /var/lib/apt/lists/*
 
 # mod_audio_stream runtime deps: libevent core + pthreads variant (the .so links
@@ -307,6 +383,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy FreeSWITCH installation from builder
 COPY --from=builder /usr/local/freeswitch /usr/local/freeswitch
+
+# The configuration's sounds_dir is /usr/share/freeswitch/sounds; the prompt set
+# (when installed, see INSTALL_SOUNDS in the builder stage) lives under the
+# installation prefix. Link one to the other.
+RUN mkdir -p /usr/share/freeswitch /usr/local/freeswitch/share/freeswitch/sounds \
+    && ln -sfn /usr/local/freeswitch/share/freeswitch/sounds /usr/share/freeswitch/sounds
 
 # Copy shared libraries that FreeSWITCH needs
 # Libraries may be in /usr/lib/ or /usr/lib/x86_64-linux-gnu/ depending on arch
@@ -360,12 +442,12 @@ COPY conf/lang/ /usr/local/freeswitch/conf/lang/
 # Copy Lua scripts for RCF routing
 COPY scripts/ /usr/local/freeswitch/scripts/
 
-# Generate self-signed certificates for Verto WSS (dev/default).
-# Verto's WSS profile will not bind without a wss.pem, breaking softphone/conference.
-# PRODUCTION: prefer mounting CA-issued certs over the self-signed pair, e.g.:
-#   volumes:
-#     - ./certs/agent.pem:/usr/local/freeswitch/conf/tls/agent.pem
-#     - ./certs/wss.pem:/usr/local/freeswitch/conf/tls/wss.pem
+# Self-signed certificate pair for a container run WITHOUT the conf bind mount.
+# Every compose file in this repository mounts ./conf over the image's conf
+# directory, which hides these files — so at run time there is normally NO
+# certificate for the mod_verto WSS listener (8083), and that listener is not a
+# client path. The softphone goes through the UI's nginx. To use 8083, mount a
+# CA-issued certificate and set VERTO_TLS_PEM / VERTO_TLS_CHAIN.
 RUN openssl req -x509 -newkey rsa:2048 \
     -keyout /usr/local/freeswitch/conf/tls/agent.key \
     -out /usr/local/freeswitch/conf/tls/agent.crt \
@@ -457,7 +539,7 @@ RUN chmod +x /usr/local/freeswitch/entrypoint.sh
 # Start FreeSWITCH via entrypoint.sh, which performs three repo-encoded host
 # config steps then `exec`s the freeswitch binary as PID 1:
 #   1. add the public IP to loopback (GCE hairpin NAT fix),
-#   2. refuse the well-known ClueCon ESL password (Phase 4),
+#   2. refuse to start without ESL_PASSWORD / INGEST_SHARED_SECRET / DB_PASS,
 #   3. symlink voicemail/recordings onto the shared /media/spool volume (Phase 4).
 # The CMD below is passed through to freeswitch via `exec "$@"`.
 #

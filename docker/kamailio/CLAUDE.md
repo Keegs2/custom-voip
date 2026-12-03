@@ -64,7 +64,8 @@ Kamailio's `#!substdef` and `modparam` do not support environment variables. The
 | `__DB_HOST__` | `DB_HOST` | 127.0.0.1 | PostgreSQL host for trunk auth |
 | `__DB_PORT__` | `DB_PORT` | 5432 (compose override: 6432 via PgBouncer) | PostgreSQL port |
 | `__DB_USER__` | `DB_USER` | freeswitch | Database user |
-| `__DB_PASS__` | `DB_PASS` | fs_secret | Database password |
+| `__DB_PASS__` | `DB_PASS` | (required, no default) | Database password. The entrypoint refuses to start without it. |
+| `__FS_IP_2__` | `FREESWITCH_IP_2` | `$FREESWITCH_IP` | Optional second media server recognised as FreeSWITCH by `route[IS_FS_SOURCE]` (trust only; dispatcher unchanged). |
 | `__HOMER_IP__` | `HOMER_IP` | 127.0.0.1 | Homer SIP capture server |
 | `__BANDWIDTH_PRIMARY_IP__` | `BANDWIDTH_PRIMARY_IP` | 67.231.2.12 | This zone's NEAREST Bandwidth PoP (BANDWIDTH_IP_1, `X-Carrier=primary`). East=Dallas, West=LA. |
 | `__BANDWIDTH_SECONDARY_IP__` | `BANDWIDTH_SECONDARY_IP` | 216.82.238.134 | This zone's SECONDARY Bandwidth PoP (BANDWIDTH_IP_2, `X-Carrier=secondary`). East=LA, West=Dallas. |
@@ -151,10 +152,11 @@ Every SIP request enters here. Processing order:
 13. **OPTIONS**: Responds 200 OK. Tracks floods from untrusted sources.
 14. **INVITE routing** (source-based decision tree):
     - **From Bandwidth** -> Dedup check (htable `bw_dedup`, 3s TTL) -> NAT detect -> Dispatch to FreeSWITCH port 5080
-    - **From FreeSWITCH** (UA matches "VoicePlatform" or "FreeSWITCH"):
+    - **From FreeSWITCH itself** (`route[IS_FS_SOURCE]`: source address == `FREESWITCH_IP` / `FREESWITCH_IP_2` AND, over UDP, source port 5090 or 5080 — NOT "internal subnet + User-Agent"; decided once as `$var(from_fs)` and reused for the Record-Route skip):
       - If `X-PBX-Dest` header present -> **Trunk inbound delivery**: Route to customer PBX IP, fix headers/SDP, record_route, relay
       - Otherwise -> **Outbound call**: route[TO_CARRIER]
-    - **From internal but not FS** (e.g., SIPp) -> Treat as test inbound, dispatch to FS
+    - **From the media host's address but not a FreeSWITCH SIP port** (e.g. a datagram emitted by a co-located TURN relay) -> 403
+    - **From another internal source** (e.g., SIPp on the compose network) -> Treat as test inbound, dispatch to FS
     - **Unknown source** -> route[TRUNK_AUTH] for IP-based trunk authentication. If auth fails, 403.
 
 ### 4.2 route[WITHINDIALOG]
@@ -294,12 +296,15 @@ Called ONLY for inbound traffic from Bandwidth and re-INVITEs from external sour
 - SDP scrubbing on all replies: private IPs replaced with **FS_PUBLIC_IP** (RTP
   target), not ADVERTISE_IP. Only the SDP body uses FS_PUBLIC_IP; headers keep VIP.
 - Contact rewriting on FS-originated replies: Replace FS Contact with Kamailio's address.
-- **Session timer normalization (BIDIRECTIONAL)**: Any reply passing through with a
-  Session-Expires header gets normalized to `1800;refresher=uac` — in BOTH
-  directions (carrier->FS and FS->carrier). Bandwidth sometimes sends
-  Session-Expires: 30 (below RFC min 90), which FS silently ignores -> call
-  disconnection; FS may answer Bandwidth's inbound proposal with a short value too.
-  Normalizing every leg to 1800 guarantees both sides set up the refresh timer.
+- **Session timer normalization — CARRIER REPLIES ONLY** (ported from production's
+  2026-09-24 fix): a reply that did not come from FreeSWITCH (`route[IS_FS_SOURCE]` /
+  VOIP_SUBNET / docker / loopback) gets Session-Expires below 90 (or unparseable) or
+  above 1800 rewritten to `1800;refresher=uac`; 90..1800 keeps the carrier's interval
+  (never raised) with `refresher=uac`; `Min-SE: 90` appended if absent.
+  **FreeSWITCH's own replies are never rewritten** — rewriting FS's A-leg
+  `Session-Expires: 120` to 1800 made the carrier refresh at ~900 s while FS's real
+  120 s timer fired (BYE 408 at ~108 s). The A-leg interval is set per call by
+  `sofia_session_timeout=1800` in the Lua routers.
 
 ### 4.10 route[SCANNER_DETECT]
 
@@ -356,7 +361,8 @@ Set in `.env` file on each SBC VM. Passed via `docker-compose.sbc.yml`.
 | `DB_HOST` | No | 127.0.0.1 | PostgreSQL host for trunk auth. Default: 127.0.0.1. |
 | `DB_PORT` | No | 6432 | PostgreSQL port (compose default 6432 = PgBouncer). Entrypoint default is 5432. |
 | `DB_USER` | No | freeswitch | Database user. |
-| `DB_PASS` | No | fs_secret | Database password. |
+| `DB_PASS` | Yes | (secret) | Database password. No default. |
+| `FREESWITCH_IP_2` | No (default `$FREESWITCH_IP`) | 192.168.10.3 | Optional second media server recognised as FreeSWITCH (`route[IS_FS_SOURCE]`). |
 | `HOMER_IP` | No | 127.0.0.1 | Homer SIP capture server. |
 | `BANDWIDTH_PRIMARY_IP` | No (default 67.231.2.12) | 216.82.238.134 | This zone's nearest Bandwidth PoP → `BANDWIDTH_IP_1` (`X-Carrier=primary`). East=Dallas, West=LA. |
 | `BANDWIDTH_SECONDARY_IP` | No (default 216.82.238.134) | 67.231.2.12 | This zone's secondary Bandwidth PoP → `BANDWIDTH_IP_2` (`X-Carrier=secondary`). East=LA, West=Dallas. |
@@ -513,7 +519,7 @@ Bandwidth sends the same inbound call from multiple edge proxies simultaneously 
 
 ### 8.6 Session Timer Normalization is Required
 
-Bandwidth sometimes sends `Session-Expires: 30` in 200 OK (below RFC minimum of 90). FreeSWITCH has `minimum-session-expires=90` and silently ignores any value below that, never setting up the refresh timer. The carrier then kills the call when its 30-second timer expires. REPLY_HANDLER normalizes all carrier Session-Expires to 1800.
+Bandwidth sometimes sends `Session-Expires: 30` in 200 OK (below RFC minimum of 90). FreeSWITCH has `minimum-session-expires=90` and silently ignores any value below that, never setting up the refresh timer. The carrier then kills the call when its 30-second timer expires. REPLY_HANDLER rewrites an out-of-range CARRIER value (below 90, above 1800 or unparseable) to 1800 and keeps an in-range one; it never touches FreeSWITCH's own replies (see 4.9).
 
 ### 8.7 Double Record-Route for Multi-SBC NLB
 

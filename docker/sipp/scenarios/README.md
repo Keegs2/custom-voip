@@ -1,67 +1,81 @@
-# SIPp Integration Scenarios (Phase 0)
+# SIPp scenarios
 
-Best-effort SIP integration tests that drive real calls through the local
-`docker compose` stack (Kamailio SBC -> FreeSWITCH). They capture the CURRENT
-SIP ladder for each product so later phases can regression-check call flow.
+SIP integration scenarios that drive real calls through the stack
+(Kamailio SBC → FreeSWITCH). They need the running stack and provisioned data,
+so they are not part of `make test`.
 
-| Scenario | Product | Models |
+| Scenario | Product | What it models |
 |---|---|---|
-| `uac_short_call.xml` | generic | INVITE+SDP, answer, hold, BYE (pre-existing) |
-| `rcf_inbound.xml` | RCF | Bandwidth -> SBC -> FS -> forwarded PSTN party |
-| `api_inbound.xml` | API voice | inbound DID answered locally by `voice_webhook.lua` |
-| `trunk_outbound.xml` | SIP trunk | IP-authed PBX -> SBC -> FS -> carrier |
+| `uac_short_call.xml` | generic | INVITE + SDP, answer, hold, BYE |
+| `rcf_inbound.xml` | call forwarding | carrier → SBC → FreeSWITCH → forwarded party |
+| `api_inbound.xml` | programmable voice | inbound number answered by the TwiML engine (`handlers/api_voice.lua`) |
+| `trunk_outbound.xml` | SIP trunk | IP-authenticated PBX → SBC → FreeSWITCH → carrier |
 
-## Running against the local stack
+## Where SIPp may send calls
 
-1. Bring up the stack from the repo root:
+**Always to the SBC (Kamailio, port 5060) — never to FreeSWITCH directly.**
+FreeSWITCH accepts SIP from the SBC address only (`trusted` ACL on both sofia
+profiles); an INVITE sent straight to 5080 or 5090 is answered 403.
 
-   ```
-   docker compose up -d
-   ```
+The SBC decides what a SIPp call is from its **source address**:
 
-   (Local dev compose runs Kamailio + FreeSWITCH + Redis + Postgres + API.)
+| Source | Treated as |
+|---|---|
+| A container on the compose network (the `sipp` service) or `127.0.0.1` on the SBC host | Test inbound call: internal headers are stripped and the call is dispatched to FreeSWITCH like a carrier call |
+| The address in `TESTING_IP` (SBC `.env`; empty by default) | The same, for an external test host |
+| An address in `trunk_auth_ips` of an enabled trunk | That customer's trunk call (`trunk_outbound.xml`) |
+| The media host's own address | Rejected (403) unless it really is FreeSWITCH |
+| Anything else | Rejected (403) |
 
-2. The SIPp image (`docker/sipp`) already `COPY`s `scenarios/` to
-   `/app/scenarios`. Run a scenario from a SIPp container on the compose
-   network so it can reach the SBC. Example (RCF inbound, one call):
+A SIPp call can therefore reach a platform number, but it can never use the
+carrier bridge directly: that is reserved for FreeSWITCH.
 
-   ```
-   docker compose run --rm sipp \
-     sipp kamailio:5060 -sf /app/scenarios/rcf_inbound.xml \
-       -s 16174544217 -d 3000 -m 1 -trace_err -trace_msg
-   ```
+## The runner service (all-in-one sandbox)
 
-   - `-s <number>`  the To user (DID for inbound, PSTN dest for trunk outbound)
-   - `-d <ms>`      hold/talk time before BYE
-   - `-m 1`         stop after 1 call
-   - target host    `kamailio:5060` on the compose net, or the NLB VIP in prod
+`docker/sipp` is a small HTTP wrapper around SIPp. It is an opt-in compose
+profile and is reached **only by the API** over the compose network (no port is
+published; the UI talks to the API). Enable it in `.env`:
 
-3. Inspect the ladder in Homer (capture IDs: Kamailio=100, FreeSWITCH=200) or
-   with `-trace_msg`.
+```
+COMPOSE_PROFILES=sipp
+SIPP_SERVICE_URL=http://sipp:8001
+```
 
-## Data preconditions (why a call may 404 / 403 instead of 200)
+then `sudo docker compose up -d --build sipp api`. With `SIPP_SERVICE_URL`
+empty the portal's SIPp page shows "not configured".
 
-These scenarios are **integration** tests — they need provisioned data:
+The runner's target is fixed by its environment, never by the caller:
+`SIPP_TARGET_HOST` (default: the SBC, `SBC_INTERNAL_IP`) and `SIPP_TARGET_PORT`
+(default `5060`). Its built-in presets use the stock SIPp UAC scenario.
 
-- **RCF** (`rcf_inbound.xml`): the `-s` DID must exist in `rcf_numbers` with a
-  `forward_to` that actually answers. The repo's documented live test DID is
-  `+16174544217 -> +17744045256` (CLAUDE.md "Testing"). For a self-contained
-  test, point `forward_to` at the FreeSWITCH echo app `9196` or run a second
-  SIPp UAS as the forwarded party.
-- **API** (`api_inbound.xml`): the `-s` DID must exist in `api_dids` with a
-  reachable `voice_url` returning a `<Response>` document.
-- **Trunk** (`trunk_outbound.xml`): the **SIPp source IP** must be in
-  `trunk_auth_ips` for an enabled trunk (set `TESTING_IP` in the SBC `.env` for
-  local testing), and the From user must be a DID in `trunk_dids` for that trunk.
+## Running one of these scenario files by hand
 
-## What needs the full stack (cannot run headless here)
+From the repository root on the sandbox host (replace `<NIC_IP>` with
+`SBC_INTERNAL_IP`):
 
-Running these end-to-end requires the actual containers (SBC + FS + Postgres +
-the carrier or a UAS standing in for it) and provisioned DB rows. In a CI box
-without that, treat these as **authored, validated SIP** (the XML is well-formed
-and the ladders match CLAUDE.md's call flow) and run them in an environment that
-has the stack up. To run a fully local loop with no carrier:
+```
+sudo docker compose --profile sipp run --rm sipp sipp <NIC_IP>:5060 -sf /app/scenarios/rcf_inbound.xml -s 16175550100 -d 3000 -m 1 -trace_err -trace_msg
+```
 
-1. Provision an RCF DID whose `forward_to` is `9196` (FreeSWITCH echo).
-2. `rcf_inbound.xml -s <that DID>` — you get answer + 2-way echo + BYE, exercising
-   the inbound INVITE -> Lua route -> bridge -> in-dialog BYE path through Kamailio.
+- `-s <number>` the To user (the platform number for inbound scenarios, the
+  PSTN destination for `trunk_outbound.xml`)
+- `-d <ms>` hold/talk time before BYE
+- `-m 1` stop after one call
+
+Inspect the ladder in the portal's SIP troubleshooting page, or with
+`-trace_msg`.
+
+## Data the scenarios need (why a call may get 404 / 403 instead of 200)
+
+- **`rcf_inbound.xml`** — the `-s` number must exist in `rcf_numbers`, enabled,
+  for an active customer. Its `forward_to` is dialed for real unless
+  `TEST_MODE=true`: on a stack with a carrier, use a number you own.
+- **`api_inbound.xml`** — the `-s` number must exist in `api_dids` with a
+  `voice_url` that returns a `<Response>` document (an `https://` URL, or a
+  hosted call flow, whose URL is on the platform API base).
+- **`trunk_outbound.xml`** — the SIPp **source address** must be in
+  `trunk_auth_ips` for an enabled trunk, and the From user must be a number in
+  `trunk_dids` for that trunk. This scenario places a real carrier call unless
+  `TEST_MODE=true`.
+- Short test numbers (`9196` echo, `9195` delay echo, `9198` tone, `9197`
+  milliwatt) are answered by FreeSWITCH itself and need no data.

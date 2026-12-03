@@ -30,7 +30,7 @@ PG_HOST = os.getenv("DB_HOST") or "postgres"
 PG_PORT = os.getenv("DB_PORT") or "6432"  -- PgBouncer default port
 PG_DB = os.getenv("DB_NAME") or "voip"
 PG_USER = os.getenv("DB_USER") or "freeswitch"
-PG_PASS = os.getenv("DB_PASS") or "fs_secret"
+PG_PASS = os.getenv("DB_PASS") or ""   -- no default password (entrypoint.sh requires DB_PASS)
 
 -- API Server Configuration
 API_HOST = os.getenv("API_HOST") or "api"

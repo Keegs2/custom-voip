@@ -80,7 +80,7 @@ describe("FMFM sequential: rings legs in order, advances on no-answer", function
             ring_timeout = 20,
             legs = {
                 { to = "100" },                       -- extension, uses plan timeout 20
-                { to = "+15551234567", timeout = 15 },-- E.164, per-leg timeout 15
+                { to = "+15552345678", timeout = 15 },-- E.164, per-leg timeout 15
             },
             fallback = { type = "voicemail" },
         },
@@ -90,16 +90,16 @@ describe("FMFM sequential: rings legs in order, advances on no-answer", function
         assert.are.equal(2, #rec.bridges)
     end)
 
-    it("leg 1 is the extension via verto+user fallback at the plan ring_timeout", function()
+    it("leg 1 is the extension's softphone at the plan ring_timeout", function()
         local b = rec.bridges[1]
         assert.is_true(contains(b, "verto.rtc/100@customer_13.voiceplatform.local"))
-        assert.is_true(contains(b, "user/100@customer_13.voiceplatform.local"))
+        assert.is_false(contains(b, "user/"))
         assert.is_true(contains(b, "call_timeout=20"))
     end)
 
     it("leg 2 is the E.164 via the carrier (10-digit, X-Carrier) at its own timeout", function()
         local b = rec.bridges[2]
-        assert.is_true(contains(b, "sofia/external/5551234567@10.0.0.1:5060"))
+        assert.is_true(contains(b, "sofia/external/5552345678@10.0.0.1:5060"))
         assert.is_true(contains(b, "sip_h_X-Carrier=primary"))
         assert.is_true(contains(b, "call_timeout=15"))
         assert.is_true(contains(b, "sip_session_timeout=1800"))
@@ -128,7 +128,7 @@ describe("FMFM sequential: a leg ANSWERS -> stop, no further legs, no fallback",
         ring_plan = {
             strategy = "sequential",
             ring_timeout = 30,
-            legs = { { to = "100" }, { to = "+15551234567" } },
+            legs = { { to = "100" }, { to = "+15552345678" } },
             fallback = { type = "voicemail" },
         },
     })
@@ -158,11 +158,11 @@ describe("FMFM parallel: all legs in ONE comma-joined dial string", function()
         assert.are.equal(1, #rec.bridges)
     end)
 
-    it("rings extension (verto+user) and PSTN simultaneously at overall ring_timeout", function()
+    it("rings the extension's softphone and PSTN simultaneously at overall ring_timeout", function()
         local b = rec.bridges[1]
         assert.is_true(contains(b, "call_timeout=25"))
         assert.is_true(contains(b, "verto.rtc/1001@customer_13.voiceplatform.local"))
-        assert.is_true(contains(b, "user/1001@customer_13.voiceplatform.local"))
+        assert.is_false(contains(b, "user/"))
         assert.is_true(contains(b, "sofia/external/7745551212@10.0.0.1:5060"))
         assert.is_true(contains(b, "sip_h_X-Carrier=primary"))
         -- comma-separated (simring), not pipe (sequential)
@@ -228,11 +228,11 @@ end)
 describe("NIL ring_plan still takes the legacy single-bridge path", function()
     local rec = run({ ring_plan = nil })
 
-    it("issues exactly one verto+user bridge at call_timeout=30", function()
+    it("issues exactly one softphone bridge at call_timeout=30", function()
         assert.are.equal(1, #rec.bridges)
         local b = rec.bridges[1]
         assert.is_true(contains(b, "verto.rtc/100@customer_13.voiceplatform.local"))
-        assert.is_true(contains(b, "user/100@customer_13.voiceplatform.local"))
+        assert.is_false(contains(b, "user/"))
         assert.is_true(contains(b, "call_timeout=30"))
     end)
 end)

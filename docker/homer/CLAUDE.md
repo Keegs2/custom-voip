@@ -95,7 +95,7 @@ send HEP to port 9060 on the services VM. Only the backend storage and UI change
 
 - **Local dev:** http://localhost:3000/grafana/
 - **Production:** http://<services-vm-ip>:3000/grafana/ (via IAP tunnel or NLB)
-- **Default login:** admin / sipcapture (set via `GRAFANA_ADMIN_PASSWORD` env var)
+- **Login:** `admin` + `GRAFANA_ADMIN_PASSWORD`. The variable is REQUIRED in every compose file (there is no default password); anonymous access is off.
 - **Anonymous access:** Viewer role enabled for embedding in our UI
 
 ## Centralized vs Per-Zone

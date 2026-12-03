@@ -373,6 +373,14 @@ local function handle_rich_plan(ctx, plan)
 
     -- Real SIP Call-ID for Homer A/B correlation on carrier legs (mirrors legacy).
     local sip_call_id = session:getVariable("sip_call_id") or uuid
+    -- The Call-ID is supplied by the far end and is placed inside a dial string
+    -- (sip_h_X-CID=...). Keep it only as a plain token: a value carrying a dial-string
+    -- metacharacter is reduced to its safe characters (Homer correlation for that
+    -- one call is lost; the call is not).
+    if sip_call_id:find("[%s,%$%{%}`|%[%]]") then
+        sip_call_id = (sip_call_id:gsub("[^%w%-%._@]", ""))
+        if sip_call_id == "" then sip_call_id = "unknown" end
+    end
 
     -- E.164 forms reused across CID setup.
     local outbound_did = ctx.to_10digit(normalized_did)
@@ -819,6 +827,14 @@ return function(ctx)
     -- that Homer/HEP captures on the A-leg. Using sip_call_id lets us correlate
     -- A-leg and B-leg in Homer. Fallback to uuid if sip_call_id is not set.
     local sip_call_id = session:getVariable("sip_call_id") or uuid
+    -- The Call-ID is supplied by the far end and is placed inside a dial string
+    -- (sip_h_X-CID=...). Keep it only as a plain token: a value carrying a dial-string
+    -- metacharacter is reduced to its safe characters (Homer correlation for that
+    -- one call is lost; the call is not).
+    if sip_call_id:find("[%s,%$%{%}`|%[%]]") then
+        sip_call_id = (sip_call_id:gsub("[^%w%-%._@]", ""))
+        if sip_call_id == "" then sip_call_id = "unknown" end
+    end
     inbound_tc = inbound_tc:match("^%s*(.-)%s*$") or ""
     local carrier = "primary"  -- TC4 only — do not change until Bandwidth provisions all TCs
     freeswitch.consoleLog("INFO", string.format(
