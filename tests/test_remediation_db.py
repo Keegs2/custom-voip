@@ -486,6 +486,61 @@ def test_auto_provision_generates_random_credentials(pg):
     pg.run(go())
 
 
+def test_staff_extension_for_a_platform_admin(pg):
+    """An administrator (no customer) can give THEMSELVES one softphone
+    extension in a UCaaS customer; it moves when they pick another customer."""
+    async def go():
+        a = await mk_customer("ucaas")
+        b = await mk_customer("hybrid")
+        rcf = await mk_customer("rcf")
+        admin = await mk_user(None, role="admin")
+        tenant = await mk_user(a)
+        hdr = admin_headers(admin)
+
+        # tenants and non-UCaaS customers are refused
+        r = await call("POST", "/v1/extensions/staff-extension",
+                       headers=bearer(tenant, "user", a), json={"customer_id": a})
+        assert r.status_code == 403
+        r = await call("POST", "/v1/extensions/staff-extension", headers=hdr,
+                       json={"customer_id": rcf})
+        assert r.status_code == 400
+        r = await call("POST", "/v1/extensions/staff-extension", headers=hdr,
+                       json={"customer_id": 99999999})
+        assert r.status_code == 404
+
+        r = await call("POST", "/v1/extensions/staff-extension", headers=hdr,
+                       json={"customer_id": a})
+        assert r.status_code == 200, r.text
+        first = r.json()
+        assert first["created"] is True and first["customer_id"] == a
+        assert first["user_id"] == admin
+        assert re.fullmatch(r"[0-9]{6}", first["initial_voicemail_pin"])
+        assert "sip_password" not in r.text
+
+        # idempotent for the same customer
+        r = await call("POST", "/v1/extensions/staff-extension", headers=hdr,
+                       json={"customer_id": a})
+        assert r.status_code == 200 and r.json()["created"] is False
+        assert r.json()["extension"] == first["extension"]
+
+        # the softphone credentials are that extension's
+        r = await call("GET", "/v1/webrtc/credentials", headers=hdr)
+        assert r.status_code == 200, r.text
+        assert r.json()["login"] == f"{first['extension']}@customer_{a}.voiceplatform.local"
+
+        # choosing another customer MOVES it: exactly one row, in b
+        r = await call("POST", "/v1/extensions/staff-extension", headers=hdr,
+                       json={"customer_id": b})
+        assert r.status_code == 200 and r.json()["created"] is True
+        rows = await q("SELECT customer_id FROM extensions WHERE user_id = $1", admin)
+        assert [x["customer_id"] for x in rows] == [b]
+
+        r = await call("DELETE", "/v1/extensions/staff-extension", headers=hdr)
+        assert r.status_code == 204
+        assert await q("SELECT 1 FROM extensions WHERE user_id = $1", admin) == []
+    pg.run(go())
+
+
 def test_webrtc_credentials_use_the_sip_password(pg):
     async def go():
         cid = await mk_customer("ucaas")

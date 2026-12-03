@@ -358,6 +358,29 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
     onError: (err: Error) => toastErr(err.message),
   });
 
+  // Give the signed-in administrator their own softphone extension in this
+  // customer (an administrator belongs to no customer, so auto-provision never
+  // covers them). At most one per administrator: choosing another customer
+  // moves it. The softphone picks the new credential up on the next page load.
+  const staffExtensionMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ extension: string; created: boolean; initial_voicemail_pin?: string }>(
+        'POST', '/extensions/staff-extension', { customer_id: customerId },
+      ),
+    onSuccess: (result) => {
+      qc.invalidateQueries({ queryKey: ['customerExtensions', customerId] });
+      if (result.initial_voicemail_pin) {
+        setIssuedPins([{ extension: result.extension, name: 'My extension', pin: result.initial_voicemail_pin }]);
+      }
+      toastOk(
+        result.created
+          ? `Extension ${result.extension} is yours in this customer. Reload the page to connect the softphone.`
+          : `You already have extension ${result.extension} in this customer.`,
+      );
+    },
+    onError: (err: Error) => toastErr(err.message),
+  });
+
   const rotateMutation = useMutation({
     mutationFn: (ext: Extension) =>
       apiRequest<{ rotated: boolean }>('POST', `/extensions/${ext.id}/rotate-sip-password`),
@@ -410,6 +433,19 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
             <GlassChip label={count === 1 ? '1 extension' : `${count} extensions`} color={accent} />
           )}
         </div>
+
+        {/* The administrator's own softphone extension in this customer */}
+        {!isLoading && !isError && (
+          <Button
+            variant="ghost"
+            size="xs"
+            loading={staffExtensionMutation.isPending}
+            onClick={() => staffExtensionMutation.mutate()}
+            title="Give my administrator account a softphone extension in this customer (moves it here if I have one elsewhere)"
+          >
+            Use my softphone here
+          </Button>
+        )}
 
         {/* Auto-provision button — shown when there are users lacking extensions */}
         {!isLoading && !isError && hasUnassigned && (

@@ -462,6 +462,106 @@ _AUTO_PROVISION_INSERT = """
 """
 
 
+class StaffExtensionRequest(BaseModel):
+    customer_id: int
+
+
+@router.post("/staff-extension", status_code=200)
+async def assign_staff_extension(
+    body: StaffExtensionRequest,
+    admin: dict = Depends(require_admin),
+):
+    """Give the CALLING platform administrator a softphone extension in a
+    customer (admin only).
+
+    A platform administrator belongs to no customer, so the normal "the user
+    must belong to the extension's customer" rule can never be met for them.
+    This is the one deliberate exception, and it is narrow: the extension is
+    always linked to the caller (never to another user), and an administrator
+    has at most ONE extension — asking for a different customer moves it there
+    with a new number and a new SIP password. Meetings, chat presence and
+    extension dialling are per customer, so the administrator tests as a member
+    of whichever customer they chose.
+
+    Idempotent for the same customer: the existing extension is returned.
+    """
+    admin_id = int(admin["sub"])
+    cust = await db.fetch_one(
+        "SELECT id, name, status, account_type, ucaas_enabled FROM customers WHERE id = $1::int",
+        body.customer_id,
+    )
+    if not cust:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    if cust["status"] != "active":
+        raise HTTPException(status_code=400, detail="Customer is not active")
+    if not (cust["account_type"] in ("ucaas", "hybrid") or bool(cust.get("ucaas_enabled"))):
+        raise HTTPException(
+            status_code=400,
+            detail="Customer does not have UCaaS access. Enable ucaas_enabled or set account_type to ucaas first.",
+        )
+
+    me = await db.fetch_one(
+        "SELECT id, name, email FROM users WHERE id = $1::int", admin_id
+    )
+    if not me:
+        raise HTTPException(status_code=400, detail="User not found")
+    display_name = (me.get("name") or me.get("email") or "Administrator")[:100]
+
+    existing = await db.fetch_one(
+        """SELECT id, extension, user_id, customer_id, display_name, status, created_at
+           FROM extensions WHERE user_id = $1::int AND customer_id = $2::int
+           ORDER BY id LIMIT 1""",
+        admin_id, body.customer_id,
+    )
+    if existing:
+        # Same customer: nothing to do. Drop any stray extension elsewhere.
+        await db.execute(
+            "DELETE FROM extensions WHERE user_id = $1::int AND id <> $2::int",
+            admin_id, existing["id"],
+        )
+        out = dict(existing)
+        out["created"] = False
+        return out
+
+    voicemail_pin = sip_credentials.generate_voicemail_pin()
+    row = None
+    for _ in range(5):
+        nxt = await db.fetch_one(
+            """SELECT COALESCE(MAX(extension::int), 99) + 1 AS n
+               FROM extensions
+               WHERE customer_id = $1::int AND extension ~ '^[0-9]{1,9}$'""",
+            body.customer_id,
+        )
+        row = await db.fetch_one(
+            _AUTO_PROVISION_INSERT,
+            str(int(nxt["n"])), admin_id, body.customer_id, display_name,
+            voicemail_pin, sip_credentials.generate_sip_password(),
+        )
+        if row:
+            break
+    if not row:
+        raise HTTPException(status_code=409, detail="Could not allocate an extension number; try again")
+
+    # At most one extension per administrator: remove the previous one(s).
+    await db.execute(
+        "DELETE FROM extensions WHERE user_id = $1::int AND id <> $2::int",
+        admin_id, row["id"],
+    )
+    out = dict(row)
+    out["created"] = True
+    out["initial_voicemail_pin"] = voicemail_pin
+    return out
+
+
+@router.delete("/staff-extension", status_code=204)
+async def remove_staff_extension(admin: dict = Depends(require_admin)):
+    """Remove the calling platform administrator's softphone extension."""
+    await db.execute(
+        "DELETE FROM extensions WHERE user_id = $1::int", int(admin["sub"])
+    )
+    return None
+
+
 @router.post("/auto-provision", status_code=201)
 async def auto_provision_extensions(
     body: AutoProvisionRequest,
