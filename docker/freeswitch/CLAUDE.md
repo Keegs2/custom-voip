@@ -63,6 +63,31 @@ Read the comments in `conf/autoload_configs/conference.conf.xml` (profile
   still not compiled in (no avatars, no `vid-write-png`).
 - **Muting is quiet.** No `muted-sound` / `unmuted-sound` in the `video`
   profile, and the API sends `mute|unmute|vmute|unvmute <id> quiet`.
+- **Room limit = 50, and the grid must hold it.** A camera that finds no free
+  tile is not drawn, with no error, and this build has no read-only command
+  that says who has a tile. So the largest grid (`8x7`, 56 tiles; the grids
+  are 1, 2, 3, 4, 6, 9, 12, 16, 25, 36, 49, 56) is larger than the limit, and
+  the limit is ONE number in four places: `max-members` of the `video`
+  profile, `MEETING_MAX_MEMBERS` in `scripts/lib/outbound_policy.lua`, in the
+  API (`services/conference_rooms.py`) and in the UI (`types/conference.ts`).
+  `conference_join.lua` passes a room's own smaller limit as
+  `conference_max_members` (applies when the room is created). The next caller
+  is refused silently. `tests/test_conference_meeting_room.py` checks the
+  agreement and that no two tiles overlap.
+- **One person, one place.** `conference_join.lua` remembers each person's call
+  per room in mod_hash (realm `meeting_member`, key from the directory's
+  `extension_id`) and hangs up their earlier call when they join again (second
+  tab, second device, the leg a dropped connection left behind).
+- **Banner size:** the bar is twice the font size high whatever the tile size,
+  so the font is held at 10-12 px (`BANNER_STYLE`); 22 px hid a third of every
+  tile in a 5x5 grid.
+- **Local proof rig** (no GCP): a second FreeSWITCH of the same image
+  originates N SIP video calls (`&endless_playback` of numbered clips) into
+  the room through a test-only sofia profile; `conference <room> record
+  x.mp4` + ffmpeg gives frames of the canvas. Measured 2026-12-09 on a laptop
+  (one Apple M-series core = 1.0), 640x360@15 cameras: 3 cameras 0.2, 16
+  cameras 0.4, 25 cameras 0.6, 50 cameras 0.9 of a core for the whole process.
+  FreeSWITCH line-based preprocessing: one `X-PRE-PROCESS` per line.
 - Applying a config change: `fs_cli -x reloadxml`; a room that is already
   running keeps its settings until its last member leaves.
 

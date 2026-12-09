@@ -480,3 +480,118 @@ def test_profile_and_layouts_are_what_the_api_drives():
     assert {"video-required-for-canvas", "video-mute-exit-canvas", "minimize-video-encoding"} <= flags
     # conference.conf.xml no longer carries layouts (mod_conference never read them there)
     assert ET.parse(conf_dir / "conference.conf.xml").getroot().find("layout-settings") is None
+
+
+# --------------------------------------------------------------------------
+# room size: one limit everywhere, and a tile for every camera
+# --------------------------------------------------------------------------
+def _grid_layouts():
+    import xml.etree.ElementTree as ET
+    conf_dir = REPO / "docker" / "freeswitch" / "conf" / "autoload_configs"
+    root = ET.parse(conf_dir / "conference_layouts.conf.xml").getroot()
+    by_name = {el.get("name"): el for el in root.findall("./layout-settings/layouts/layout")}
+    group = next(g for g in root.findall("./layout-settings/groups/group") if g.get("name") == "grid")
+    return [(el.text, by_name[el.text]) for el in group.findall("layout")]
+
+
+def test_the_member_limit_is_the_same_everywhere_and_every_camera_has_a_tile():
+    """A camera that finds no free tile is silently left out of the picture
+    and FreeSWITCH cannot be asked who has one, so the largest grid must hold
+    every member a room can have. The limit is one number in five places."""
+    import re
+    import xml.etree.ElementTree as ET
+    from services import conference_rooms as rooms
+
+    limit = rooms.MEETING_MAX_MEMBERS
+    conf_dir = REPO / "docker" / "freeswitch" / "conf" / "autoload_configs"
+    profile = next(p for p in ET.parse(conf_dir / "conference.conf.xml").getroot().findall("./profiles/profile")
+                   if p.get("name") == "video")
+    params = {p.get("name"): p.get("value") for p in profile.findall("param")}
+    assert int(params["max-members"]) == limit
+
+    lua = (REPO / "docker" / "freeswitch" / "scripts" / "lib" / "outbound_policy.lua").read_text()
+    assert int(re.search(r"^M\.MEETING_MAX_MEMBERS\s*=\s*(\d+)", lua, re.M).group(1)) == limit
+
+    ui = (REPO / "docker" / "ui" / "app" / "src" / "types" / "conference.ts").read_text()
+    assert int(re.search(r"MEETING_MAX_MEMBERS\s*=\s*(\d+)", ui).group(1)) == limit
+
+    join = (REPO / "docker" / "freeswitch" / "scripts" / "conference_join.lua").read_text()
+    assert "conference_max_members" in join
+
+    sizes = [len(layout.findall("image")) for _, layout in _grid_layouts()]
+    assert max(sizes) >= limit, "the largest grid must have a tile for every member"
+    assert max(sizes) <= 64, "mod_conference holds at most 64 tiles in a layout (MCU_MAX_LAYERS)"
+    # no gap in coverage: every camera count from 1 to the limit has a layout
+    assert sizes[0] == 1 and sizes == sorted(sizes)
+
+
+def test_no_two_tiles_of_a_layout_overlap():
+    """Tiles are scale x scale squares on the 360 grid (the canvas stretches
+    them to its own shape). Two overlapping tiles would draw one camera over
+    another."""
+    for name, layout in _grid_layouts():
+        tiles = [(int(i.get("x")), int(i.get("y")), int(i.get("scale"))) for i in layout.findall("image")]
+        assert len(set(tiles)) == len(tiles), f"{name}: the same tile twice"
+        for a in range(len(tiles)):
+            ax, ay, asz = tiles[a]
+            for b in range(a + 1, len(tiles)):
+                bx, by, bsz = tiles[b]
+                apart = ax + asz <= bx or bx + bsz <= ax or ay + asz <= by or by + bsz <= ay
+                assert apart, f"{name}: tiles {tiles[a]} and {tiles[b]} overlap"
+
+
+def test_a_full_room_of_cameras_lists_everyone_once_in_the_picture(conf_router, monkeypatch):
+    from services import conference_rooms as rooms
+
+    limit = rooms.MEETING_MAX_MEMBERS
+    members = [
+        _member(i, f"{i:08d}-0000-4000-8000-000000000000", f"Person {i}", str(1000 + i))
+        for i in range(1, limit + 1)
+    ]
+    _use(monkeypatch, conf_router, FakeFs(members))
+    out = _run(conf_router.get_live_status(
+        CONF["id"], call_id=members[0]["uuid"], customer_filter=7, current_user=USER))
+    assert out["member_count"] == limit and out["max_members"] == limit and out["is_full"] is True
+    assert sorted(m["id"] for m in out["members"]) == list(range(1, limit + 1))
+    assert all(m["on_canvas"] for m in out["members"])
+    assert [m["id"] for m in out["members"] if m["is_self"]] == [1]
+
+
+def test_live_reports_the_rooms_own_limit_capped_by_the_platform(conf_router, monkeypatch):
+    from routers import conference as router
+    from services import conference_rooms as rooms
+
+    assert rooms.effective_max_members(25) == 25
+    assert rooms.effective_max_members(500) == rooms.MEETING_MAX_MEMBERS
+    assert rooms.effective_max_members(None) == rooms.MEETING_MAX_MEMBERS
+    assert rooms.effective_max_members(1) == rooms.MEETING_MAX_MEMBERS
+
+    async def small_room(conference_id, customer_filter):
+        return dict(CONF, max_members=3)
+
+    monkeypatch.setattr(router, "_get_conference_active", small_room)
+    fs = _use(monkeypatch, conf_router, FakeFs(_three()))
+    out = _run(conf_router.get_live_status(CONF["id"], call_id=None, customer_filter=7, current_user=USER))
+    assert out["max_members"] == 3 and out["is_full"] is True
+    del fs.members[3]
+    out = _run(conf_router.get_live_status(CONF["id"], call_id=None, customer_filter=7, current_user=USER))
+    assert out["is_full"] is False
+    fs.members.clear()
+    out = _run(conf_router.get_live_status(CONF["id"], call_id=None, customer_filter=7, current_user=USER))
+    assert out["is_active"] is False and out["max_members"] == 3 and out["is_full"] is False
+
+
+def test_a_room_cannot_be_created_or_changed_above_the_platform_limit():
+    from pydantic import ValidationError
+    from routers import conference as router
+    from services import conference_rooms as rooms
+
+    limit = rooms.MEETING_MAX_MEMBERS
+    assert router.ConferenceCreate(name="Room").max_members == limit
+    assert router.ConferenceCreate(name="Room", max_members=limit).max_members == limit
+    assert router.ConferenceUpdate(max_members=2).max_members == 2
+    for bad in (limit + 1, 500, 1, 0):
+        with pytest.raises(ValidationError):
+            router.ConferenceCreate(name="Room", max_members=bad)
+        with pytest.raises(ValidationError):
+            router.ConferenceUpdate(max_members=bad)

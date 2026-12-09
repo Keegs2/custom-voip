@@ -536,6 +536,25 @@ camera into one canvas and sends that single stream to everyone
   overlay never scrolls.
 - Mirror ONLY the viewer's own camera preview (`SelfView`, CSS). Never a
   shared screen, never the meeting picture.
+- **Everyone once, the viewer included.** The picture is the same for
+  everybody, so the viewer's own camera is in it. `SelfView` is rendered only
+  while the viewer is NOT in the picture (`selfMember.on_canvas !== true`:
+  camera off, or somebody else's screen fills it). Never show it next to a
+  picture that already contains the viewer.
+- **The sharer never sees the picture.** While `sharingScreen`, the stage is
+  `SharingNotice` (no `<video>` at all): the picture IS their screen, and
+  drawing it on that screen repeats it inside itself without end.
+  `getDisplayMedia` is called with `selfBrowserSurface: 'exclude'`.
+- **Room size:** `MEETING_MAX_MEMBERS` (`types/conference.ts`, 50) is the
+  same number as the API's and the media server's. The lobby reads
+  `is_full` / `max_members` from the live status and does not dial into a
+  full room.
+- A meeting call asks the camera for 640x360 at 15 fps (`MEETING_CAMERA` in
+  `lib/verto.ts`): a tile is never larger than that once two people are in
+  the room. One-to-one video calls keep HD.
+- `VertoClient` answers `verto.attach` (the media server offering back a call
+  after a reconnect) with `verto.bye`: the client never resumes a call, and
+  the orphan would stay in its meeting until the server's detach timeout.
 - The viewer's own microphone / camera / screen share: the browser first (the
   track), then `controlSelf()` → `POST /conferences/{id}/me` with the call's
   id. Muting is silent and changes nothing else. `muteMember` / `kickMember`

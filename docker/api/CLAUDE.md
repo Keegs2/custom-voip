@@ -371,6 +371,22 @@ unprefixed routes stay the portal's API. Sandbox: not cleared for production.
   fake FreeSWITCH and Redis), `tests/test_pv_delivery*.py`,
   `tests/test_pv_money.py`.
 
+## Meeting rooms: size and who is in the picture (`routers/conference.py`, `services/conference_rooms.py`)
+
+- **`MEETING_MAX_MEMBERS = 50`** is the platform's room limit; create / update
+  refuse `max_members` outside 2..50 and every read returns
+  `effective_max_members()` (an older row may hold more). The same number is
+  the media server's `max-members`, `MEETING_MAX_MEMBERS` in
+  `scripts/lib/outbound_policy.lua` and in the UI; the largest video grid has
+  more tiles than that. `tests/test_conference_meeting_room.py` checks they
+  agree.
+- **`GET /conferences/{id}/live`** adds `max_members` and `is_full`; the lobby
+  does not dial into a full room (FreeSWITCH would refuse the call silently).
+- **`on_canvas` is inferred** (camera on, or the sharer while a screen is
+  shared): FreeSWITCH has no read-only command that says who has a tile. It
+  is correct only because every member has a tile to go to. Do not raise the
+  limit without a larger grid.
+
 ## Softphone: add a person to a call (`routers/softphone_calls.py`, `services/softphone_conference.py`)
 
 Three-way / ad-hoc conference from the browser softphone. Mounted at

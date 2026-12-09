@@ -26,6 +26,22 @@
 
   - floor-only="true": only the video floor holder may use the tile.
 
+  - Coordinates are whole numbers (the parser uses atoi), and a layout holds
+    at most 64 tiles (MCU_MAX_LAYERS).
+
+  THE GRID MUST HOLD EVERY CAMERA A ROOM CAN HAVE.
+    A camera that finds no free tile is simply not drawn (there is no error,
+    and FreeSWITCH has no read-only command that says which members have a
+    tile), so the portal could not tell who is missing from the picture. The
+    largest grid (8x7 = 56 tiles) is therefore larger than the room limit
+    (max-members = 50 in the "video" profile, the same number the API and
+    scripts/conference_join.lua enforce). Raise the limit only together with a
+    larger grid. tests/test_conference_meeting_room.py checks this.
+
+  Tile sizes on the 1280x720 canvas: 5x5 = 256x144, 6x6 = 213x120,
+  7x7 = 181x102, 8x7 = 160x90. Up to 25 cameras a face is comfortably
+  readable; beyond that the picture is an overview.
+
   The portal changes layout with the API (conference <room> vid-layout ...):
   "group:grid" normally, "share" while a participant shares a screen.
 -->
@@ -147,6 +163,161 @@
         <image x="288" y="288" scale="72"/>
       </layout>
 
+      <!-- 26-36 cameras -->
+      <layout name="6x6">
+        <image x="0" y="0" scale="60"/>
+        <image x="60" y="0" scale="60"/>
+        <image x="120" y="0" scale="60"/>
+        <image x="180" y="0" scale="60"/>
+        <image x="240" y="0" scale="60"/>
+        <image x="300" y="0" scale="60"/>
+        <image x="0" y="60" scale="60"/>
+        <image x="60" y="60" scale="60"/>
+        <image x="120" y="60" scale="60"/>
+        <image x="180" y="60" scale="60"/>
+        <image x="240" y="60" scale="60"/>
+        <image x="300" y="60" scale="60"/>
+        <image x="0" y="120" scale="60"/>
+        <image x="60" y="120" scale="60"/>
+        <image x="120" y="120" scale="60"/>
+        <image x="180" y="120" scale="60"/>
+        <image x="240" y="120" scale="60"/>
+        <image x="300" y="120" scale="60"/>
+        <image x="0" y="180" scale="60"/>
+        <image x="60" y="180" scale="60"/>
+        <image x="120" y="180" scale="60"/>
+        <image x="180" y="180" scale="60"/>
+        <image x="240" y="180" scale="60"/>
+        <image x="300" y="180" scale="60"/>
+        <image x="0" y="240" scale="60"/>
+        <image x="60" y="240" scale="60"/>
+        <image x="120" y="240" scale="60"/>
+        <image x="180" y="240" scale="60"/>
+        <image x="240" y="240" scale="60"/>
+        <image x="300" y="240" scale="60"/>
+        <image x="0" y="300" scale="60"/>
+        <image x="60" y="300" scale="60"/>
+        <image x="120" y="300" scale="60"/>
+        <image x="180" y="300" scale="60"/>
+        <image x="240" y="300" scale="60"/>
+        <image x="300" y="300" scale="60"/>
+      </layout>
+
+      <!-- 37-49 cameras (51 x 7 = 357 of 360: a 1-unit margin each side) -->
+      <layout name="7x7">
+        <image x="1" y="1" scale="51"/>
+        <image x="52" y="1" scale="51"/>
+        <image x="103" y="1" scale="51"/>
+        <image x="154" y="1" scale="51"/>
+        <image x="205" y="1" scale="51"/>
+        <image x="256" y="1" scale="51"/>
+        <image x="307" y="1" scale="51"/>
+        <image x="1" y="52" scale="51"/>
+        <image x="52" y="52" scale="51"/>
+        <image x="103" y="52" scale="51"/>
+        <image x="154" y="52" scale="51"/>
+        <image x="205" y="52" scale="51"/>
+        <image x="256" y="52" scale="51"/>
+        <image x="307" y="52" scale="51"/>
+        <image x="1" y="103" scale="51"/>
+        <image x="52" y="103" scale="51"/>
+        <image x="103" y="103" scale="51"/>
+        <image x="154" y="103" scale="51"/>
+        <image x="205" y="103" scale="51"/>
+        <image x="256" y="103" scale="51"/>
+        <image x="307" y="103" scale="51"/>
+        <image x="1" y="154" scale="51"/>
+        <image x="52" y="154" scale="51"/>
+        <image x="103" y="154" scale="51"/>
+        <image x="154" y="154" scale="51"/>
+        <image x="205" y="154" scale="51"/>
+        <image x="256" y="154" scale="51"/>
+        <image x="307" y="154" scale="51"/>
+        <image x="1" y="205" scale="51"/>
+        <image x="52" y="205" scale="51"/>
+        <image x="103" y="205" scale="51"/>
+        <image x="154" y="205" scale="51"/>
+        <image x="205" y="205" scale="51"/>
+        <image x="256" y="205" scale="51"/>
+        <image x="307" y="205" scale="51"/>
+        <image x="1" y="256" scale="51"/>
+        <image x="52" y="256" scale="51"/>
+        <image x="103" y="256" scale="51"/>
+        <image x="154" y="256" scale="51"/>
+        <image x="205" y="256" scale="51"/>
+        <image x="256" y="256" scale="51"/>
+        <image x="307" y="256" scale="51"/>
+        <image x="1" y="307" scale="51"/>
+        <image x="52" y="307" scale="51"/>
+        <image x="103" y="307" scale="51"/>
+        <image x="154" y="307" scale="51"/>
+        <image x="205" y="307" scale="51"/>
+        <image x="256" y="307" scale="51"/>
+        <image x="307" y="307" scale="51"/>
+      </layout>
+
+      <!-- 50-56 cameras: 8 columns x 7 rows, centred vertically. The largest
+           grid: it holds more cameras than a room can have members (the
+           profile's max-members), so a camera is never left out -->
+      <layout name="8x7">
+        <image x="0" y="22" scale="45"/>
+        <image x="45" y="22" scale="45"/>
+        <image x="90" y="22" scale="45"/>
+        <image x="135" y="22" scale="45"/>
+        <image x="180" y="22" scale="45"/>
+        <image x="225" y="22" scale="45"/>
+        <image x="270" y="22" scale="45"/>
+        <image x="315" y="22" scale="45"/>
+        <image x="0" y="67" scale="45"/>
+        <image x="45" y="67" scale="45"/>
+        <image x="90" y="67" scale="45"/>
+        <image x="135" y="67" scale="45"/>
+        <image x="180" y="67" scale="45"/>
+        <image x="225" y="67" scale="45"/>
+        <image x="270" y="67" scale="45"/>
+        <image x="315" y="67" scale="45"/>
+        <image x="0" y="112" scale="45"/>
+        <image x="45" y="112" scale="45"/>
+        <image x="90" y="112" scale="45"/>
+        <image x="135" y="112" scale="45"/>
+        <image x="180" y="112" scale="45"/>
+        <image x="225" y="112" scale="45"/>
+        <image x="270" y="112" scale="45"/>
+        <image x="315" y="112" scale="45"/>
+        <image x="0" y="157" scale="45"/>
+        <image x="45" y="157" scale="45"/>
+        <image x="90" y="157" scale="45"/>
+        <image x="135" y="157" scale="45"/>
+        <image x="180" y="157" scale="45"/>
+        <image x="225" y="157" scale="45"/>
+        <image x="270" y="157" scale="45"/>
+        <image x="315" y="157" scale="45"/>
+        <image x="0" y="202" scale="45"/>
+        <image x="45" y="202" scale="45"/>
+        <image x="90" y="202" scale="45"/>
+        <image x="135" y="202" scale="45"/>
+        <image x="180" y="202" scale="45"/>
+        <image x="225" y="202" scale="45"/>
+        <image x="270" y="202" scale="45"/>
+        <image x="315" y="202" scale="45"/>
+        <image x="0" y="247" scale="45"/>
+        <image x="45" y="247" scale="45"/>
+        <image x="90" y="247" scale="45"/>
+        <image x="135" y="247" scale="45"/>
+        <image x="180" y="247" scale="45"/>
+        <image x="225" y="247" scale="45"/>
+        <image x="270" y="247" scale="45"/>
+        <image x="315" y="247" scale="45"/>
+        <image x="0" y="292" scale="45"/>
+        <image x="45" y="292" scale="45"/>
+        <image x="90" y="292" scale="45"/>
+        <image x="135" y="292" scale="45"/>
+        <image x="180" y="292" scale="45"/>
+        <image x="225" y="292" scale="45"/>
+        <image x="270" y="292" scale="45"/>
+        <image x="315" y="292" scale="45"/>
+      </layout>
+
       <!-- Screen share: the shared screen (the pinned video floor holder)
            fills the canvas so text stays as readable as the canvas allows.
            Cameras are not drawn while a screen is shared. -->
@@ -167,6 +338,9 @@
         <layout>4x3</layout>
         <layout>4x4</layout>
         <layout>5x5</layout>
+        <layout>6x6</layout>
+        <layout>7x7</layout>
+        <layout>8x7</layout>
       </group>
     </groups>
 

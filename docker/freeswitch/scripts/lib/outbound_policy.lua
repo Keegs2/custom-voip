@@ -381,10 +381,43 @@ function M.decide_conference_join(input)
 
     local profile = input.profile or "video"
     local flags = moderator and "speak|moderator" or "speak"
+    local room_name = string.format("room_%d_%s", cid, room_no)
     return {
         allow = true, moderator = moderator, flags = flags,
-        data = string.format("room_%d_%s@%s+flags{%s}", cid, room_no, profile, flags),
+        room_name = room_name,
+        max_members = M.conference_capacity(room),
+        data = string.format("%s@%s+flags{%s}", room_name, profile, flags),
     }
+end
+
+-- conference_capacity(room) -> integer
+-- How many members the meeting room may hold: the room's own max_members
+-- (set through the API), never above MEETING_MAX_MEMBERS. That constant is
+-- the platform limit and must equal max-members of the "video" profile
+-- (conference.conf.xml) and MEETING_MAX_MEMBERS in the API
+-- (services/conference_rooms.py); the largest video grid
+-- (conference_layouts.conf.xml) must hold at least that many cameras, because
+-- a camera with no tile is silently left out of the picture.
+-- conference_join.lua passes the result to mod_conference as
+-- `conference_max_members`, which applies when the room is created.
+M.MEETING_MAX_MEMBERS = 50
+
+function M.conference_capacity(room)
+    local n = type(room) == "table" and tonumber(room.max_members) or nil
+    if not n or n ~= math.floor(n) or n < 2 then return M.MEETING_MAX_MEMBERS end
+    if n > M.MEETING_MAX_MEMBERS then return M.MEETING_MAX_MEMBERS end
+    return math.floor(n)
+end
+
+-- conference_member_key(room_name, extension_id) -> string | nil
+-- The mod_hash key under which conference_join.lua remembers which call of a
+-- person is in a room ("one person, one place in the meeting"). nil unless
+-- both parts are plain: the key is put on an API command line.
+function M.conference_member_key(room_name, extension_id)
+    if type(room_name) ~= "string" or not room_name:match("^room_%d+_%d+$") then return nil end
+    local ext = tostring(extension_id or "")
+    if not ext:match("^%d+$") or #ext > 12 then return nil end
+    return room_name .. "_" .. ext
 end
 
 -- conference_banner_text(name) -> string | nil
@@ -396,7 +429,13 @@ end
 -- digits, spaces and . ' - (plus UTF-8 bytes, for accented names) are kept;
 -- everything else becomes a space. At most 40 bytes, cut on a character
 -- boundary. nil when nothing printable is left (no banner is set then).
-local BANNER_STYLE = "{fg=#ffffff,bg=#14161c,min_font_size=12,max_font_size=22}"
+--
+-- Size: mod_conference makes the bar twice the font size high, whatever the
+-- size of the tile, and the bar covers the bottom of the camera. On the
+-- 1280x720 canvas a tile is 144 px high with 25 cameras and 90 px with 50, so
+-- the font is held at 10-12 px (a 20-24 px bar): at 22 px the bar hid a third
+-- of every face in a 5x5 grid and half of it beyond.
+local BANNER_STYLE = "{fg=#ffffff,bg=#14161c,min_font_size=10,max_font_size=12}"
 
 function M.conference_banner_text(name)
     if type(name) ~= "string" then return nil end

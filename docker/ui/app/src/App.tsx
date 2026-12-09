@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams } from 'react
 import { AuthProvider } from './contexts/AuthContext';
 import { SoftphoneProvider } from './contexts/SoftphoneContext';
 import { ChatProvider } from './contexts/ChatContext';
+import { BuildVersionGuard } from './components/system/BuildVersionGuard';
 import { RequireAuth } from './components/auth/RequireAuth';
 import { RequireAdmin } from './components/auth/RequireAdmin';
 import { RequireProduct } from './components/auth/RequireProduct';
@@ -106,6 +107,8 @@ export function App() {
         {/* ChatProvider is inside SoftphoneProvider — both depend on auth, and
             it is equally inert for an account without UCaaS. */}
         <ChatProvider>
+        {/* Reloads (or offers to reload) a tab that is behind the deployed build. */}
+        <BuildVersionGuard />
         <Routes>
           {/* Redirect old /login bookmarks to the homepage */}
           <Route path="login" element={<Navigate to="/" replace />} />

@@ -10,6 +10,7 @@ import { listCustomers } from '../../../api/customers';
 import { createConference } from '../../../api/conference';
 import type { Customer } from '../../../types/customer';
 import type { Conference, CreateConferencePayload } from '../../../types/conference';
+import { MEETING_MAX_MEMBERS } from '../../../types/conference';
 import { GLASS } from '../../../components/glass/glass';
 import {
   inputStyle,
@@ -184,9 +185,9 @@ export function CreateRoomModal({ onClose, onCreate }: CreateRoomModalProps) {
           <input
             type="number"
             value={maxMembers}
-            onChange={(e) => setMaxMembers(Math.max(2, parseInt(e.target.value) || 25))}
+            onChange={(e) => setMaxMembers(Math.min(MEETING_MAX_MEMBERS, Math.max(2, parseInt(e.target.value) || 25)))}
             min={2}
-            max={500}
+            max={MEETING_MAX_MEMBERS}
             style={inputStyle}
           />
         </FormField>

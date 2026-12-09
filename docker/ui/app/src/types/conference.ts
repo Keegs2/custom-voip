@@ -34,9 +34,20 @@ export interface ConferenceParticipant {
   role: 'moderator' | 'participant';
 }
 
+/**
+ * The most people a meeting room can hold. The same number as the API's
+ * `MEETING_MAX_MEMBERS` and the media server's room limit; the composited
+ * picture has a tile for every one of them.
+ */
+export const MEETING_MAX_MEMBERS = 50;
+
 export interface ConferenceLiveStatus {
   is_active: boolean;
   members: LiveMember[];
+  /** The most people the room holds (its own setting, capped by the platform). */
+  max_members?: number;
+  /** The room holds `max_members` people: nobody new can join until one leaves. */
+  is_full?: boolean;
   recording: boolean;
   /** The room mixes video into ONE composited picture that every participant
    *  receives (there is no stream per participant). False for audio rooms. */

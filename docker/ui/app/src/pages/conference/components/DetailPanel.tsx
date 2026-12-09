@@ -15,6 +15,7 @@ import { GLASS, hexToRgba } from '../../../components/glass/glass';
 import { GlassSheen, GlassChip } from '../../../components/glass/GlassCard';
 import { deleteConference } from '../../../api/conference';
 import type { Conference } from '../../../types/conference';
+import { MEETING_MAX_MEMBERS } from '../../../types/conference';
 import type { DetailTab } from '../types';
 import { useDetailPanel } from '../hooks';
 import {
@@ -353,7 +354,7 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                     <input value={settingsName} onChange={(e) => setSettingsName(e.target.value)} style={inputStyle} />
                   </FormField>
                   <FormField label="Max Participants">
-                    <input type="number" value={settingsMaxMembers} onChange={(e) => setSettingsMaxMembers(parseInt(e.target.value) || 25)} min={2} max={500} style={inputStyle} />
+                    <input type="number" value={settingsMaxMembers} onChange={(e) => setSettingsMaxMembers(Math.min(MEETING_MAX_MEMBERS, Math.max(2, parseInt(e.target.value) || 25)))} min={2} max={MEETING_MAX_MEMBERS} style={inputStyle} />
                   </FormField>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                     <FormField label="Room PIN (optional)">

@@ -107,9 +107,27 @@
           encode cost); every viewer receives the same bitrate, so keep it
           modest: video shares the connection with the audio.
 
+      max-members=50
+          The room limit, and it is tied to the video grid: the largest grid
+          (8x7 = 56 tiles) must hold every member, because a camera that finds
+          no free tile is left out of the picture without any error. The same
+          number is MEETING_MAX_MEMBERS in the API (services/conference_rooms.py)
+          and in scripts/lib/outbound_policy.lua; a room's own smaller limit
+          is passed by conference_join.lua (conference_max_members). The
+          51st caller is refused; nothing is played.
+          Measured on this build, 2026-12-09, on a laptop (one Apple M-series
+          core = 1.0; a cloud vCPU is slower, allow two to three times as
+          much), cameras 640x360 at 15 fps as the portal sends them, the whole
+          FreeSWITCH process: 3 cameras 0.2, 9 cameras 0.3, 16 cameras 0.4,
+          25 cameras 0.6, 36 cameras 0.7, 50 cameras 0.9. The cost is one
+          decode per camera plus ONE 720p encode per room, whatever the number
+          of viewers. Faces are comfortably readable up to 25 cameras
+          (256x144 tiles); beyond that the picture is an overview.
+
       video-layout-name=group:grid
           The layout follows the number of cameras (1, 2, 3, 4, 6, 9, 12, 16,
-          25). The portal switches to the "share" layout while somebody shares
+          25, 36, 49, 56). A tile that somebody left stays empty until the
+          next camera takes it or the grid changes size. The portal switches to the "share" layout while somebody shares
           a screen and back to the group afterwards (API: POST
           /conferences/{id}/me).
 

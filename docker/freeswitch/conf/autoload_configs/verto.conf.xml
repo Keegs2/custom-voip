@@ -32,9 +32,12 @@
     <param name="debug" value="0"/>
 
     <!-- How long an ANSWERED call is kept after its WebSocket drops, waiting
-         for the client to come back with verto.attach. The softphone does not
-         implement verto.attach (after a socket drop it ends its calls locally),
-         so a long wait only leaves an orphaned leg holding the far end. The
+         for the client to come back with verto.attach. The softphone never
+         resumes a call (after a socket drop it ends its calls locally), so a
+         long wait only leaves an orphaned leg holding the far end, or a frozen
+         tile in a meeting. When the softphone reconnects it answers the
+         verto.attach offer with verto.bye, which removes the leg at once; this
+         timeout is what removes it when the browser never comes back. The
          module default is 120 s. Unanswered calls are hung up as soon as the
          socket closes, whatever this value is. -->
     <param name="detach-timeout-sec" value="15"/>
