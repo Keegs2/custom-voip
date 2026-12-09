@@ -47,6 +47,7 @@ src/
     bots/                    # Build-a-Bot: molds, validator, instructions, compiler, store,
                              # ingest, outbound dialler, mailer, webhooks, retention, worker
     payphone.py              # Payphone settings, upstream paths, shared client, error mapping, audit
+    user_admin.py            # Portal user management: field rules, role/customer rule, guards, audit
 ```
 
 ## main.py -- Application Lifecycle
@@ -79,13 +80,13 @@ The `ORJSONResponse` is the default response class for the entire app.
 
 ### auth.py
 Handles authentication and user management. Contains inline Pydantic models:
-- `LoginRequest`, `RegisterRequest`, `UpdateMeRequest`, `UserUpdate`, `UserOut`
+- `LoginRequest`, `RegisterRequest`, `UpdateMeRequest`, `UserUpdate`, `UserOut` (`RegisterRequest` and `UserUpdate` are untyped on purpose: `user_admin` checks the fields)
 - Login queries the `users` table with a JOIN to `customers` for account_type/ucaas info
 - JWT claims: `sub` (user ID as string), `email`, `role`, `customer_id`, `typ: "session"`
 - Login: unknown email, wrong password and a disabled account all answer the same 401; 10 failures per client address + email per 5 minutes → 429 (Redis; fails open without Redis)
 - `PUT /me` with a wrong current password → 400 (a 401 would sign the user out)
 - `POST /ws-ticket` → `{ticket, expires_in: 60}` for `/ws/chat` and `/ws/presence`
-- Registration is admin-only (`require_admin` dependency)
+- User management (`POST /register`, `GET|PUT|DELETE /users[/{id}]`) is admin-only (`require_admin`). The handlers only pass the request to `services/user_admin.py`; see "User management" below
 - Roles: `admin`, `user`, `readonly`
 - Statuses: `active`, `disabled`
 - UCaaS access computed from `account_type` + `ucaas_enabled` flag
@@ -310,6 +311,30 @@ Test seams (replace in tests, never in code): `mailer.transport`,
 `webhooks.post`, `outbound.send_originate`, `engine.read_global`.
 Tests: `tests/test_bots_unit.py` (pure + gates + golden plans in
 `tests/fixtures/bab_golden/`), `tests/test_bots_db.py` (real database).
+
+## User management (`services/user_admin.py`)
+
+Contract: `docs/PORTAL_USERS_CONTRACT.md`. Rules and error codes:
+`docker/api/CLAUDE.md` → User management.
+
+- Pure field rules: `clean_email`, `clean_name`, `check_password`,
+  `check_role`, `check_status`. They raise `problem(status, code, message,
+  field)`, an `HTTPException` with the contract's detail.
+- `create_user` / `update_user` / `delete_user` each run one transaction:
+  `_lock` (advisory, transaction-scoped) → read the row `FOR UPDATE` → guards
+  (own account, last active administrator) → `_check_role_and_customer` on the
+  resulting record → `_check_email_free` → the write → `_audit` (same
+  transaction). The `ADMIN_AUDIT` log line follows the commit. A unique or
+  foreign-key violation from a writer outside this module (onboarding, a
+  customer delete) is mapped to `email_taken` / `customer_not_found`.
+- The password is checked and hashed before the transaction, so bcrypt never
+  runs while the lock is held. Only the hash is bound, only to
+  `password_hash`; `_USER_SELECT` (the one read shape) does not select it.
+- `update_user` receives only the fields the request carried
+  (`UserUpdate.sent()`); a request whose values equal the stored ones writes
+  nothing and no audit row.
+- A new field on a user: add it to `UPDATE_FIELDS`, `_USER_SELECT` /
+  `_user_out`, the rule, and `tests/test_portal_users.py`.
 
 ## Payphone (`routers/payphone.py` + `services/payphone.py`)
 

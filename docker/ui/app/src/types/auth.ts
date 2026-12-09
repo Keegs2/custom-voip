@@ -24,19 +24,49 @@ export interface LoginResponse {
   user: User;
 }
 
-export interface UserCreate {
+export type UserRole = User['role'];
+
+export type UserStatus = 'active' | 'disabled';
+
+/**
+ * A user as the administrator user routes return it (`POST /auth/register`,
+ * `GET|PUT /auth/users…` — docs/PORTAL_USERS_CONTRACT.md U2). Never carries a
+ * password or hash.
+ */
+export interface PortalUser {
+  id: number;
   email: string;
-  password: string;
-  customer_id?: number | null;
-  role?: string;
   name: string;
+  role: UserRole;
+  /** null for a platform administrator, who belongs to no customer. */
+  customer_id: number | null;
+  customer_name: string | null;
+  account_type: User['account_type'];
+  status: string;
+  created_at: string;
+  last_login: string | null;
 }
 
+export interface UserCreate {
+  email: string;
+  name: string;
+  password: string;
+  role: UserRole;
+  /** null for `admin`; an existing customer for `user` / `readonly`. */
+  customer_id: number | null;
+}
+
+/** Only the fields being changed. `customer_id: null` is meaningful (→ admin). */
 export interface UserUpdate {
   email?: string;
-  password?: string;
-  customer_id?: number | null;
-  role?: string;
   name?: string;
-  status?: string;
+  password?: string;
+  role?: UserRole;
+  customer_id?: number | null;
+  status?: UserStatus;
+}
+
+export interface UserDeleted {
+  deleted: boolean;
+  id: number;
 }

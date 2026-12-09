@@ -19,6 +19,7 @@ import { SectionPanel } from './SectionPanel';
 import { AccountOverviewTiles } from './StatTiles';
 import { UsageSection } from './UsageSection';
 import { AccountActions } from './AccountActions';
+import { CustomerUsersSection } from '../../user-detail/components/CustomerUsersSection';
 
 interface AccountDetailViewProps {
   customer: Customer;
@@ -59,6 +60,9 @@ export function AccountDetailView({ customer, onEdit, onDelete }: AccountDetailV
           <span>{tier.cps_limit} CPS</span>
         </div>
       ))}
+
+      {/* Who can sign in to this customer's account, and Add user */}
+      <CustomerUsersSection customer={customer} />
 
       {/* Service sections — each section's internal accent matches its panel */}
       {showRcf && (

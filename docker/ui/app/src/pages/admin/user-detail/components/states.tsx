@@ -1,54 +1,59 @@
-/**
- * Shared loading / error / back presentational states for the User Detail page.
- * All frosted glass, driven by props.
- */
+/** Loading / error / empty states and small shared pieces of the Users area. */
 
-import { GlassPanel } from '../../../../components/glass/GlassCard';
-import { GLASS, hexToRgba } from '../../../../components/glass/glass';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronLeft } from 'lucide-react';
+import { Button } from '../../../../components/ui/Button';
 import { Spinner } from '../../../../components/ui/Spinner';
-import { backButton } from '../styles';
-import { IconChevronLeft } from './icons';
+import type { UserRole } from '../../../../types/auth';
+import { roleLabel } from '../labels';
 
-export function LoadingState({ label, inset = false }: { label: string; inset?: boolean }) {
-  const body = (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, padding: '40px 0', color: GLASS.textMuted, fontSize: '0.875rem' }}>
+export function LoadingState({ label }: { label: string }) {
+  return (
+    <div className="usr-state usr-state--row" role="status">
       <Spinner size="md" />
       <span>{label}</span>
     </div>
   );
-  return inset ? body : <GlassPanel padding="24px">{body}</GlassPanel>;
 }
 
-export function ErrorState({ title, message, inset = false }: { title: string; message: string; inset?: boolean }) {
-  const body = (
-    <div
-      style={{
-        padding: '16px 20px',
-        borderRadius: 12,
-        background: hexToRgba(GLASS.danger, 0.08),
-        border: `1px solid ${hexToRgba(GLASS.danger, 0.22)}`,
-        color: 'var(--t-danger-fg)',
-        fontSize: '0.875rem',
-      }}
-    >
-      <strong style={{ display: 'block', marginBottom: 4 }}>{title}</strong>
-      {message}
+interface ErrorStateProps {
+  message: string;
+  onRetry?: () => void;
+}
+
+export function ErrorState({ message, onRetry }: ErrorStateProps) {
+  return (
+    <div className="usr-state" role="alert">
+      <span>{message}</span>
+      {onRetry && (
+        <Button variant="ghost" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+      )}
     </div>
   );
-  return inset ? body : <GlassPanel padding={0} style={{ background: 'transparent', border: 'none', boxShadow: 'none' }}>{body}</GlassPanel>;
 }
 
-export function BackButton({ label, onClick }: { label: string; onClick: () => void }) {
+export function EmptyState({ children }: { children: ReactNode }) {
+  return <div className="usr-state">{children}</div>;
+}
+
+export function BackLink({ to, label }: { to: string; label: string }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      style={backButton}
-      onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t-accent-text)'; }}
-      onMouseLeave={(e) => { e.currentTarget.style.color = GLASS.accent; }}
-    >
-      <IconChevronLeft />
+    <Link to={to} className="usr-back">
+      <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
       {label}
-    </button>
+    </Link>
   );
+}
+
+export function RoleTag({ role }: { role: UserRole }) {
+  const tone = role === 'admin' ? ' usr-tag--admin' : role === 'user' ? ' usr-tag--user' : '';
+  return <span className={`usr-tag${tone}`}>{roleLabel(role)}</span>;
+}
+
+export function StatusTag({ status }: { status: string }) {
+  const active = status === 'active';
+  return <span className={`usr-tag ${active ? 'usr-tag--ok' : 'usr-tag--off'}`}>{active ? 'Active' : 'Disabled'}</span>;
 }

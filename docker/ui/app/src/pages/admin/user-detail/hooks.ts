@@ -1,169 +1,202 @@
 /**
- * Data + logic layer for the User Detail (360) admin page.
+ * Data + behaviour for the admin Users area.
  *
- * Per the refactor convention (docs/FRONTEND_GLASS_REFACTOR.md) the page and its
- * presentational components stay dumb: ALL data fetching, mutations and the
- * derived edit-form logic live here as hooks. React #310 discipline — every hook
- * is called unconditionally at the top of its hook function, no early returns
- * precede a hook.
+ * Passwords: a typed or generated password is sent with a plain awaited call
+ * and lives only in the calling component's state. It is never given to
+ * React Query (a mutation keeps its variables in the mutation cache), the
+ * URL, storage, a toast or a log.
  */
 
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiRequest } from '../../../api/client';
-import { listUsers } from '../../../api/auth';
-import { listCustomers } from '../../../api/customers';
-import type { Customer, UpdateUserPayload, User360, User360Response, UserRole } from './types';
-import { CUSTOMER_PAGE_SIZE } from './types';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { deleteUser, getUser, listUsers, updateUser } from '../../../api/auth';
+import type { PortalUser, UserStatus } from '../../../types/auth';
+import type { IssuedPassword } from './types';
+import { useAuth } from '../../../contexts/useAuth';
 
-// ── API fns ──────────────────────────────────────────────────────────────────
+const USERS_ROOT = 'portal-users';
 
-async function fetchCustomers(): Promise<Customer[]> {
-  return apiRequest<Customer[]>('GET', '/customers');
-}
-
-async function fetchUser360(userId: number): Promise<User360Response> {
-  return apiRequest<User360Response>('GET', `/search/user/${userId}/360`);
-}
-
-// ── 360 view query ─────────────────────────────────────────────────────────────
-
-export function useUser360(userId: number) {
+/** Every user, or one customer's users. */
+export function useUsers(customerId?: number) {
   return useQuery({
-    queryKey: ['user-360', userId],
-    queryFn: () => fetchUser360(userId),
-    staleTime: 30_000,
-    retry: 1,
+    queryKey: [USERS_ROOT, 'list', customerId ?? 'all'],
+    queryFn: async () => {
+      const users = await listUsers(customerId);
+      return customerId === undefined ? users : users.filter((u) => u.customer_id === customerId);
+    },
   });
 }
 
-// ── All-users query (user lookup panel) ────────────────────────────────────────
-
-export function useAllUsers() {
+export function useUser(userId: number | null) {
   return useQuery({
-    queryKey: ['all-users'],
-    queryFn: listUsers,
-    staleTime: 30_000,
-    retry: 1,
+    queryKey: [USERS_ROOT, 'detail', userId],
+    queryFn: () => getUser(userId as number),
+    enabled: userId !== null,
   });
 }
 
-// ── Customer picker query ──────────────────────────────────────────────────────
+/** Call after any user was created, changed or deleted. */
+export function useRefreshUsers(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: [USERS_ROOT] });
+  }, [queryClient]);
+}
 
-export function useCustomerPickerData(committedSearch: string, offset: number) {
-  return useQuery({
-    queryKey: ['customers-user-picker', { search: committedSearch, offset }],
-    queryFn: () => listCustomers({ search: committedSearch, limit: CUSTOMER_PAGE_SIZE, offset }),
+/** Disable / re-enable and delete: the changes that carry no secret. */
+export function useUserActions(userId: number) {
+  const refresh = useRefreshUsers();
+  const setStatus = useMutation({
+    mutationFn: (status: UserStatus) => updateUser(userId, { status }),
+    onSuccess: refresh,
   });
+  const remove = useMutation({
+    mutationFn: () => deleteUser(userId),
+    onSuccess: refresh,
+  });
+  return { setStatus, remove };
 }
 
-// ── Edit-user form state + save ─────────────────────────────────────────────────
-
-export interface UseEditUserFormArgs {
-  userId: number;
-  user: User360;
-  onSuccess: () => void;
-}
-
-export interface UseEditUserFormResult {
-  name: string; setName: (v: string) => void;
-  email: string; setEmail: (v: string) => void;
-  role: UserRole; setRole: (v: UserRole) => void;
-  status: 'active' | 'disabled'; setStatus: (v: 'active' | 'disabled') => void;
-  customerId: number; setCustomerId: (v: number) => void;
-  password: string; setPassword: (v: string) => void;
-  saving: boolean;
-  banner: { type: 'success' | 'error'; message: string } | null;
-  customers: Customer[];
-  customersLoading: boolean;
-  handleSave: () => Promise<void>;
+export interface UserGuards {
+  isSelf: boolean;
+  isLastAdmin: boolean;
+  /** Why this account's role and status cannot be changed and it cannot be deleted; null when they can. */
+  lockedReason: string | null;
 }
 
 /**
- * Owns the entire edit-user form: field state, the `/customers` lookup for the
- * customer selector, the changed-fields diff, the `PUT /auth/users/:id`
- * mutation, and the success/error banner. Mirrors the original behaviour exactly
- * (only-changed-fields payload, 800ms success delay before closing).
+ * The two guards of contract U1, worked out ahead of the server (which still
+ * enforces them): an administrator cannot delete, disable or change the role
+ * of their own account, and the last active platform administrator cannot be
+ * deleted, disabled or demoted.
  */
-export function useEditUserForm({ userId, user, onSuccess }: UseEditUserFormArgs): UseEditUserFormResult {
-  const [name, setName] = useState(user.name);
-  const [email, setEmail] = useState(user.email);
-  const [role, setRole] = useState<UserRole>(user.role);
-  const [status, setStatus] = useState<'active' | 'disabled'>(
-    user.status === 'suspended' ? 'active' : user.status,
-  );
-  const [customerId, setCustomerId] = useState<number>(user.customer_id);
-  const [password, setPassword] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+export function useUserGuards(target: PortalUser | undefined, allUsers: PortalUser[] | undefined): UserGuards {
+  const { user: me } = useAuth();
+  const isSelf = target !== undefined && me !== null && target.id === me.id;
+  const activeAdmins = (allUsers ?? []).filter((u) => u.role === 'admin' && u.status === 'active');
+  const isLastAdmin =
+    target !== undefined &&
+    target.role === 'admin' &&
+    target.status === 'active' &&
+    activeAdmins.length === 1 &&
+    activeAdmins[0].id === target.id;
 
-  const { data: customersRaw, isLoading: customersLoading } = useQuery({
-    queryKey: ['customers'],
-    queryFn: fetchCustomers,
-    staleTime: 60_000,
-  });
-
-  const customers = [...(customersRaw ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-
-  async function handleSave(): Promise<void> {
-    setSaving(true);
-    setBanner(null);
-
-    // Build payload with only changed fields
-    const payload: UpdateUserPayload = {};
-    if (name.trim() !== user.name) payload.name = name.trim();
-    if (email.trim() !== user.email) payload.email = email.trim();
-    if (role !== user.role) payload.role = role;
-    if (status !== user.status && !(user.status === 'suspended' && status === 'active')) {
-      payload.status = status;
-    }
-    if (customerId !== user.customer_id) payload.customer_id = customerId;
-    if (password.trim().length > 0) payload.password = password.trim();
-
-    // If nothing changed, just close
-    if (Object.keys(payload).length === 0) {
-      onSuccess();
-      return;
-    }
-
-    try {
-      await apiRequest('PUT', `/auth/users/${userId}`, payload);
-      setBanner({ type: 'success', message: 'User updated successfully.' });
-      setSaving(false);
-      // Brief delay so the user sees the success banner before the panel closes
-      setTimeout(onSuccess, 800);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
-      setBanner({ type: 'error', message: msg });
-      setSaving(false);
-    }
+  let lockedReason: string | null = null;
+  if (isSelf) {
+    lockedReason =
+      'This is your own account. You cannot disable it, delete it or change who you are; another administrator can.';
+  } else if (isLastAdmin) {
+    lockedReason =
+      'This is the only active platform administrator. Add another administrator before you disable, delete or change this one.';
   }
-
-  return {
-    name, setName,
-    email, setEmail,
-    role, setRole,
-    status, setStatus,
-    customerId, setCustomerId,
-    password, setPassword,
-    saving,
-    banner,
-    customers,
-    customersLoading,
-    handleSave,
-  };
+  return { isSelf, isLastAdmin, lockedReason };
 }
 
-// ── 360 view edit toggle + invalidation ─────────────────────────────────────────
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function useUser360Editing(userId: number) {
-  const queryClient = useQueryClient();
-  const [isEditing, setIsEditing] = useState(false);
+/**
+ * Focus management for a dialog built on the shared `Modal`: on open, focus
+ * moves to the `[data-autofocus]` element (or the first control); Tab stays
+ * inside the dialog; on close, focus returns to the control that opened it.
+ * `contentRef` is any element inside the dialog.
+ */
+export function useDialogFocus(contentRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const dialog = contentRef.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog) return undefined;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const controls = (): HTMLElement[] => Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
 
-  function handleEditSuccess(): void {
-    setIsEditing(false);
-    void queryClient.invalidateQueries({ queryKey: ['user-360', userId] });
-  }
+    (dialog.querySelector<HTMLElement>('[data-autofocus]') ?? controls()[0])?.focus();
 
-  return { isEditing, setIsEditing, handleEditSuccess };
+    const keepInside = (e: KeyboardEvent): void => {
+      if (e.key !== 'Tab') return;
+      const all = controls();
+      if (all.length === 0) return;
+      const first = all[0];
+      const last = all[all.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !dialog.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !dialog.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    dialog.addEventListener('keydown', keepInside);
+    return () => {
+      dialog.removeEventListener('keydown', keepInside);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [contentRef]);
+}
+
+export type CopyState = 'idle' | 'copied' | 'failed';
+
+/** Copies text to the clipboard and reports the outcome for a few seconds. */
+export function useCopy(onCopied?: () => void): { state: CopyState; copy: (text: string) => void } {
+  const [state, setState] = useState<CopyState>('idle');
+  const timer = useRef(0);
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const copy = useCallback(
+    (text: string) => {
+      const settle = (next: CopyState): void => {
+        setState(next);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setState('idle'), 4000);
+      };
+      if (!navigator.clipboard) {
+        settle('failed');
+        return;
+      }
+      navigator.clipboard.writeText(text).then(
+        () => {
+          settle('copied');
+          onCopied?.();
+        },
+        () => settle('failed'),
+      );
+    },
+    [onCopied],
+  );
+
+  return { state, copy };
+}
+
+export interface IssuedPasswordState {
+  /** The password just set, to show once; null before that. */
+  issued: IssuedPassword | null;
+  /** True after a close was refused because the password had not been copied. */
+  closeWarned: boolean;
+  issue: (issued: IssuedPassword) => void;
+  markCopied: () => void;
+  /** The dialog's close handler (X, Escape, backdrop, Done). */
+  requestClose: () => void;
+}
+
+/**
+ * Holds a just-set password for its show-once panel. Nothing is closed while
+ * a save is in flight, and the first attempt to close before the password
+ * was copied only warns: it cannot be shown again.
+ */
+export function useIssuedPassword(onClose: () => void, saving: boolean): IssuedPasswordState {
+  const [issued, setIssued] = useState<IssuedPassword | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [closeWarned, setCloseWarned] = useState(false);
+
+  const markCopied = useCallback(() => setCopied(true), []);
+  const requestClose = useCallback(() => {
+    if (saving) return;
+    if (issued !== null && !copied && !closeWarned) {
+      setCloseWarned(true);
+      return;
+    }
+    onClose();
+  }, [saving, issued, copied, closeWarned, onClose]);
+
+  return { issued, closeWarned, issue: setIssued, markCopied, requestClose };
 }
