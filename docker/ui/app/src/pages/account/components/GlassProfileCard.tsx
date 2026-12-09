@@ -48,7 +48,7 @@ export function GlassProfileCard({ user, onRefresh, index }: GlassProfileCardPro
           <LabeledField label="Role">
             <ReadOnlyValue value={ROLE_LABELS[user.role]} />
           </LabeledField>
-          <LabeledField label="Customer">
+          <LabeledField label={user.role === 'admin' ? 'Home customer' : 'Customer'}>
             <ReadOnlyValue value={user.customer_name ?? 'None'} />
           </LabeledField>
           <LabeledField label="Last Login">

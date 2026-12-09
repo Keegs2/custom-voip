@@ -22,7 +22,11 @@ const ROLE_OPTIONS: readonly SelectOption<RoleFilter>[] = [
   ...ROLE_CHOICES.map((choice) => ({ value: choice.role, label: `${choice.label}s` })),
 ];
 
-/** "All customers", "Platform administrators" (no customer), then each customer that has users. */
+/**
+ * "All customers", "Platform administrators" (every administrator, with or
+ * without a home customer), then each customer that has users or is an
+ * administrator's home.
+ */
 function customerOptions(users: PortalUser[]): SelectOption<CustomerFilter>[] {
   const names = new Map<number, string>();
   for (const u of users) {
@@ -33,15 +37,15 @@ function customerOptions(users: PortalUser[]): SelectOption<CustomerFilter>[] {
     .map(([id, name]): SelectOption<CustomerFilter> => ({ value: `${id}`, label: name }));
   return [
     { value: 'all', label: 'All customers', pinned: true },
-    { value: 'none', label: 'Platform administrators', hint: 'no customer', pinned: true, divider: customers.length > 0 },
+    { value: 'admins', label: 'Platform administrators', pinned: true, divider: customers.length > 0 },
     ...customers,
   ];
 }
 
 function matches(u: PortalUser, term: string, role: RoleFilter, customer: CustomerFilter): boolean {
   if (role !== 'all' && u.role !== role) return false;
-  if (customer === 'none' && u.customer_id !== null) return false;
-  if (customer !== 'all' && customer !== 'none' && String(u.customer_id) !== customer) return false;
+  if (customer === 'admins' && u.role !== 'admin') return false;
+  if (customer !== 'all' && customer !== 'admins' && String(u.customer_id) !== customer) return false;
   return term === '' || u.name.toLowerCase().includes(term) || u.email.toLowerCase().includes(term);
 }
 

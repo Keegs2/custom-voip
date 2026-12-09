@@ -32,11 +32,16 @@ Nobody edits this file.
   this is a sandbox). Applies wherever an administrator sets a password
   (create and update). A user changing their own password (`PUT /auth/me`) is
   out of scope.
-- **Role and customer**:
-  - `admin` → `customer_id` must be null (a platform administrator belongs to
-    no customer).
+- **Role and customer** (changed 2026-12-09 by
+  `docs/ADMIN_HOME_CUSTOMER_CONTRACT.md` H1):
+  - `admin` → `customer_id` is null **or** an existing customer, the
+    administrator's **home customer**: where their own softphone, chat,
+    meetings, presence, calendar, documents and voicemail live. It changes
+    nothing about what they may see or change.
   - `user` / `readonly` → `customer_id` is required and must be an existing
     customer.
+  - Changing a `user` to `admin` keeps their customer as the home customer
+    unless the request sends `customer_id: null`.
 - **Status**: `active` | `disabled`.
 - **Guards on change and delete**:
   - an administrator cannot delete, disable, or change the role of their own
@@ -54,10 +59,10 @@ fault the detail is `{"code": "<code>", "field": "<field>", "message": "<plain s
 
 | Route | Request | Success | Errors |
 |---|---|---|---|
-| `POST /auth/register` | `{email, name, password, role, customer_id?}` | **201**, the user (shape below) | 422 `invalid_email` / `invalid_name` / `weak_password` / `invalid_role` / `customer_required` / `customer_not_allowed`; 404 `customer_not_found`; 409 `email_taken` |
+| `POST /auth/register` | `{email, name, password, role, customer_id?}` | **201**, the user (shape below) | 422 `invalid_email` / `invalid_name` / `weak_password` / `invalid_role` / `customer_required`; 404 `customer_not_found`; 409 `email_taken` (`customer_not_allowed` is retired) |
 | `GET /auth/users` | optional `?customer_id=<int>` filter | 200, list (shape below), newest first | — |
 | `GET /auth/users/{id}` | — | 200, the user | 404 `user_not_found` |
-| `PUT /auth/users/{id}` | any of `{email, name, password, role, customer_id, status}`; `customer_id: null` is meaningful (send it when changing a user to `admin`) | 200, the user | the create errors, plus 404 `user_not_found`, 409 `cannot_change_self`, 409 `last_admin`, 422 `invalid_status`, 422 `nothing_to_change` |
+| `PUT /auth/users/{id}` | any of `{email, name, password, role, customer_id, status}`; `customer_id: null` is meaningful (it removes an administrator's home customer; send it with `role: "admin"` to make a user an administrator without one) | 200, the user | the create errors, plus 404 `user_not_found`, 409 `cannot_change_self`, 409 `last_admin`, 422 `invalid_status`, 422 `nothing_to_change` |
 | `DELETE /auth/users/{id}` | — | 200 `{"deleted": true, "id": n}` | 404 `user_not_found`, 409 `cannot_change_self`, 409 `last_admin` |
 
 User shape (every route): `{id, email, name, role, customer_id, customer_name,

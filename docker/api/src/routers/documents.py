@@ -77,8 +77,9 @@ class UpdateDocument(BaseModel):
 async def _resolve_customer_id(user: dict, customer_filter: int | None) -> int:
     """Return the customer_id to scope queries to.
 
-    Regular users use their own customer_id. Admins (customer_filter=None)
-    must have a customer_id on their token or we raise 400.
+    The shared library is per customer: a tenant uses their own customer, a
+    platform administrator their home customer. An administrator without a
+    home customer has no library (400).
     """
     customer_id = user.get("customer_id")
     if customer_id is not None:

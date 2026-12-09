@@ -12,7 +12,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Depends, Request
 
 from db import database as db
-from auth.dependencies import get_current_user, customer_has_ucaas
+from auth.dependencies import get_current_user, get_comms_customer, customer_has_ucaas
 from services import sip_credentials
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,11 @@ def _build_ice_servers(user_id: int) -> list[dict]:
 
 
 @router.get("/credentials")
-async def get_webrtc_credentials(request: Request, user: dict = Depends(get_current_user)):
+async def get_webrtc_credentials(
+    request: Request,
+    user: dict = Depends(get_current_user),
+    comms_customer: int | None = Depends(get_comms_customer),
+):
     """Return Verto / WebRTC login credentials for the authenticated user.
 
     Contract C1. The response contains everything the browser softphone needs:
@@ -92,7 +96,11 @@ async def get_webrtc_credentials(request: Request, user: dict = Depends(get_curr
     - ws_url: the FreeSWITCH Verto WebSocket endpoint
     - ice_servers: STUN and optional TURN servers for NAT traversal
 
-    Only the user the extension is linked to receives its credentials.
+    Only the user the extension is linked to receives its credentials, and
+    only for an extension of the customer their softphone belongs to: a
+    tenant's customer, or a platform administrator's home customer. An
+    administrator without a home customer gets the one extension linked to
+    them (``POST /extensions/staff-extension``).
 
     Status codes:
     - 200: credentials returned successfully
@@ -100,14 +108,13 @@ async def get_webrtc_credentials(request: Request, user: dict = Depends(get_curr
     - 404: user has no active extension (chat-only user; show chat, not softphone)
     """
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
     is_admin = user.get("role") == "admin"
 
     # --- Step 1: UCaaS entitlement at the customer level FIRST ---
     # 403 = no UCaaS, frontend hides the entire Communications sidebar. (The
     # router is also mounted behind the require_ucaas gate; this keeps the
     # handler safe on its own.)
-    if not is_admin and not await customer_has_ucaas(customer_id):
+    if not is_admin and not await customer_has_ucaas(comms_customer):
         raise HTTPException(status_code=403, detail="product_not_enabled")
 
     # --- Step 2: Look up the active extension LINKED TO THIS USER ---
@@ -121,7 +128,7 @@ async def get_webrtc_credentials(request: Request, user: dict = Depends(get_curr
              AND ($2::int IS NULL OR e.customer_id = $2::int)
            ORDER BY e.id
            LIMIT 1""",
-        user_id, None if is_admin else customer_id,
+        user_id, comms_customer,
     )
     if not row:
         raise HTTPException(

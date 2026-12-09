@@ -189,7 +189,11 @@ _UPDATE_CASTS = {
 
 
 async def _require_customer_user(user_id: int, customer_id: int) -> None:
-    """``user_id`` must be a user of ``customer_id`` (400 otherwise)."""
+    """The user an extension of ``customer_id`` is linked to must belong to
+    that customer, or be a platform administrator whose home customer it is:
+    in both cases ``users.customer_id`` is the extension's customer (400
+    otherwise). An administrator without a home customer is linked only
+    through ``POST /extensions/staff-extension``."""
     user_row = await db.fetch_one(
         "SELECT id, customer_id FROM users WHERE id = $1::int", user_id
     )
@@ -474,14 +478,15 @@ async def assign_staff_extension(
     """Give the CALLING platform administrator a softphone extension in a
     customer (admin only).
 
-    A platform administrator belongs to no customer, so the normal "the user
-    must belong to the extension's customer" rule can never be met for them.
-    This is the one deliberate exception, and it is narrow: the extension is
-    always linked to the caller (never to another user), and an administrator
-    has at most ONE extension — asking for a different customer moves it there
-    with a new number and a new SIP password. Meetings, chat presence and
-    extension dialling are per customer, so the administrator tests as a member
-    of whichever customer they chose.
+    * An administrator WITHOUT a home customer belongs to no customer, so the
+      normal "the user must belong to the extension's customer" rule can never
+      be met for them. This is the one deliberate exception, and it is narrow:
+      the extension is always linked to the caller (never to another user),
+      and the administrator has at most ONE extension — asking for a different
+      customer moves it there with a new number and a new SIP password.
+    * An administrator WITH a home customer has their softphone in the home
+      customer: this route provisions it there and refuses any other customer
+      (409). The home customer is read from the database, not the token.
 
     Idempotent for the same customer: the existing extension is returned.
     """
@@ -501,10 +506,15 @@ async def assign_staff_extension(
         )
 
     me = await db.fetch_one(
-        "SELECT id, name, email FROM users WHERE id = $1::int", admin_id
+        "SELECT id, name, email, customer_id FROM users WHERE id = $1::int", admin_id
     )
     if not me:
         raise HTTPException(status_code=400, detail="User not found")
+    if me["customer_id"] is not None and me["customer_id"] != body.customer_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Your softphone extension belongs to your home customer",
+        )
     display_name = (me.get("name") or me.get("email") or "Administrator")[:100]
 
     existing = await db.fetch_one(

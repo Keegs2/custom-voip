@@ -1,6 +1,7 @@
 /**
  * CustomerUsersSection — on a customer's page: the people who can sign in to
- * this customer's account, and Add user with this customer already chosen.
+ * this customer's account, the platform administrators whose home customer
+ * it is, and Add user with this customer already chosen.
  */
 
 import { useState } from 'react';
@@ -19,6 +20,8 @@ export function CustomerUsersSection({ customer }: { customer: Customer }) {
   const { data, isLoading, isError, refetch } = useUsers(customer.id);
   const [adding, setAdding] = useState(false);
   const users = data ?? [];
+  const homeAdmins = users.filter((u) => u.role === 'admin').length;
+  const members = users.length - homeAdmins;
 
   return (
     <GlassPanel padding="22px 26px">
@@ -26,7 +29,9 @@ export function CustomerUsersSection({ customer }: { customer: Customer }) {
         <h3 className="usr-head-title">Users</h3>
         {data && (
           <span className="usr-count">
-            {users.length} {users.length === 1 ? 'person' : 'people'} can sign in to this account
+            {members} {members === 1 ? 'person' : 'people'} can sign in to this account
+            {homeAdmins > 0 &&
+              `, and ${homeAdmins} platform ${homeAdmins === 1 ? 'administrator has' : 'administrators have'} it as home`}
           </span>
         )}
         <div className="usr-head-end">

@@ -14,7 +14,6 @@ const FIELD_OF_CODE: Record<string, UserField> = {
   weak_password: 'password',
   invalid_role: 'role',
   customer_required: 'customer_id',
-  customer_not_allowed: 'customer_id',
   customer_not_found: 'customer_id',
 };
 

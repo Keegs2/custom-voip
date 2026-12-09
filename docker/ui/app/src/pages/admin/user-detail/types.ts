@@ -20,8 +20,12 @@ export interface IssuedPassword {
 /** The "who" filter of the Users page. */
 export type RoleFilter = 'all' | UserRole;
 
-/** The customer filter of the Users page: every user, administrators (no customer), or one customer id. */
-export type CustomerFilter = 'all' | 'none' | `${number}`;
+/**
+ * The customer filter of the Users page: every user, the platform
+ * administrators (with or without a home customer), or one customer id (its
+ * users and the administrators whose home it is).
+ */
+export type CustomerFilter = 'all' | 'admins' | `${number}`;
 
 /** A customer the Add user form opens with (from a customer's page). */
 export interface PresetCustomer {

@@ -209,6 +209,24 @@ from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
   - Use `user` only for the PERSON (profile, "is this my message", the
     softphone's own registration, the chat socket).
   - Never test `user.role === 'admin'` in a component: use `isAdmin`.
+- **An administrator may have a home customer**
+  (`docs/ADMIN_HOME_CUSTOMER_CONTRACT.md`): `user.role === 'admin'` with
+  `user.customer_id` set. `customer_name`, `account_type` and the product
+  flags then describe the home customer, which is only where the
+  administrator's own softphone, chat, meetings, calendar, documents and
+  voicemail live. Powers come from the role:
+  - **Never read `customer_id == null` as "is an administrator"**, and never
+    read `customer_id != null` as "is a tenant". Use `isAdmin` /
+    `isActualAdmin`.
+  - Page scope stays `isAdmin ? adminSelectedCustomer : effectiveUser?.customer_id`:
+    an administrator's pages start on "all customers" with or without a home.
+  - Personal comms surfaces (the softphone directory, new-conversation
+    directory) pass `effectiveUser?.customer_id`, which is the home customer
+    for such an administrator and undefined for one without.
+  - Customer view replaces the role, the customer and every product flag in
+    `effectiveUser`, so nothing of the home customer shows through a preview.
+  - Where the customer is shown for the person (sidebar footer, My Account,
+    the Users area) an administrator's is labelled "home".
 
 ### 401 handling — `src/api/client.ts`
 
@@ -225,7 +243,9 @@ function. A wrong CURRENT password on `PUT /auth/me` is a 400, not a 401.
 `voicemailEntitled`, `botsEntitled`, `payphoneEntitled` (administrators only), `billingEntitled`,
 `callQualityEntitled` — each
 `(user, isAdmin) => boolean`, mirroring the server's product gates (403
-`product_not_enabled`; admins exempt) — and **`canWrite(user)`** (false for
+`product_not_enabled`; admins exempt, with or without a home customer: every
+predicate tests `isAdmin` first, and "tenant" means a non-admin role with a
+customer) — and **`canWrite(user)`** (false for
 `readonly`). They are called with `effectiveUser` + `isAdmin` by:
 
 - the route guard `<RequireProduct entitled={…}>` (`components/auth/RequireProduct.tsx`),
@@ -886,8 +906,25 @@ user form with the customer already chosen.
 - **Plain words, never role names.** `labels.ts` is the one place that turns
   `admin` / `user` / `readonly` into "Platform administrator", "Customer
   user", "Read-only customer user" and their meanings. Choosing Platform
-  administrator shows a warning; `admin` is always sent with
-  `customer_id: null`, the other two with a customer.
+  administrator shows a warning; the two customer kinds are sent with a
+  customer.
+- **Home customer** (`docs/ADMIN_HOME_CUSTOMER_CONTRACT.md`): a platform
+  administrator may have one. `CustomerField` with `home` is the optional
+  picker ("No home customer" + every customer, help text `HOME_CUSTOMER_HELP`).
+  - Add user: its own state, none by default (the customer of the page when
+    opened from a customer's page); `admin` is sent with that id or `null`.
+  - Edit user: one customer value for both kinds, so a customer user made an
+    administrator keeps their customer as the home unless it is cleared;
+    `customer_id` is sent only when it changed (`null` = no home).
+  - Shown as "home: <customer>" (`homeLabel`) in the Users table's Customer
+    column, beside the kind on the user page and in a customer's Users
+    section, which lists the administrators whose home it is. The Users
+    page's "Platform administrators" filter is by role; a customer filter
+    includes the administrators whose home it is.
+  - Extensions: Auto-provision on the customer's page covers every user whose
+    `customer_id` is that customer, administrators with that home included.
+    "Use my softphone here" (`POST /extensions/staff-extension`) is hidden on
+    other customers' pages for an administrator who has a home customer.
 - **Passwords never leave component state.** Create and set-password are
   plain awaited calls, NOT `useMutation` (a mutation keeps its variables in
   the mutation cache). The password is never put in a query, the URL,

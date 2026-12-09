@@ -610,7 +610,14 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
   // The footer is the PERSON signed in (never the previewed customer).
   const displayName  = user?.name || user?.email?.split('@')[0] || '';
   const displayEmail = user?.email ?? '';
-  const contextLabel = user?.customer_name ?? null;
+  // An administrator's customer is only their home (softphone, chat,
+  // meetings), so it is labelled as such and never reads as their account.
+  const contextLabel =
+    user?.customer_name == null
+      ? null
+      : isActualAdmin
+        ? `Home: ${user.customer_name}`
+        : user.customer_name;
 
   const handleLogout = () => {
     setPickingCustomer(false);

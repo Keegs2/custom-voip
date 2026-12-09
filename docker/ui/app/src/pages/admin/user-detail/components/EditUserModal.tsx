@@ -3,6 +3,11 @@
  * user and customer). Only what changed is sent. The kind is locked, with
  * the reason shown, on the administrator's own account and on the last
  * active platform administrator.
+ *
+ * One customer value serves both kinds: for a customer user it is their
+ * customer (required), for a platform administrator their home customer
+ * (optional). Changing the kind keeps it on screen, so a customer user made
+ * an administrator keeps their customer as the home unless it is cleared.
  */
 
 import { useId, useRef, useState, type FormEvent } from 'react';
@@ -10,6 +15,7 @@ import { updateUser } from '../../../../api/auth';
 import { Button } from '../../../../components/ui/Button';
 import { Modal } from '../../../../components/ui/Modal';
 import { useToast } from '../../../../components/ui/useToast';
+import { useAuth } from '../../../../contexts/useAuth';
 import type { PortalUser, UserRole, UserUpdate } from '../../../../types/auth';
 import { formFailure, type FormFailure } from '../errors';
 import { useDialogFocus, useRefreshUsers } from '../hooks';
@@ -35,6 +41,7 @@ export function EditUserModal({ user, lockedReason, onClose }: EditUserModalProp
   const contentRef = useRef<HTMLDivElement>(null);
   const refreshUsers = useRefreshUsers();
   const { toastOk } = useToast();
+  const { user: me } = useAuth();
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
   const [role, setRole] = useState<UserRole>(user.role);
@@ -73,14 +80,13 @@ export function EditUserModal({ user, lockedReason, onClose }: EditUserModalProp
     if (failure.fields[field] || failure.form) setFailure(NO_FAILURE);
   }
 
-  /** Only what differs from the saved user. A platform administrator has no customer. */
+  /** Only what differs from the saved user. `customer_id: null` = an administrator with no home customer. */
   function changes(): UserUpdate {
     const update: UserUpdate = {};
-    const nextCustomer = role === 'admin' ? null : customerId;
     if (name.trim() !== user.name) update.name = name.trim();
     if (email.trim().toLowerCase() !== user.email.toLowerCase()) update.email = email.trim().toLowerCase();
     if (role !== user.role) update.role = role;
-    if (nextCustomer !== user.customer_id) update.customer_id = nextCustomer;
+    if (customerId !== user.customer_id) update.customer_id = customerId;
     return update;
   }
 
@@ -103,7 +109,13 @@ export function EditUserModal({ user, lockedReason, onClose }: EditUserModalProp
     try {
       const saved = await updateUser(user.id, update);
       refreshUsers();
-      toastOk(`Saved the changes to ${saved.name}.`);
+      // The session in use was issued for the previous home customer.
+      const ownHomeChanged = saved.id === me?.id && update.customer_id !== undefined;
+      toastOk(
+        ownHomeChanged
+          ? 'Saved. Sign out and sign in again for your new home customer to take effect.'
+          : `Saved the changes to ${saved.name}.`,
+      );
       onClose();
     } catch (err) {
       const next = formFailure(err, FIELD_ORDER);
@@ -174,17 +186,16 @@ export function EditUserModal({ user, lockedReason, onClose }: EditUserModalProp
               edited('role');
             }}
           />
-          {role !== 'admin' && (
-            <CustomerField
-              id={fieldId.customer_id}
-              value={customerId}
-              error={errors.customer_id}
-              onChange={(v) => {
-                setCustomerId(v);
-                edited('customer_id');
-              }}
-            />
-          )}
+          <CustomerField
+            home={role === 'admin'}
+            id={fieldId.customer_id}
+            value={customerId}
+            error={errors.customer_id}
+            onChange={(v) => {
+              setCustomerId(v);
+              edited('customer_id');
+            }}
+          />
           <FormError message={failure.form} />
         </form>
       </div>

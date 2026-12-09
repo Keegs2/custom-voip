@@ -44,7 +44,9 @@ RECORDING_URL_TTL = int(os.getenv("RECORDING_URL_TTL", "3600"))
 
 class ConferenceCreate(BaseModel):
     name: str
-    customer_id: Optional[int] = None  # Required for admin users (no implicit customer)
+    # Platform administrators only: the room's customer. Defaults to their
+    # home customer; required when they have none. Ignored for tenants.
+    customer_id: Optional[int] = None
     pin: Optional[str] = None
     moderator_pin: Optional[str] = None
     max_members: int = 50

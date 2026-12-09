@@ -34,6 +34,10 @@ export function AddUserModal({ presetCustomer, onClose }: AddUserModalProps) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRole>('user');
   const [customerId, setCustomerId] = useState<number | null>(presetCustomer?.id ?? null);
+  // A platform administrator's optional home customer. Kept apart from the
+  // customer of a customer user, so a customer picked for one kind is never
+  // carried over to the other unseen.
+  const [homeCustomerId, setHomeCustomerId] = useState<number | null>(presetCustomer?.id ?? null);
   const [password, setPassword] = useState('');
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -91,7 +95,7 @@ export function AddUserModal({ presetCustomer, onClose }: AddUserModalProps) {
         email: email.trim().toLowerCase(),
         password,
         role,
-        customer_id: role === 'admin' ? null : customerId,
+        customer_id: role === 'admin' ? homeCustomerId : customerId,
       });
       refreshUsers();
       issue({ name: created.name, email: created.email, password });
@@ -178,7 +182,18 @@ export function AddUserModal({ presetCustomer, onClose }: AddUserModalProps) {
                 edited('role');
               }}
             />
-            {role !== 'admin' && (
+            {role === 'admin' ? (
+              <CustomerField
+                home
+                id={fieldId.customer_id}
+                value={homeCustomerId}
+                error={errors.customer_id}
+                onChange={(v) => {
+                  setHomeCustomerId(v);
+                  edited('customer_id');
+                }}
+              />
+            ) : (
               <CustomerField
                 id={fieldId.customer_id}
                 value={customerId}

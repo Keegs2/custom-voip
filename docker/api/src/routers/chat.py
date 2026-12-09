@@ -18,7 +18,7 @@ from pydantic import BaseModel, field_validator
 
 from db import database as db
 from db.redis_client import get_client
-from auth.dependencies import get_current_user
+from auth.dependencies import get_current_user, get_comms_customer
 from services import storage
 from services import envelope_crypto as ec
 from services.upload_security import (
@@ -101,11 +101,16 @@ async def _verify_participant(conversation_id: int, user_id: int) -> dict:
     return dict(row)
 
 
-async def _verify_conversation_customer(conversation_id: int, customer_id: int, user_id: int) -> dict:
-    """Verify the conversation belongs to the user's customer. Returns row.
+async def _verify_conversation_customer(
+    conversation_id: int, customer_id: Optional[int], user_id: int
+) -> dict:
+    """Verify the conversation belongs to the caller's chat customer
+    (``get_comms_customer``: a tenant's customer or a platform administrator's
+    home customer). Returns row.
 
-    For admin users (customer_id is None), customer_id check is skipped and
-    access is granted based on participant membership instead.
+    ``customer_id`` is None only for a platform administrator without a home
+    customer: the customer check is skipped and access is granted on
+    participant membership instead.
     """
     row = await db.fetch_one(
         "SELECT id, customer_id, type, name, created_by, created_at, updated_at "
@@ -115,7 +120,7 @@ async def _verify_conversation_customer(conversation_id: int, customer_id: int, 
     if not row:
         raise HTTPException(status_code=404, detail="Conversation not found")
     if customer_id is None:
-        # Admin: verify via participant membership instead of customer_id
+        # Administrator without a home customer: participant membership.
         await _verify_participant(conversation_id, user_id)
     elif row["customer_id"] != customer_id:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -256,14 +261,17 @@ async def _decrypt_message_row(d: dict, conversation_id: int,
 # ---------------------------------------------------------------------------
 
 @router.get("/conversations")
-async def list_conversations(user: dict = Depends(get_current_user)):
+async def list_conversations(
+    user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
+):
     """List conversations the caller participates in, with last message
     preview and unread count, sorted by most recent activity."""
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
-    # Build query: admins see all conversations they participate in (no
-    # customer_id filter); regular users are additionally scoped to their tenant.
+    # A tenant, and an administrator with a home customer, see the
+    # conversations of that customer they take part in. An administrator
+    # without a home customer sees every conversation they take part in.
     customer_filter = "AND c.customer_id = $2" if customer_id is not None else ""
     query_params = [user_id, customer_id] if customer_id is not None else [user_id]
 
@@ -366,14 +374,17 @@ async def _decrypt_preview(message_id: int, conversation_id: int, cache: dict):
 
 
 @router.post("/conversations", status_code=201)
-async def create_conversation(body: CreateConversation, user: dict = Depends(get_current_user)):
+async def create_conversation(
+    body: CreateConversation,
+    user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
+):
     """Create a new conversation.
 
     For direct type: if a 1:1 conversation already exists between the
     two users within the same customer, return the existing one instead.
     """
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
     participant_ids = list(set(body.participant_user_ids))
 
@@ -390,7 +401,8 @@ async def create_conversation(body: CreateConversation, user: dict = Depends(get
             raise HTTPException(status_code=400, detail=f"User {pid} not found")
 
     if customer_id is not None:
-        # Non-admin: all participants must belong to the caller's customer
+        # A tenant, or an administrator with a home customer: every
+        # participant must belong to that customer.
         for pid in participant_ids:
             if participant_customers[pid] != customer_id:
                 raise HTTPException(
@@ -398,7 +410,8 @@ async def create_conversation(body: CreateConversation, user: dict = Depends(get
                     detail="Cannot create conversation with users from other organizations",
                 )
     else:
-        # Admin: derive customer_id from first participant, verify all share it
+        # Administrator without a home customer: the conversation belongs to
+        # the first participant's customer, and all must share it.
         first_cust = participant_customers.get(participant_ids[0])
         if not first_cust:
             raise HTTPException(
@@ -491,13 +504,15 @@ async def create_conversation(body: CreateConversation, user: dict = Depends(get
 
 
 @router.get("/conversations/{conversation_id}")
-async def get_conversation(conversation_id: int, user: dict = Depends(get_current_user)):
+async def get_conversation(
+    conversation_id: int,
+    user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
+):
     """Get conversation details including participant list."""
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
     conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
-    # For non-admin users, still verify participant membership explicitly
     if customer_id is not None:
         await _verify_participant(conversation_id, user_id)
 
@@ -525,12 +540,15 @@ async def get_conversation(conversation_id: int, user: dict = Depends(get_curren
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
-async def delete_conversation(conversation_id: int, user: dict = Depends(get_current_user)):
+async def delete_conversation(
+    conversation_id: int,
+    user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
+):
     """Delete a conversation. Owner only."""
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
-    await _verify_conversation_customer(conversation_id, customer_id, user_id)
+    conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
     part = await _verify_participant(conversation_id, user_id)
 
     if part["role"] != "owner":
@@ -540,7 +558,7 @@ async def delete_conversation(conversation_id: int, user: dict = Depends(get_cur
 
     await _publish_event("conversation_deleted", {
         "conversation_id": conversation_id,
-        "customer_id": customer_id,
+        "customer_id": conv["customer_id"],
     })
 
 
@@ -554,10 +572,10 @@ async def list_messages(
     before_id: Optional[int] = Query(None, description="Cursor: return messages with id < this value"),
     limit: int = Query(50, ge=1, le=100),
     user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
 ):
     """Paginated message listing, newest first. Uses cursor-based pagination."""
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
     conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
     if customer_id is not None:
@@ -603,10 +621,10 @@ async def send_message(
     conversation_id: int,
     body: SendMessage,
     user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
 ):
     """Send a message to a conversation."""
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
     conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
     if customer_id is not None:
@@ -672,7 +690,7 @@ async def send_message(
 
     await _publish_event("new_message", {
         "conversation_id": conversation_id,
-        "customer_id": customer_id,
+        "customer_id": conv["customer_id"],
         "participant_user_ids": participant_ids,
         "message": result,
     })
@@ -686,10 +704,10 @@ async def edit_message(
     message_id: int,
     body: EditMessage,
     user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
 ):
     """Edit a message. Only the original sender can edit."""
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
     conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
     if customer_id is not None:
@@ -746,7 +764,7 @@ async def edit_message(
 
     await _publish_event("message_edited", {
         "conversation_id": conversation_id,
-        "customer_id": customer_id,
+        "customer_id": conv["customer_id"],
         "participant_user_ids": participant_ids,
         "message": result,
     })
@@ -759,6 +777,7 @@ async def edit_message_by_id(
     message_id: int,
     body: EditMessage,
     user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
 ):
     """Edit a message by its id (contract C6: ``PUT /chat/messages/{id}``).
 
@@ -771,7 +790,7 @@ async def edit_message_by_id(
     if not row:
         raise HTTPException(status_code=404, detail="Message not found")
     try:
-        return await edit_message(row["conversation_id"], message_id, body, user)
+        return await edit_message(row["conversation_id"], message_id, body, user, customer_id)
     except HTTPException as exc:
         if exc.status_code == 403 and exc.detail == "Not a participant in this conversation":
             raise HTTPException(status_code=404, detail="Message not found")
@@ -785,12 +804,13 @@ async def delete_message(
     conversation_id: int,
     message_id: int,
     user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
 ):
-    """Soft-delete a message. Sender, conversation owner, or admin can delete."""
+    """Soft-delete a message. The sender, or the conversation's owner or
+    admin participant (``chat_participants.role``), can delete."""
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
-    await _verify_conversation_customer(conversation_id, customer_id, user_id)
+    conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
     part = await _verify_participant(conversation_id, user_id)
 
     msg = await db.fetch_one(
@@ -820,7 +840,7 @@ async def delete_message(
 
     await _publish_event("message_deleted", {
         "conversation_id": conversation_id,
-        "customer_id": customer_id,
+        "customer_id": conv["customer_id"],
         "participant_user_ids": participant_ids,
         "message_id": message_id,
     })
@@ -831,12 +851,15 @@ async def delete_message(
 # ---------------------------------------------------------------------------
 
 @router.put("/conversations/{conversation_id}/read")
-async def mark_read(conversation_id: int, user: dict = Depends(get_current_user)):
+async def mark_read(
+    conversation_id: int,
+    user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
+):
     """Mark conversation as read up to the latest message."""
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
-    await _verify_conversation_customer(conversation_id, customer_id, user_id)
+    conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
     if customer_id is not None:
         await _verify_participant(conversation_id, user_id)
 
@@ -866,7 +889,7 @@ async def mark_read(conversation_id: int, user: dict = Depends(get_current_user)
 
     await _publish_event("read_receipt", {
         "conversation_id": conversation_id,
-        "customer_id": customer_id,
+        "customer_id": conv["customer_id"],
         "participant_user_ids": participant_ids,
         "user_id": user_id,
         "last_read_message_id": latest["id"],
@@ -880,15 +903,18 @@ async def mark_read(conversation_id: int, user: dict = Depends(get_current_user)
 # ---------------------------------------------------------------------------
 
 @router.post("/conversations/{conversation_id}/typing", status_code=204)
-async def typing_indicator(conversation_id: int, user: dict = Depends(get_current_user)):
+async def typing_indicator(
+    conversation_id: int,
+    user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
+):
     """Signal that the caller is typing in a conversation.
 
     Sets a Redis key with 5-second TTL and publishes a typing event.
     """
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
-    await _verify_conversation_customer(conversation_id, customer_id, user_id)
+    conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
     if customer_id is not None:
         await _verify_participant(conversation_id, user_id)
 
@@ -911,7 +937,7 @@ async def typing_indicator(conversation_id: int, user: dict = Depends(get_curren
         payload = orjson.dumps({
             "type": "typing",
             "conversation_id": conversation_id,
-            "customer_id": customer_id,
+            "customer_id": conv["customer_id"],
             "participant_user_ids": participant_ids,
             "user_id": user_id,
             "user_name": sender["name"] if sender else None,
@@ -926,8 +952,12 @@ async def typing_indicator(conversation_id: int, user: dict = Depends(get_curren
 # ---------------------------------------------------------------------------
 
 @router.get("/unread")
-async def total_unread(user: dict = Depends(get_current_user)):
-    """Total unread message count across all of the caller's conversations."""
+async def total_unread(
+    user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
+):
+    """Total unread message count across the conversations the caller sees
+    in ``GET /conversations`` (the same customer scope)."""
     user_id = int(user["sub"])
 
     row = await db.fetch_one(
@@ -936,16 +966,18 @@ async def total_unread(user: dict = Depends(get_current_user)):
         FROM (
             SELECT COUNT(*) AS cnt
             FROM chat_participants cp
+            JOIN chat_conversations c ON c.id = cp.conversation_id
             JOIN chat_messages m
               ON m.conversation_id = cp.conversation_id
              AND m.id > COALESCE(cp.last_read_message_id, 0)
              AND m.deleted_at IS NULL
              AND m.sender_id != cp.user_id
-            WHERE cp.user_id = $1
+            WHERE cp.user_id = $1::int
+              AND ($2::int IS NULL OR c.customer_id = $2::int)
             GROUP BY cp.conversation_id
         ) sub
         """,
-        user_id,
+        user_id, customer_id,
     )
     return {"total_unread": row["total_unread"] if row else 0}
 
@@ -960,6 +992,7 @@ async def upload_file(
     conversation_id: int = Query(..., description="Conversation to attach the file to"),
     message_id: Optional[int] = Query(None, description="Message to attach the file to"),
     user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
 ):
     """Upload a file for a chat conversation.
 
@@ -967,7 +1000,6 @@ async def upload_file(
     If message_id is provided, links the attachment to that message.
     """
     user_id = int(user["sub"])
-    customer_id = user.get("customer_id")
 
     conv = await _verify_conversation_customer(conversation_id, customer_id, user_id)
     if customer_id is not None:
@@ -1060,22 +1092,29 @@ async def upload_file(
 
 
 @router.get("/files/{attachment_id}")
-async def serve_file(attachment_id: int, user: dict = Depends(get_current_user)):
+async def serve_file(
+    attachment_id: int,
+    user: dict = Depends(get_current_user),
+    customer_id: int | None = Depends(get_comms_customer),
+):
     """Serve an uploaded file. Verifies the caller is a participant in the
-    attachment's conversation."""
+    attachment's conversation and that the conversation is in the caller's
+    chat customer; a file the caller cannot see is 404."""
     user_id = int(user["sub"])
 
     row = await db.fetch_one(
         """
         SELECT a.id, a.filename, a.mime_type, a.storage_path,
-               m.conversation_id
+               m.conversation_id, c.customer_id AS conversation_customer_id
         FROM chat_attachments a
         JOIN chat_messages m ON m.id = a.message_id
+        JOIN chat_conversations c ON c.id = m.conversation_id
         WHERE a.id = $1
         """,
         attachment_id,
     )
-    if not row:
+    if not row or (customer_id is not None
+                   and row["conversation_customer_id"] != customer_id):
         raise HTTPException(status_code=404, detail="Attachment not found")
 
     await _verify_participant(row["conversation_id"], user_id)

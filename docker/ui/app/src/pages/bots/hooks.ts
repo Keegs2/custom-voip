@@ -30,8 +30,10 @@ import { asDeveloper, withDefaults } from './values';
 export const BOTS_ROOT = 'bots';
 
 export function useBotKeys() {
-  const { user, effectiveUser } = useAuth();
-  const scope = `${user?.id ?? 'anon'}:${effectiveUser?.customer_id ?? 'staff'}`;
+  const { user, effectiveUser, isAdmin } = useAuth();
+  // 'staff' is the administrator's own scope (every customer), whether or not
+  // they have a home customer; a customer id is a tenant or customer view.
+  const scope = `${user?.id ?? 'anon'}:${isAdmin ? 'staff' : (effectiveUser?.customer_id ?? 'none')}`;
   return useMemo(() => {
     const root = [BOTS_ROOT, scope] as const;
     return {

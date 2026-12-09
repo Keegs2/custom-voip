@@ -31,7 +31,10 @@ interface CreateRoomModalProps {
 export function CreateRoomModal({ onClose, onCreate }: CreateRoomModalProps) {
   // Customer-view aware: in customer view the room is created for the
   // previewed customer, with no customer picker (as that customer sees it).
-  const { isAdmin, isActualAdmin, effectiveUser } = useAuth();
+  const { user, isAdmin, isActualAdmin, effectiveUser } = useAuth();
+  // An administrator's own meetings live in their home customer, so the
+  // picker starts there when they have one.
+  const homeCustomerId = user?.customer_id ?? null;
 
   const [name, setName] = useState('');
   const [maxMembers, setMaxMembers] = useState(25);
@@ -52,11 +55,12 @@ export function CreateRoomModal({ onClose, onCreate }: CreateRoomModalProps) {
     listCustomers({ limit: 500, status: 'active' })
       .then(({ items }) => {
         setCustomers(items);
-        if (items.length > 0) setSelectedCustomerId(items[0].id);
+        const home = items.find((c) => c.id === homeCustomerId);
+        if (items.length > 0) setSelectedCustomerId((home ?? items[0]).id);
       })
       .catch(() => setError('Failed to load customer list'))
       .finally(() => setCustomersLoading(false));
-  }, [isAdmin]);
+  }, [isAdmin, homeCustomerId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -6,10 +6,10 @@
 
 import { useState, type HTMLInputAutoCompleteAttribute, type ReactNode } from 'react';
 import { Button } from '../../../../components/ui/Button';
-import { Select } from '../../../../components/ui/Select';
+import { Select, type SelectOption } from '../../../../components/ui/Select';
 import { useCustomerOptions } from '../../../../components/useCustomerOptions';
 import type { UserRole } from '../../../../types/auth';
-import { ADMIN_WARNING, ROLE_CHOICES } from '../labels';
+import { ADMIN_WARNING, HOME_CUSTOMER_HELP, ROLE_CHOICES } from '../labels';
 import { PASSWORD_MAX, PASSWORD_MIN, generatePassword } from '../rules';
 import { useCopy } from '../hooks';
 
@@ -127,43 +127,55 @@ export function WhoField({ id, value, onChange, error, lockedReason }: WhoFieldP
   );
 }
 
+/** The Select value that stands for "no home customer". */
+const NO_HOME = 'none';
+
 interface CustomerFieldProps {
   id: string;
   value: number | null;
-  onChange: (customerId: number) => void;
+  /** null only from the home picker ("No home customer"). */
+  onChange: (customerId: number | null) => void;
   error?: string;
+  /**
+   * The optional home customer of a platform administrator. Without it, the
+   * field is the required customer of a customer user.
+   */
+  home?: boolean;
 }
 
-export function CustomerField({ id, value, onChange, error }: CustomerFieldProps) {
+export function CustomerField({ id, value, onChange, error, home = false }: CustomerFieldProps) {
   const { customers, isLoading, isError } = useCustomerOptions(true);
-  const options = customers.map((c) => ({
+  const customerOptions: SelectOption[] = customers.map((c) => ({
     value: String(c.id),
     label: c.name,
     hint: c.status === 'active' ? undefined : c.status,
   }));
+  const options: SelectOption[] = home
+    ? [{ value: NO_HOME, label: 'No home customer', pinned: true, divider: customerOptions.length > 0 }, ...customerOptions]
+    : customerOptions;
   const none = !isLoading && !isError && customers.length === 0;
 
-  let help: ReactNode = 'They will see and work in this customer’s account only.';
+  let help: ReactNode = home ? HOME_CUSTOMER_HELP : 'They will see and work in this customer’s account only.';
   if (isError) help = 'The customer list did not load. Close this and try again.';
-  else if (none) help = 'There are no customers yet. Add a customer first, or make this person a platform administrator.';
+  else if (none && !home) help = 'There are no customers yet. Add a customer first, or make this person a platform administrator.';
 
   return (
     <div className="usr-field">
       <label className="usr-label" htmlFor={id}>
-        Customer
+        {home ? 'Home customer' : 'Customer'}
       </label>
       <Select
         id={id}
         className="ui-select-default usr-select"
-        value={value === null ? '' : String(value)}
-        onChange={(next) => onChange(Number(next))}
+        value={value === null ? (home ? NO_HOME : '') : String(value)}
+        onChange={(next) => onChange(next === NO_HOME ? null : Number(next))}
         options={options}
         placeholder={isLoading ? 'Loading customers…' : 'Choose a customer…'}
         searchPlaceholder="Search customers…"
         emptyText="No customers match"
         loading={isLoading}
         invalid={Boolean(error)}
-        required
+        required={!home}
         aria-describedby={describedBy(`${id}-help`, error && `${id}-error`)}
       />
       <p id={`${id}-help`} className="usr-help">

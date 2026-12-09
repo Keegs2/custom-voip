@@ -1,4 +1,5 @@
-"""Portal user management (contract: docs/PORTAL_USERS_CONTRACT.md U1, U2).
+"""Portal user management (contract: docs/PORTAL_USERS_CONTRACT.md U1, U2;
+docs/ADMIN_HOME_CUSTOMER_CONTRACT.md H1).
 
 What a platform administrator may do to user accounts through
 ``/auth/register`` and ``/auth/users``: the field rules, the role / customer
@@ -136,24 +137,41 @@ def check_status(value: Any) -> str:
 
 
 async def _check_role_and_customer(conn, role: str, customer_id: Any) -> None:
-    """The role / customer rule for the record as it will be stored."""
+    """The role / customer rule for the record as it will be stored.
+
+    ``user`` / ``readonly`` need an existing customer. ``admin`` may have none,
+    or an existing customer as their home customer: where their own softphone,
+    chat and meetings live. It gives them no less power over other customers.
+    """
+    is_id = isinstance(customer_id, int) and not isinstance(customer_id, bool)
     if role == "admin":
-        if customer_id is not None:
-            raise problem(
-                422, "customer_not_allowed",
-                "A platform administrator belongs to no customer.", "customer_id",
-            )
-        return
-    if isinstance(customer_id, bool) or not isinstance(customer_id, int):
+        if customer_id is None:
+            return
+    elif not is_id:
         raise problem(
             422, "customer_required",
             "Choose the customer this user belongs to.", "customer_id",
         )
-    exists = _in_int4(customer_id) and await conn.fetchval(
+    exists = is_id and _in_int4(customer_id) and await conn.fetchval(
         "SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1::int)", customer_id
     )
     if not exists:
         raise _customer_not_found()
+
+
+async def _unlink_foreign_extensions(conn, user_id: int, customer_id: int) -> int:
+    """Unlink the user from extensions of any customer but ``customer_id``.
+
+    An extension is linked only to a user of its own customer (or an
+    administrator whose home customer it is), so a user who moves to another
+    customer leaves the old customer's extensions behind. Returns the count.
+    """
+    status = await conn.execute(
+        "UPDATE extensions SET user_id = NULL "
+        "WHERE user_id = $1::int AND customer_id <> $2::int",
+        user_id, customer_id,
+    )
+    return int(status.rsplit(" ", 1)[-1])
 
 
 def _customer_not_found() -> HTTPException:
@@ -392,6 +410,11 @@ async def update_user(user_id: int, sent: Mapping[str, Any], *, actor: Mapping,
                             k: {"from": current[k], "to": v} for k, v in sorted(changed.items())
                         },
                     }
+                    if changed.get("customer_id") is not None:
+                        unlinked = await _unlink_foreign_extensions(
+                            conn, user_id, changed["customer_id"])
+                        if unlinked:
+                            detail["extensions_unlinked"] = unlinked
                     await _audit(conn, "user_update", actor=actor, user_id=user_id,
                                  detail=detail, ip=ip)
                 row = await conn.fetchrow(_USER_SELECT + " WHERE u.id = $1::int", user_id)

@@ -14,7 +14,10 @@
  *   | Voicemail                       | `voicemail_enabled`, or UCaaS                 |
  *   | Build-a-Bot                     | `bots_enabled`                                |
  *
- * Admins are exempt from every product gate.
+ * Admins are exempt from every product gate, with or without a home customer
+ * (docs/ADMIN_HOME_CUSTOMER_CONTRACT.md): the role decides, never
+ * `customer_id`. An administrator's `account_type` and product flags describe
+ * their home customer and are never consulted while `isAdmin` is true.
  *
  * Every predicate takes `(user, isAdmin)`:
  *   • `user`    — the identity whose surface is being decided. Pass
@@ -89,9 +92,13 @@ export function payphoneEntitled(_user: User | null, isAdmin: boolean): boolean 
 
 /* ─── Account-wide surfaces ──────────────────────────────── */
 
-/** True for an account that belongs to a customer (every tenant user). */
+/**
+ * True for a customer's own user. A platform administrator is never a tenant,
+ * even with a home customer: their `customer_id` is only where their own
+ * softphone, chat and meetings live.
+ */
 function isTenant(user: User | null): boolean {
-  return user != null && user.customer_id != null;
+  return user != null && user.role !== 'admin' && user.customer_id != null;
 }
 
 /**

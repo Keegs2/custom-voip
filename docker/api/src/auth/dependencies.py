@@ -4,7 +4,12 @@ FastAPI dependency functions for authentication and authorization.
 Contract: docs/UNIFIED_REMEDIATION_CONTRACTS.md C5.
 
 * ``get_current_user`` / ``require_admin`` / ``get_customer_filter`` — session
-  and tenant scope (unchanged semantics).
+  and tenant scope. Administrator power comes from the ROLE only: a platform
+  administrator may have a home customer (``customer_id`` set on an ``admin``
+  token, docs/ADMIN_HOME_CUSTOMER_CONTRACT.md) and is still unfiltered.
+* ``get_comms_customer`` — the customer the caller's own unified-comms life
+  (softphone, chat, presence, documents) is in: a tenant's customer, or an
+  administrator's home customer.
 * ``require_writer`` — 403 for ``readonly`` (and any unknown role) on mutating
   routes. ``mutations_require_writer`` is the router-level form: it applies the
   same rule to every POST/PUT/PATCH/DELETE of a router except the short,
@@ -140,7 +145,8 @@ async def mutations_require_writer(request: Request) -> None:
 async def get_customer_filter(request: Request) -> int | None:
     """
     Return the customer_id the current user is scoped to.
-    Admins get None (no filter, can see everything).
+    Admins get None (no filter, can see everything), whether or not they have
+    a home customer: the role decides, never the presence of a customer.
     Regular users get their customer_id for row-level filtering.
 
     SECURITY (HIGH-4): fails CLOSED. A non-admin whose JWT has a missing/null
@@ -161,6 +167,28 @@ async def get_customer_filter(request: Request) -> int | None:
             detail="Token is missing a customer scope",
         )
     return customer_id
+
+
+async def get_comms_customer(request: Request) -> int | None:
+    """Return the customer the caller's OWN unified-comms life is in.
+
+    * ``user`` / ``readonly`` — their customer (fails closed like
+      ``get_customer_filter`` when the token has none).
+    * ``admin`` with a home customer — the home customer: in personal,
+      per-customer features (softphone, chat, presence, documents) they act as
+      one of its users.
+    * ``admin`` without a home customer — None.
+
+    This is not an authorisation filter. Routes where an administrator sees or
+    changes every customer use ``get_customer_filter``.
+    """
+    user = await get_current_user(request)
+    customer_id = user.get("customer_id")
+    if customer_id is not None:
+        return int(customer_id)
+    if user.get("role") == "admin":
+        return None
+    raise HTTPException(status_code=403, detail="Token is missing a customer scope")
 
 
 # ---------------------------------------------------------------------------
