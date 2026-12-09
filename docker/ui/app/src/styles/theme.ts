@@ -71,6 +71,8 @@ export const THEME_TOKENS = [
   'sb-banner-field-bg', 'sb-banner-field-text', 'sb-banner-field-border',
   'sb-banner-field-border-hover', 'sb-banner-field-focus', 'sb-banner-field-halo',
   'sb-banner-chevron',
+  // softphone hub (styles/softphone.css)
+  'phone-bezel', 'phone-edge', 'phone-screen', 'phone-shadow', 'phone-lift', 'phone-bar',
 ] as const;
 
 export type ThemeToken = (typeof THEME_TOKENS)[number];

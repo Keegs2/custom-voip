@@ -14,6 +14,9 @@ import './styles/app-shell.css';
 import './styles/layout-kit.css';
 // Global rules only this full-product branch needs (uses the tokens above).
 import './styles/unified-extras.css';
+// The softphone hub: the floating phone for the whole unified-communications
+// suite (components/softphone/). Uses the tokens and the extras above.
+import './styles/softphone.css';
 // LAST of the globals on purpose: the portaled Select menu must win ties.
 import './styles/select.css';
 

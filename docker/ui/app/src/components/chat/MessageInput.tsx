@@ -225,7 +225,7 @@ export function MessageInput({
       </div>
 
       {/* Helper hint */}
-      <div style={{ fontSize: '0.67rem', color: 'var(--t-surface)', marginTop: 6, textAlign: 'right', userSelect: 'none' }}>
+      <div style={{ fontSize: '0.67rem', color: 'var(--t-text-faint)', marginTop: 6, textAlign: 'right', userSelect: 'none' }}>
         Enter to send · Shift+Enter for new line
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { useState, useCallback, type KeyboardEvent } from 'react';
-import { Phone } from 'lucide-react';
+import { Delete, Phone, PhoneOff } from 'lucide-react';
 import { useSoftphone } from '../../contexts/useSoftphone';
+import { EmptyState } from './HubParts';
 
 const KEYS: { label: string; sub?: string }[] = [
   { label: '1', sub: '' },
@@ -17,13 +18,12 @@ const KEYS: { label: string; sub?: string }[] = [
   { label: '#', sub: '' },
 ];
 
-const IconBackspace = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} style={{ width: 16, height: 16 }}>
-    <path d="M12 9.75L14.25 12m0 0 2.25 2.25M14.25 12l2.25-2.25M14.25 12 12 14.25m-2.58 4.92-6.374-6.375a1.125 1.125 0 0 1 0-1.59L9.42 4.83c.21-.211.497-.33.795-.33H19.5a2.25 2.25 0 0 1 2.25 2.25v10.5a2.25 2.25 0 0 1-2.25 2.25h-9.284c-.298 0-.585-.119-.795-.33Z" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
+interface DialPadProps {
+  /** The user has no extension: explain instead of offering a keypad. */
+  noPhoneLine?: boolean;
+}
 
-export function DialPad() {
+export function DialPad({ noPhoneLine = false }: DialPadProps) {
   const { makeCall, activeCall, connectionState, sendDTMF } = useSoftphone();
   const [number, setNumber] = useState('');
   const [isDialing, setIsDialing] = useState(false);
@@ -31,6 +31,8 @@ export function DialPad() {
 
   // During an active call, the dial pad sends DTMF instead of placing a new call
   const isInCall = activeCall !== null && activeCall.state === 'active';
+  // Any call that has not ended: one call at a time, so no second one from here.
+  const hasCall = activeCall !== null && activeCall.state !== 'ended';
 
   const handleKey = useCallback((digit: string) => {
     if (isInCall) {
@@ -50,7 +52,7 @@ export function DialPad() {
     const trimmed = number.trim();
     if (!trimmed || isDialing) return;
     if (connectionState !== 'registered') {
-      setError('Softphone not connected. Please wait...');
+      setError('The softphone is not connected yet. Please wait.');
       return;
     }
 
@@ -65,152 +67,81 @@ export function DialPad() {
 
   const handleInputKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') void handleCall();
-    if (e.key === 'Backspace') return; // Allow native backspace on input
   }, [handleCall]);
 
-  const isCallable = connectionState === 'registered' && !isDialing && !isInCall;
+  if (noPhoneLine) {
+    return (
+      <EmptyState icon={<PhoneOff size={24} />} title="No phone line">
+        Your account can chat and see contacts, but it has no extension for
+        calls. Ask your administrator to assign one.
+      </EmptyState>
+    );
+  }
+
+  const isCallable = connectionState === 'registered' && !isDialing && !hasCall;
   const canDial = isCallable && number.trim().length > 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '8px 0' }}>
-      {/* Number display input */}
-      <style>{`
-        input[aria-label="Phone number input"]::placeholder { color: var(--t-text-faint); opacity: 1; }
-      `}</style>
-      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+    <div className="sp-dial">
+      <div className="sp-dial-display">
         <input
           type="tel"
+          className="sp-dial-input"
           value={number}
           onChange={(e) => setNumber(e.target.value)}
           onKeyDown={handleInputKeyDown}
-          placeholder={isInCall ? 'Enter DTMF digit...' : 'Enter number...'}
+          placeholder={isInCall ? 'Send tones to the call' : 'Enter a number or extension'}
           aria-label="Phone number input"
-          style={{
-            width: '100%',
-            background: 'var(--t-hover)',
-            border: '1px solid var(--t-line)',
-            borderRadius: 10,
-            color: 'var(--t-text)',
-            fontSize: '1.4rem',
-            fontWeight: 600,
-            letterSpacing: '0.02em',
-            padding: '10px 44px 10px 14px',
-            outline: 'none',
-            fontFamily: 'inherit',
-            textAlign: 'center',
-            boxSizing: 'border-box',
-          }}
         />
         {number.length > 0 && (
           <button
             type="button"
             onClick={handleBackspace}
             aria-label="Delete last digit"
-            className="sp-backspace-btn"
-            style={{
-              position: 'absolute',
-              right: 10,
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--t-text-dim)',
-              cursor: 'pointer',
-              padding: 4,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: 6,
-            }}
+            className="sp-iconbtn sp-iconbtn--ghost sp-hl"
           >
-            <IconBackspace />
+            <Delete size={18} aria-hidden="true" />
           </button>
         )}
       </div>
 
-      {/* Error message */}
-      {error && (
-        <div style={{ fontSize: '0.75rem', color: 'var(--t-danger-fg)', textAlign: 'center', padding: '0 8px' }}>
-          {error}
-        </div>
-      )}
+      {error && <div className="sp-note" data-tone="danger" role="alert">{error}</div>}
 
-      {/* Key grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: 8,
-        }}
-      >
+      <div className="sp-dial-grid">
         {KEYS.map(({ label, sub }) => (
           <button
             key={label}
             type="button"
             onClick={() => handleKey(label)}
-            aria-label={`Dial ${label}`}
-            className="sp-dial-key"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 1,
-              height: 52,
-              borderRadius: 12,
-              background: 'var(--t-hover)',
-              border: '1px solid var(--t-line)',
-              color: 'var(--t-text)',
-              cursor: 'pointer',
-              userSelect: 'none',
-            }}
+            aria-label={isInCall ? `Send tone ${label}` : `Dial ${label}`}
+            className="sp-dial-key sp-hl"
           >
-            <span style={{ fontSize: '1.1rem', fontWeight: 600, lineHeight: 1 }}>{label}</span>
-            {sub !== undefined && sub !== '' && (
-              <span style={{ fontSize: '0.55rem', color: 'var(--t-text-faint)', letterSpacing: '0.1em', fontWeight: 600 }}>
-                {sub}
-              </span>
-            )}
+            <b>{label}</b>
+            <small aria-hidden="true">{sub}</small>
           </button>
         ))}
       </div>
 
-      {/* Call button */}
-      {!isInCall && (
-        <button
-          type="button"
-          onClick={() => void handleCall()}
-          disabled={!canDial}
-          aria-label="Make call"
-          className="sp-call-btn"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            height: 52,
-            borderRadius: 26,
-            background: canDial
-              ? 'linear-gradient(135deg, var(--t-ok-solid) 0%, var(--t-ok-solid) 100%)'
-              : 'var(--t-hover)',
-            border: 'none',
-            color: canDial ? 'var(--t-text-strong)' : 'var(--t-line-strong)',
-            fontSize: '0.875rem',
-            fontWeight: 600,
-            cursor: canDial ? 'pointer' : 'not-allowed',
-            opacity: isDialing ? 0.7 : 1,
-            boxShadow: canDial ? '0 4px 16px color-mix(in srgb, var(--t-ok-solid) 35%, transparent)' : 'none',
-          }}
-        >
-          <Phone size={20} />
-          {isDialing ? 'Calling...' : 'Call'}
-        </button>
+      {!hasCall && (
+        <div className="sp-dial-foot">
+          <button
+            type="button"
+            onClick={() => void handleCall()}
+            disabled={!canDial}
+            aria-label="Make call"
+            className="sp-call-btn sp-hl sp-hl--solid"
+          >
+            <Phone size={19} aria-hidden="true" />
+            {isDialing ? 'Calling…' : 'Call'}
+          </button>
+        </div>
       )}
 
-      {/* Connection status hint */}
-      {connectionState !== 'registered' && connectionState !== 'disconnected' && (
-        <div style={{ fontSize: '0.7rem', color: 'var(--t-text-dim)', textAlign: 'center' }}>
+      {connectionState !== 'registered' && (
+        <div className="sp-note" role="status">
           {connectionState === 'connecting' || connectionState === 'connected'
-            ? 'Connecting to voice server...'
-            : 'Voice server unavailable'}
+            ? 'Connecting to the voice service…'
+            : 'The voice service is not reachable. Retrying.'}
         </div>
       )}
     </div>
