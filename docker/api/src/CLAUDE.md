@@ -295,6 +295,16 @@ Bandwidth Numbers API client. The upstream API returns **XML**, not JSON.
 - `invalidate_cache()` -- force-expire Redis cache
 - `_credentials_configured()` -- checks if env vars are set (used by router to return 503)
 
+## Softphone: add a person (`routers/softphone_calls.py`, `services/softphone_conference.py`)
+
+Rules: `docker/api/CLAUDE.md` -> "Softphone: add a person to a call". The
+router does identity (`_own_leg`), target lookup, the rate limit and the
+response shape; the service holds the pure rules (`build_originate`,
+`party_of`, `movable`, `failure_from_job`, `parse_members`) and the flow
+(`add_person` -> `_ring` -> `_move_into_room`, `cancel_invite`,
+`member_control`). Test seam: `services.esl_client.get_esl_client` (the
+service calls it on every use).
+
 ## Build-a-Bot (`services/bots/`)
 
 Contract: `docs/BUILD_A_BOT_CONTRACT.md`. Pure modules first, DB modules on top:

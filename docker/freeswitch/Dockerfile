@@ -82,6 +82,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # mod_av (video support — VP8/H264 for UCaaS conference video-mode=mux)
     libavformat-dev \
     libswscale-dev \
+    # FreeType in the FreeSWITCH core: participant name banners on the meeting
+    # video canvas (conference video-mode=mux). ./configure finds it by itself
+    # (freetype2 via pkg-config); without it the core draws no text at all.
+    libfreetype-dev \
     # mod_lua - critical for RCF routing
     liblua5.3-dev \
     lua5.3 \
@@ -355,6 +359,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # mod_av runtime (video — UCaaS conference compositing)
     libavformat59 \
     libswscale6 \
+    # FreeType runtime (name banners on the meeting video canvas)
+    libfreetype6 \
     libodbc2 \
     unixodbc \
     # Codec libraries

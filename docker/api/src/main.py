@@ -22,6 +22,8 @@ from routers import (
     onboarding, freeswitch,
     # UCaaS routers (restored on top of the RCF-V1 base — additive)
     ivr, api_dids, extensions, presence, voicemail, webrtc,
+    # The caller's own softphone call: add a person (three-way calling)
+    softphone_calls,
     # Universal Call Flow Builder — product-agnostic flow store (admin-only)
     call_flows,
     # Phase 6 — media plane: standalone call recording ingest + serve
@@ -316,6 +318,9 @@ _mount(api_dids.router, "/api-dids", "API DIDs", WRITER, API_PRODUCT)
 _mount(extensions.router, "/extensions", "Extensions", WRITER, UCAAS)
 _mount(presence.router, "/presence", "Presence", WRITER, UCAAS)
 _mount(webrtc.router, "/webrtc", "WebRTC", UCAAS)
+# The caller's own softphone call (add a person / who is on it / own mute and
+# hold in a conference). Every route checks the call is the caller's own.
+_mount(softphone_calls.router, "/softphone", "Softphone calls", WRITER, UCAAS)
 _mount(chat_router, "/chat", "Chat", WRITER, UCAAS)
 _mount(conference_router, "/conferences", "Conferences", WRITER, UCAAS)
 _mount(documents_router, "/documents", "Documents", WRITER, UCAAS)

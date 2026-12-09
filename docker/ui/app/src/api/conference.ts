@@ -7,6 +7,8 @@ import type {
   CreateConferencePayload,
   UpdateConferencePayload,
   CreateSchedulePayload,
+  SelfControlPayload,
+  SelfControlResult,
 } from '../types/conference';
 
 /** List all conference rooms for the current customer */
@@ -34,9 +36,22 @@ export function deleteConference(id: number): Promise<void> {
   return apiRequest<void>('DELETE', `/conferences/${id}`);
 }
 
-/** Get real-time live status: who is currently in the room */
-export function getConferenceLiveStatus(id: number): Promise<ConferenceLiveStatus> {
-  return apiRequest<ConferenceLiveStatus>('GET', `/conferences/${id}/live`);
+/** `?call_id=` for the routes that want to know which member the viewer is. */
+function callQuery(callId?: string | null): string {
+  return callId ? `?call_id=${encodeURIComponent(callId)}` : '';
+}
+
+/**
+ * Get real-time live status: who is currently in the room. With `callId` (the
+ * viewer's own call into the room) the viewer's member is marked `is_self`.
+ */
+export function getConferenceLiveStatus(id: number, callId?: string | null): Promise<ConferenceLiveStatus> {
+  return apiRequest<ConferenceLiveStatus>('GET', `/conferences/${id}/live${callQuery(callId)}`);
+}
+
+/** The viewer's own microphone / camera / screen share in a live meeting. */
+export function controlSelf(conferenceId: number, payload: SelfControlPayload): Promise<SelfControlResult> {
+  return apiRequest<SelfControlResult>('POST', `/conferences/${conferenceId}/me`, payload);
 }
 
 /** Get dial-in info (dial code, PIN) for external participants */
@@ -44,14 +59,27 @@ export function getConferenceJoinInfo(id: number): Promise<ConferenceJoinInfo> {
   return apiRequest<ConferenceJoinInfo>('GET', `/conferences/${id}/join`);
 }
 
-/** Kick a member from a live conference */
-export function kickMember(conferenceId: number, memberId: number): Promise<void> {
-  return apiRequest<void>('POST', `/conferences/${conferenceId}/kick/${memberId}`);
+/** Remove a member from a live meeting (moderators only; 403 otherwise). */
+export function kickMember(conferenceId: number, memberId: number, callId?: string | null): Promise<void> {
+  return apiRequest<void>('POST', `/conferences/${conferenceId}/kick/${memberId}${callQuery(callId)}`);
 }
 
-/** Mute or unmute a member in a live conference */
-export function muteMember(conferenceId: number, memberId: number): Promise<void> {
-  return apiRequest<void>('POST', `/conferences/${conferenceId}/mute/${memberId}`);
+/**
+ * Mute (`mute` true) or unmute (false) ANOTHER member of a live meeting
+ * (moderators only; 403 otherwise). The viewer's own microphone goes through
+ * `controlSelf`.
+ */
+export function muteMember(
+  conferenceId: number,
+  memberId: number,
+  mute: boolean,
+  callId?: string | null,
+): Promise<void> {
+  return apiRequest<void>(
+    'POST',
+    `/conferences/${conferenceId}/mute/${memberId}${callQuery(callId)}`,
+    { mute },
+  );
 }
 
 /** List scheduled sessions for a conference */

@@ -384,14 +384,16 @@ export function useDetailPanel(conf: Conference, onRefresh: () => void): UseDeta
 
   const handleMute = useCallback(
     async (memberId: number) => {
+      // Toggle: mute a member who can speak, unmute one who is muted.
+      const muted = liveStatus?.members.find((m) => m.id === memberId)?.muted === true;
       try {
-        await muteMember(conf.id, memberId);
+        await muteMember(conf.id, memberId, !muted);
         await fetchLiveStatus();
       } catch {
-        /* ignore */
+        /* ignore (403: only a moderator can mute a participant) */
       }
     },
-    [conf.id, fetchLiveStatus],
+    [conf.id, fetchLiveStatus, liveStatus],
   );
 
   return {

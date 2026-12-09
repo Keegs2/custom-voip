@@ -1,21 +1,174 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  DEPRECATED: Layout definitions have been moved into conference.conf.xml.
+  Video layouts for mod_conference (video-mode=mux), used by the "video"
+  profile in conference.conf.xml.
 
-  mod_conference parses layouts and groups in a single pass within the
-  conference.conf configuration section. When layouts lived in this separate
-  file (conference_layouts.conf), the group parser could not resolve layout
-  names during group parsing, producing "invalid group member" errors:
+  mod_conference opens THIS configuration by name (profile parameter
+  video-layout-conf, default "conference_layouts.conf"). Layouts written
+  inside conference.conf.xml are never read.
 
-    conference_video.c:327 invalid group member 1
-    conference_video.c:327 invalid group member 2
-    mod_conference.c:3368 Invalid video-layout-name specified, using group:grid
+  Syntax that matters (conference_video.c, conference_video_parse_layouts):
 
-  The fix is to keep <layout-settings> inside <configuration name="conference.conf">
-  so that layout definitions are already in the hash table when groups are parsed.
+  - Coordinates are on a 360 x 360 grid, whatever the canvas size:
+        x, y    top-left corner of the tile       (0..360)
+        scale   tile width, 360 = the full canvas (the height uses the same
+                fraction of the canvas height, so a tile always has the
+                canvas's own 16:9 shape)
+    A camera with another shape is letterboxed inside its tile, never cropped.
 
-  This file is intentionally empty. It can be deleted, but is kept to document
-  the issue and prevent re-introduction of the bug.
+  - A group lists its layouts BY NAME IN THE ELEMENT TEXT, smallest first:
+        <layout>2x1</layout>
+    The room uses the first layout with enough tiles for the cameras present.
+    Writing <layout name="2x1">2</layout> makes the parser look for a layout
+    called "2": it logs "invalid group member 2", the group stays empty and
+    the profile falls back ("Invalid video-layout-name specified"). That
+    mistake is why mux mode once looked broken on this build.
+
+  - floor-only="true": only the video floor holder may use the tile.
+
+  The portal changes layout with the API (conference <room> vid-layout ...):
+  "group:grid" normally, "share" while a participant shares a screen.
 -->
-<configuration name="conference_layouts.conf" description="Deprecated - layouts moved to conference.conf.xml">
+<configuration name="conference_layouts.conf" description="Meeting room video layouts">
+  <layout-settings>
+    <layouts>
+
+      <!-- 1 camera: the whole canvas -->
+      <layout name="1x1">
+        <image x="0" y="0" scale="360"/>
+      </layout>
+
+      <!-- 2 cameras: side by side, centred vertically -->
+      <layout name="2x1">
+        <image x="0" y="90" scale="180"/>
+        <image x="180" y="90" scale="180"/>
+      </layout>
+
+      <!-- 3 cameras: one centred above two -->
+      <layout name="1x1+2x1">
+        <image x="90" y="0" scale="180"/>
+        <image x="0" y="180" scale="180"/>
+        <image x="180" y="180" scale="180"/>
+      </layout>
+
+      <!-- 4 cameras -->
+      <layout name="2x2">
+        <image x="0" y="0" scale="180"/>
+        <image x="180" y="0" scale="180"/>
+        <image x="0" y="180" scale="180"/>
+        <image x="180" y="180" scale="180"/>
+      </layout>
+
+      <!-- 5-6 cameras: 3 columns x 2 rows, centred vertically -->
+      <layout name="3x2">
+        <image x="0" y="60" scale="120"/>
+        <image x="120" y="60" scale="120"/>
+        <image x="240" y="60" scale="120"/>
+        <image x="0" y="180" scale="120"/>
+        <image x="120" y="180" scale="120"/>
+        <image x="240" y="180" scale="120"/>
+      </layout>
+
+      <!-- 7-9 cameras -->
+      <layout name="3x3">
+        <image x="0" y="0" scale="120"/>
+        <image x="120" y="0" scale="120"/>
+        <image x="240" y="0" scale="120"/>
+        <image x="0" y="120" scale="120"/>
+        <image x="120" y="120" scale="120"/>
+        <image x="240" y="120" scale="120"/>
+        <image x="0" y="240" scale="120"/>
+        <image x="120" y="240" scale="120"/>
+        <image x="240" y="240" scale="120"/>
+      </layout>
+
+      <!-- 10-12 cameras: 4 columns x 3 rows, centred vertically -->
+      <layout name="4x3">
+        <image x="0" y="45" scale="90"/>
+        <image x="90" y="45" scale="90"/>
+        <image x="180" y="45" scale="90"/>
+        <image x="270" y="45" scale="90"/>
+        <image x="0" y="135" scale="90"/>
+        <image x="90" y="135" scale="90"/>
+        <image x="180" y="135" scale="90"/>
+        <image x="270" y="135" scale="90"/>
+        <image x="0" y="225" scale="90"/>
+        <image x="90" y="225" scale="90"/>
+        <image x="180" y="225" scale="90"/>
+        <image x="270" y="225" scale="90"/>
+      </layout>
+
+      <!-- 13-16 cameras -->
+      <layout name="4x4">
+        <image x="0" y="0" scale="90"/>
+        <image x="90" y="0" scale="90"/>
+        <image x="180" y="0" scale="90"/>
+        <image x="270" y="0" scale="90"/>
+        <image x="0" y="90" scale="90"/>
+        <image x="90" y="90" scale="90"/>
+        <image x="180" y="90" scale="90"/>
+        <image x="270" y="90" scale="90"/>
+        <image x="0" y="180" scale="90"/>
+        <image x="90" y="180" scale="90"/>
+        <image x="180" y="180" scale="90"/>
+        <image x="270" y="180" scale="90"/>
+        <image x="0" y="270" scale="90"/>
+        <image x="90" y="270" scale="90"/>
+        <image x="180" y="270" scale="90"/>
+        <image x="270" y="270" scale="90"/>
+      </layout>
+
+      <!-- 17-25 cameras -->
+      <layout name="5x5">
+        <image x="0" y="0" scale="72"/>
+        <image x="72" y="0" scale="72"/>
+        <image x="144" y="0" scale="72"/>
+        <image x="216" y="0" scale="72"/>
+        <image x="288" y="0" scale="72"/>
+        <image x="0" y="72" scale="72"/>
+        <image x="72" y="72" scale="72"/>
+        <image x="144" y="72" scale="72"/>
+        <image x="216" y="72" scale="72"/>
+        <image x="288" y="72" scale="72"/>
+        <image x="0" y="144" scale="72"/>
+        <image x="72" y="144" scale="72"/>
+        <image x="144" y="144" scale="72"/>
+        <image x="216" y="144" scale="72"/>
+        <image x="288" y="144" scale="72"/>
+        <image x="0" y="216" scale="72"/>
+        <image x="72" y="216" scale="72"/>
+        <image x="144" y="216" scale="72"/>
+        <image x="216" y="216" scale="72"/>
+        <image x="288" y="216" scale="72"/>
+        <image x="0" y="288" scale="72"/>
+        <image x="72" y="288" scale="72"/>
+        <image x="144" y="288" scale="72"/>
+        <image x="216" y="288" scale="72"/>
+        <image x="288" y="288" scale="72"/>
+      </layout>
+
+      <!-- Screen share: the shared screen (the pinned video floor holder)
+           fills the canvas so text stays as readable as the canvas allows.
+           Cameras are not drawn while a screen is shared. -->
+      <layout name="share">
+        <image x="0" y="0" scale="360" floor-only="true"/>
+      </layout>
+
+    </layouts>
+
+    <groups>
+      <group name="grid">
+        <layout>1x1</layout>
+        <layout>2x1</layout>
+        <layout>1x1+2x1</layout>
+        <layout>2x2</layout>
+        <layout>3x2</layout>
+        <layout>3x3</layout>
+        <layout>4x3</layout>
+        <layout>4x4</layout>
+        <layout>5x5</layout>
+      </group>
+    </groups>
+
+  </layout-settings>
 </configuration>

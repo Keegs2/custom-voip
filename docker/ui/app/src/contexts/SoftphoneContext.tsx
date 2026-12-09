@@ -12,6 +12,12 @@ import { apiRequest } from '../api/client';
 import { getUnreadCount } from '../api/voicemail';
 import { ucaasEntitled, voicemailEntitled } from '../components/auth/entitlements';
 import { useToast } from '../components/ui/Toast';
+import {
+  CALL_CONFERENCE_EVENT,
+  isAddPersonRoom,
+  useAddPersonStore,
+  type CallConferenceEventDetail,
+} from '../components/softphone/callConference';
 import type {
   ActiveCall,
   CallState,
@@ -49,7 +55,7 @@ function callFailureMessage(err: unknown, fallback: string): string {
 
 export function SoftphoneProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, user, isActualAdmin, addLogoutTask } = useAuth();
-  const { toastErr } = useToast();
+  const { toastErr, toastOk } = useToast();
 
   // The softphone is a UCaaS surface. For an account without it this provider
   // does NOTHING: no credentials request, no socket, no microphone prompt, no
@@ -93,6 +99,8 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   // True from the moment sign-out starts: nothing may reconnect or write
   // presence after it.
   const signedOutRef = useRef(false);
+  // Call id already announced as "now a conference" (say it once per call).
+  const conferenceAnnouncedRef = useRef<string | null>(null);
 
   /* ─── Duration timer ─────────────────────────────────────── */
 
@@ -327,10 +335,41 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
       };
       const handleStreamChange: StreamChangeHandler = (_callId, kind, stream) => {
         if (cancelled) return;
-        if (kind === 'local') setLocalVideoStream(stream);
-        else setRemoteVideoStream(stream);
+        if (kind === 'local') {
+          setLocalVideoStream(stream);
+          // A screen share can end from the browser's own "Stop sharing" bar,
+          // without any call from the UI: keep the call's flag true to the
+          // client (a no-op when it already matches).
+          const sharing = client?.isScreenSharing(_callId) === true;
+          setActiveCall((prev) => (
+            prev && prev.id === _callId && prev.isScreenSharing !== sharing
+              ? { ...prev, isScreenSharing: sharing }
+              : prev
+          ));
+        } else {
+          setRemoteVideoStream(stream);
+        }
       };
       client.onStreamChange = handleStreamChange;
+      // Somebody added a person to this softphone's call (three-way calling):
+      // FreeSWITCH says our call joined a room. Tell the call view (it reads
+      // who is on the call from the API) and, when it was not this user who
+      // added the person, say so once: the other party's softphone must show
+      // that the call became a conference.
+      client.onCallConference = (callId, action, room) => {
+        if (cancelled || !isAddPersonRoom(room)) return;
+        window.dispatchEvent(
+          new CustomEvent<CallConferenceEventDetail>(CALL_CONFERENCE_EVENT, {
+            detail: { callId, action, room },
+          }),
+        );
+        if (action !== 'join' || activeCallRef.current?.id !== callId) return;
+        if (conferenceAnnouncedRef.current === callId) return;
+        conferenceAnnouncedRef.current = callId;
+        if (useAddPersonStore.getState().pending?.callId !== callId) {
+          toastOk('This call is now a conference call.');
+        }
+      };
 
       clientRef.current = client;
       // Connects, logs in, and stays connected (capped backoff, no attempt
@@ -381,20 +420,24 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     // Send an immediate heartbeat, then repeat every 30 s.
     // The server TTL is 60 s, so 30 s gives a comfortable margin.
     // Errors are swallowed — the heartbeat is fire-and-forget.
-    apiRequest('PUT', '/v1/presence/heartbeat').catch(() => undefined);
+    // Each heartbeat carries the status shown here: after a gap longer than
+    // the TTL (throttled background tab, sleep, API restart) the server has
+    // stored 'offline', and a timestamp-only heartbeat would leave this user
+    // offline in everyone's contacts until the next sign-in.
+    const beat = () =>
+      apiRequest('PUT', '/v1/presence/heartbeat', { status: presence }).catch(() => undefined);
+    void beat();
 
-    const interval = setInterval(() => {
-      apiRequest('PUT', '/v1/presence/heartbeat').catch(() => undefined);
-    }, 30_000);
+    const interval = setInterval(() => void beat(), 30_000);
 
     return () => clearInterval(interval);
-  }, [connectionState]);
+  }, [connectionState, presence]);
 
   /* ─── Action implementations ─────────────────────────────── */
 
   const makeCall = useCallback(async (
     destination: string,
-    options?: { video?: boolean },
+    options?: { video?: boolean; meeting?: boolean },
   ): Promise<string | null> => {
     const client = clientRef.current;
     if (!client || !client.registered) {

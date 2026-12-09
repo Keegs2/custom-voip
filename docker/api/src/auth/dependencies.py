@@ -92,6 +92,15 @@ READONLY_ALLOWED: tuple[tuple[str, "re.Pattern[str]"], ...] = (
     ("POST", re.compile(r"^/chat/upload$")),
     # the caller's own calendar connection
     ("DELETE", re.compile(r"^/calendar/connections/[A-Za-z0-9_-]+$")),
+    # the caller's own microphone / camera / screen share in a meeting they
+    # are in (a read-only login may join meetings; the route acts only on the
+    # member of the caller's own call)
+    ("POST", re.compile(r"^/conferences/\d+/me$")),
+    # the caller's own softphone call (a read-only login may place calls):
+    # add a person, stop the ringing, own mute / hold in a conference
+    ("POST", re.compile(r"^/softphone/calls/[0-9a-f-]{36}/participants$")),
+    ("DELETE", re.compile(r"^/softphone/calls/[0-9a-f-]{36}/participants/pending$")),
+    ("PUT", re.compile(r"^/softphone/calls/[0-9a-f-]{36}/conference/me$")),
 )
 
 

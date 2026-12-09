@@ -3,8 +3,13 @@
   mod_conference Configuration - Multi-Tenant Conference Rooms
 
   Profiles:
-  - "default": Audio-only conferences (lower resource usage)
-  - "video": Video-enabled conferences (passthrough mode, active speaker)
+  - "default": audio-only conferences
+  - "video":   meeting rooms. Audio is mixed; video is ONE composited picture
+               (video-mode=mux) that every participant receives. See the
+               profile's own comment before changing anything there.
+
+  Video layouts live in conference_layouts.conf.xml (mod_conference opens that
+  configuration by name; a <layout-settings> block in THIS file is never read).
 
   Caller Controls:
   - 0: Mute/unmute self
@@ -19,8 +24,11 @@
   (e.g., room_5_01@video), ensuring complete tenant isolation.
 
   PIN Protection:
-  PIN entry is handled in the dialplan via conference flags,
-  not in this configuration file. See public.xml conference extension.
+  PINs are checked by scripts/conference_join.lua, not by this file.
+
+  Applying a change: profiles are read when a conference is CREATED. After
+  editing, run `reloadxml`; rooms that are already running keep the settings
+  they started with until their last member leaves.
 -->
 <configuration name="conference.conf" description="Conference Configuration">
   <advertise />
@@ -60,30 +68,78 @@
     </profile>
 
     <!--
-      Video-enabled conference profile
-      Uses passthrough mode: each participant receives the active speaker's
-      video stream directly. No server-side compositing, no canvas, no
-      layout resolution needed. Low CPU, works reliably.
+      Meeting rooms (browser softphone over Verto, plus any phone that dials in).
 
-      video-mode options:
-        - mux: Server-side compositing (requires working mod_av + layout resolution)
-        - passthrough: Forward active speaker's video only (low CPU, reliable)
-        - transcode: Full transcoding between codecs
+      VIDEO: video-mode=mux. FreeSWITCH is an MCU, not an SFU: it cannot send a
+      browser one stream per participant. In mux mode it decodes every camera,
+      draws them into one canvas (layouts from conference_layouts.conf.xml) and
+      sends that one picture to everyone, so every participant is always
+      visible, in the same place, for everybody. The portal shows that single
+      picture (components/conference/ConferenceRoom.tsx).
 
-      NOTE: mux mode with group:grid layouts is defined below in <layout-settings>
-      but disabled for now. The layout group resolution fails on this FreeSWITCH
-      build (mod_conference cannot resolve "group:grid" even with correct XML).
-      Re-enable mux mode once mod_av video compositing is confirmed working.
+      Do NOT go back to video-mode=passthrough for rooms with more than two
+      people. Passthrough forwards ONE camera (the video floor holder's) to
+      everyone, so a grid of tiles can only repeat that one stream. It also
+      moves the video floor every time somebody starts or stops talking (which
+      is what muting and unmuting does), and each move interrupts the media
+      read of every member (conference_video_set_floor_holder: CF_VIDEO_BREAK +
+      SWITCH_SIG_BREAK + video reinit for all), restarts the picture from a
+      keyframe of a different sender and disturbs the audio.
+
+      What this build can and cannot draw (docker/freeswitch/Dockerfile):
+        - libyuv and libvpx (VP8) are compiled into the core: compositing works.
+        - Name banners need FreeType in the core. The image is built with it
+          (libfreetype-dev); scripts/conference_join.lua sets the banner only
+          when the entrypoint reports it (CONF_VIDEO_BANNERS).
+        - PNG avatars are not used. A member without a camera is not drawn at
+          all (see conference-flags); the portal lists them beside the picture.
+
+      Parameters (names checked against this build's mod_conference.c; an
+      unknown name is ignored without a warning, which is how the old
+      "video-auto-floor", "unmute-new-members", "mute-detect" and
+      "codec-string" lines did nothing):
+
+      video-canvas-size / video-fps / video-codec-bandwidth
+          1280x720 at 15 fps, 1500 kbit/s. With minimize-video-encoding the
+          canvas is encoded ONCE per room, whatever the number of viewers, so
+          the cost of a room is: one VP8 decode per camera + one 720p encode.
+          Raise to 1920x1080 only if the host has CPU to spare (about 2.3x the
+          encode cost); every viewer receives the same bitrate, so keep it
+          modest: video shares the connection with the audio.
+
+      video-layout-name=group:grid
+          The layout follows the number of cameras (1, 2, 3, 4, 6, 9, 12, 16,
+          25). The portal switches to the "share" layout while somebody shares
+          a screen and back to the group afterwards (API: POST
+          /conferences/{id}/me).
+
+      video-auto-floor-msec
+          How long a member must hold the AUDIO floor before the VIDEO floor
+          follows. No grid layout has a floor layer, so following the talker
+          would change nothing on screen, yet every change interrupts every
+          member's media read. 24 hours = never. Unset, the value is 0 and the
+          floor moves on every new talker. The video floor is used only when
+          the API pins it to a screen share (vid-floor <member> force).
+
+      conference-flags
+          video-required-for-canvas  a member with no camera gets no tile
+          video-mute-exit-canvas     a member who turns the camera off (vmute)
+                                     leaves the picture and the grid closes up
+          minimize-video-encoding    one shared encoder per room (see above)
+
+      AUDIO (unchanged): 48 kHz / 20 ms mix. energy-level=100 is the noise gate
+      (a member is mixed while "talking"; opening needs 5 frames above the
+      level, or one frame 400 above it). Do not set it to 0: every member
+      would count as talking all the time and the video floor rule above would
+      be bypassed (conference_loop.c: energy_level == 0). No muted-sound /
+      unmuted-sound here on purpose: muting must be silent.
 
       IMPORTANT: The conference app answers the Verto channel internally.
       Do NOT add an explicit answer app in the dialplan before conference,
-      as it blocks forever on Verto/WebRTC channels (answer waits for ICE
-      completion, which requires the SDP answer, creating a deadlock when
-      the conference hasn't initialized the video canvas yet).
+      as it blocks forever on Verto/WebRTC channels.
     -->
     <profile name="video">
       <param name="domain" value="$${domain}"/>
-      <param name="codec-string" value="opus,VP8"/>
       <param name="rate" value="48000"/>
       <param name="interval" value="20"/>
       <param name="energy-level" value="100"/>
@@ -92,117 +148,61 @@
       <param name="exit-sound" value="tone_stream://%(500,0,300,200,100,50,25)"/>
       <param name="max-members" value="50"/>
       <param name="comfort-noise" value="true"/>
-      <!-- Video: passthrough mode with forced speak flag.
-           Mux mode had layout parsing issues. Passthrough is simpler for
-           WebRTC: FS forwards the active speaker's video directly without
-           transcoding. Audio is still mixed for all members. -->
-      <param name="video-mode" value="passthrough"/>
-      <param name="video-codec-bandwidth" value="2mb"/>
-      <param name="video-fps" value="30"/>
-      <param name="video-auto-floor" value="true"/>
-      <!-- Force all members to have speak permission regardless of floor status -->
-      <param name="unmute-new-members" value="true"/>
-      <param name="mute-detect" value="false"/>
+
+      <param name="video-mode" value="mux"/>
+      <param name="video-layout-conf" value="conference_layouts.conf"/>
+      <param name="video-layout-name" value="group:grid"/>
+      <param name="video-canvas-size" value="1280x720"/>
+      <param name="video-canvas-bgcolor" value="#14161c"/>
+      <param name="video-letterbox-bgcolor" value="#000000"/>
+      <param name="video-fps" value="15"/>
+      <param name="video-codec-bandwidth" value="1500kb"/>
+      <param name="video-auto-floor-msec" value="86400000"/>
+      <param name="conference-flags" value="video-required-for-canvas|video-mute-exit-canvas|minimize-video-encoding"/>
+    </profile>
+
+    <!--
+      Softphone "add a person" calls (three-way / ad-hoc conference).
+
+      Not a meeting room. A room of this profile exists only for the life of
+      one softphone call that somebody added a person to. The API creates it
+      (routers/softphone_calls.py): it rings the new person first and, when
+      they answer, moves the two legs that were talking into
+
+          call_<customer_id>_<16 hex>@softphone_call+flags{mintwo}
+
+      through the `softphone_conf` dialplan context. The name is generated by
+      the API; nothing a user typed is in it.
+
+      Rules of this profile:
+        - audio only, 48 kHz / 20 ms like the other profiles, so a WebRTC
+          (Opus) leg is mixed without resampling;
+        - SILENT: no enter / exit / alone / muted sounds and no music. Two
+          people who were talking must not hear a tone or a prompt when the
+          call becomes a conference; the softphone shows who is on the call;
+        - caller-controls=none: keypad digits do nothing here (the softphone
+          has its own mute / hold / leave buttons; "0 = mute" from the default
+          group would mute somebody who is typing a digit);
+        - max-members=8: an upper bound on how far "add another" can go;
+        - livearray-sync: mod_conference tells each Verto member's own
+          softphone, on its own private channel, that its call joined (or
+          left) a conference. That is how the OTHER party's softphone learns
+          at once that the call became a conference. No client subscribes to
+          the room's member list over Verto: the softphone reads it from the
+          API, which checks the call is the user's own.
+      The end rule is the member flag `mintwo` set in the dialplan: once two
+      people have been in the room it is destroyed when only one is left, and
+      that last leg is hung up.
+    -->
+    <profile name="softphone_call">
+      <param name="domain" value="$${domain}"/>
+      <param name="rate" value="48000"/>
+      <param name="interval" value="20"/>
+      <param name="energy-level" value="100"/>
+      <param name="caller-controls" value="none"/>
+      <param name="max-members" value="8"/>
+      <param name="comfort-noise" value="true"/>
+      <param name="conference-flags" value="livearray-sync"/>
     </profile>
   </profiles>
-
-  <!--
-    Video Layouts - Retained for future video-mode="mux" support
-
-    NOT CURRENTLY USED. The video profile uses passthrough mode, which does
-    not require layout definitions. These are kept here so that switching
-    back to mux mode only requires changing the profile params above:
-      video-mode=mux, video-layout-name=group:grid, video-canvas-size=1920x1080,
-      video-canvas-bgcolor=#333333, video-layout-bgcolor=#000000
-
-    These layouts define how participant video streams are composited onto the
-    shared canvas. The "group:grid" layout-name auto-selects the best grid
-    layout based on the number of participants.
-
-    IMPORTANT: Layout definitions MUST live inside conference.conf, not in a
-    separate conference_layouts.conf file. mod_conference parses layouts and
-    groups in a single pass within the same configuration section.
-
-    Canvas coordinate system:
-      x, y: top-left corner of the participant's rectangle (0,0 = top-left of canvas)
-      scale: fraction of canvas width (e.g., 360 on a 720-wide canvas = 0.5)
-      All values are relative to the canvas size (1920x1080 when mux is enabled).
-  -->
-  <layout-settings>
-    <layouts>
-
-      <!-- Single participant: full canvas -->
-      <layout name="1up_top" auto-3d-position="true">
-        <image x="0" y="0" scale="720" reservation_id="presenter" />
-      </layout>
-
-      <!-- Two participants: side by side -->
-      <layout name="2up" auto-3d-position="true">
-        <image x="0" y="90" scale="360" />
-        <image x="360" y="90" scale="360" />
-      </layout>
-
-      <!-- Three participants: one on top, two on bottom -->
-      <layout name="3up" auto-3d-position="true">
-        <image x="180" y="0" scale="360" />
-        <image x="0" y="180" scale="360" />
-        <image x="360" y="180" scale="360" />
-      </layout>
-
-      <!-- Four participants: 2x2 grid -->
-      <layout name="4up" auto-3d-position="true">
-        <image x="0" y="0" scale="360" />
-        <image x="360" y="0" scale="360" />
-        <image x="0" y="180" scale="360" />
-        <image x="360" y="180" scale="360" />
-      </layout>
-
-      <!-- Six participants: 3x2 grid -->
-      <layout name="6up" auto-3d-position="true">
-        <image x="0" y="0" scale="240" />
-        <image x="240" y="0" scale="240" />
-        <image x="480" y="0" scale="240" />
-        <image x="0" y="180" scale="240" />
-        <image x="240" y="180" scale="240" />
-        <image x="480" y="180" scale="240" />
-      </layout>
-
-      <!-- Nine participants: 3x3 grid -->
-      <layout name="9up" auto-3d-position="true">
-        <image x="0" y="0" scale="240" />
-        <image x="240" y="0" scale="240" />
-        <image x="480" y="0" scale="240" />
-        <image x="0" y="120" scale="240" />
-        <image x="240" y="120" scale="240" />
-        <image x="480" y="120" scale="240" />
-        <image x="0" y="240" scale="240" />
-        <image x="240" y="240" scale="240" />
-        <image x="480" y="240" scale="240" />
-      </layout>
-
-      <!-- Presenter + gallery: large active speaker with 4 small thumbnails -->
-      <layout name="presenter" auto-3d-position="true">
-        <image x="0" y="0" scale="540" reservation_id="presenter" floor="true" />
-        <image x="540" y="0" scale="180" />
-        <image x="540" y="90" scale="180" />
-        <image x="540" y="180" scale="180" />
-        <image x="540" y="270" scale="180" />
-      </layout>
-
-    </layouts>
-
-    <!-- Layout group: auto-selects layout based on participant count -->
-    <!-- Referenced by video-layout-name="group:grid" in the video profile above -->
-    <groups>
-      <group name="grid">
-        <layout name="1up_top">1</layout>
-        <layout name="2up">2</layout>
-        <layout name="3up">3</layout>
-        <layout name="4up">4</layout>
-        <layout name="6up">6</layout>
-        <layout name="9up">9</layout>
-      </group>
-    </groups>
-
-  </layout-settings>
 </configuration>

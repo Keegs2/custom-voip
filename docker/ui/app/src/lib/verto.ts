@@ -77,6 +77,61 @@ interface VertoCallSession {
    * screen share stops. Null for audio-only calls.
    */
   cameraStream: MediaStream | null;
+  /**
+   * Meeting-room call: the far end's audio is a conference MIX and its video
+   * a composited picture, so the two must not be lip-synced by the browser
+   * (see `separateVideoSync`). Unset for ordinary calls.
+   */
+  meeting?: boolean;
+}
+
+/**
+ * Put the video of a remote SDP in a media stream of its own.
+ *
+ * FreeSWITCH announces its audio and its video under ONE stream id (msid), and
+ * a browser lip-syncs the tracks of one stream: it holds the audio back until
+ * the video that "belongs" to it has been decoded. In a meeting the audio is
+ * the conference mix and the video is a picture composited a few frames later,
+ * so that coupling only adds delay to every voice, and any pause in the video
+ * (a keyframe wait, a layout change, packet loss) is turned into stretched or
+ * squeezed audio. With its own stream id the video is played as it arrives and
+ * the audio is never touched by it.
+ *
+ * Only the video section's stream id is renamed; nothing else in the SDP
+ * changes. Used for meeting-room calls only: a one-to-one video call keeps the
+ * shared id (there the two really are one person's camera and microphone).
+ */
+function separateVideoSync(sdp: string): string {
+  const eol = sdp.includes('\r\n') ? '\r\n' : '\n';
+  let inVideo = false;
+  let renamed = false;
+  const suffix = '-video';
+  const lines = sdp.split(/\r?\n/).map((line) => {
+    if (line.startsWith('m=')) {
+      inVideo = line.startsWith('m=video');
+      return line;
+    }
+    // Session level: announce the renamed stream beside the original one.
+    const semantic = /^a=msid-semantic:\s*WMS\s+(\S+)\s*$/.exec(line);
+    if (semantic && semantic[1] !== '*') {
+      return `${line.trimEnd()} ${semantic[1]}${suffix}`;
+    }
+    if (!inVideo) return line;
+    // a=ssrc:<n> msid:<stream> <track>   |   a=ssrc:<n> mslabel:<stream>
+    const viaSsrc = /^(a=ssrc:\d+ (?:msid|mslabel):)(\S+)(.*)$/.exec(line);
+    if (viaSsrc) {
+      renamed = true;
+      return `${viaSsrc[1]}${viaSsrc[2]}${suffix}${viaSsrc[3]}`;
+    }
+    // a=msid:<stream> <track>
+    const direct = /^(a=msid:)(\S+)(.*)$/.exec(line);
+    if (direct && direct[2] !== '-') {
+      renamed = true;
+      return `${direct[1]}${direct[2]}${suffix}${direct[3]}`;
+    }
+    return line;
+  });
+  return renamed ? lines.join(eol) : sdp;
 }
 
 /** What the client needs to register: from `GET /webrtc/credentials`. */
@@ -105,6 +160,11 @@ export type CallStateChangeHandler = (callId: string, state: CallState) => void;
 export type RegistrationHandler = () => void;
 export type ErrorHandler = (error: Error) => void;
 export type ConnectionStateHandler = (state: SoftphoneConnectionState) => void;
+/**
+ * FreeSWITCH moved one of this client's calls into (or out of) a conference
+ * room. `room` is the room's name on the media server.
+ */
+export type CallConferenceHandler = (callId: string, action: 'join' | 'part', room: string) => void;
 
 /* ─── Stream event callback ──────────────────────────────── */
 
@@ -200,6 +260,12 @@ export class VertoClient {
   onCallError: ErrorHandler = () => undefined;
   /** Connection lifecycle — drives the UI's connection indicator. */
   onConnectionState: ConnectionStateHandler = () => undefined;
+  /**
+   * One of this client's calls joined or left a conference room on the media
+   * server (for example somebody added a person to a two-party call). Sent by
+   * FreeSWITCH on this socket's private channel; no subscription is needed.
+   */
+  onCallConference: CallConferenceHandler = () => undefined;
 
   private config: VertoConfig;
   private ws: WebSocket | null = null;
@@ -433,7 +499,7 @@ export class VertoClient {
 
   async makeCall(
     destination: string,
-    options?: { video?: boolean },
+    options?: { video?: boolean; meeting?: boolean },
   ): Promise<ActiveCall> {
     if (!this.isLoggedIn) throw new Error('The softphone is not connected');
     if (this.hasLiveCall()) throw new Error('You are already on a call');
@@ -491,6 +557,7 @@ export class VertoClient {
       localStream,
       remoteStream,
       cameraStream: isVideo ? localStream : null,
+      meeting: options?.meeting === true,
     });
 
     // Notify listener so the UI can attach the local stream to a <video> element
@@ -639,6 +706,16 @@ export class VertoClient {
     session.call.muted = false;
   }
 
+  /**
+   * Whether the call is sending a screen instead of its camera right now.
+   * The share can end without any call from the UI (the browser's own "Stop
+   * sharing" bar); `onStreamChange('local')` fires then, and this is how the
+   * UI reads the new state.
+   */
+  isScreenSharing(callId: string): boolean {
+    return this.sessions.get(callId)?.call.isScreenSharing === true;
+  }
+
   /* ─── Camera on / off ──────────────────────────────────── */
 
   setCameraEnabled(callId: string, enabled: boolean): void {
@@ -661,6 +738,9 @@ export class VertoClient {
     const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
     const screenTrack = displayStream.getVideoTracks()[0];
     if (!screenTrack) throw new Error('No video track in display media stream');
+    // A shared screen is text and fine lines: ask the encoder to keep the
+    // resolution and give up frame rate first (the default favours motion).
+    screenTrack.contentHint = 'detail';
 
     const pc = session.peerConnection;
     const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
@@ -844,7 +924,19 @@ export class VertoClient {
         break;
       }
       case 'verto.event': {
-        // Generic event (presence, etc.) — no specific handling needed at this layer
+        // The only event handled here is mod_conference's private notice
+        // that one of OUR calls joined / left a conference room. It arrives
+        // on this socket's own channel (eventChannel = our session id).
+        if (params['eventType'] === 'channelPvtData') {
+          const pvt = params['pvtData'] as Record<string, unknown> | undefined;
+          const callId = typeof pvt?.['callID'] === 'string' ? pvt['callID'] : '';
+          const room = typeof pvt?.['laName'] === 'string' ? pvt['laName'] : '';
+          const action = pvt?.['action'];
+          if (callId && this.sessions.has(callId)) {
+            if (action === 'conference-liveArray-join') this.onCallConference(callId, 'join', room);
+            else if (action === 'conference-liveArray-part') this.onCallConference(callId, 'part', room);
+          }
+        }
         break;
       }
       default:
@@ -976,7 +1068,8 @@ export class VertoClient {
     if (pc.signalingState === 'have-local-offer') {
       // Normal path: we have our offer pending, apply the answer
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: remoteSdp }));
+        const answerSdp = session.meeting ? separateVideoSync(remoteSdp) : remoteSdp;
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answerSdp }));
         this.updateCallState(callId, 'active');
         session.call.startTime = new Date();
       } catch (err) {

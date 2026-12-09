@@ -587,3 +587,39 @@ describe("default_outbound.lua: the gate", function()
         assert.are.equal("NORMAL_CLEARING", rec.hangups[1])
     end)
 end)
+
+describe("outbound_policy.conference_banner_text", function()
+    local STYLE = "{fg=#ffffff,bg=#14161c,min_font_size=12,max_font_size=22}"
+
+    it("keeps a plain name and prefixes the fixed style", function()
+        assert.are.equal(STYLE .. "Jon Trabucco", P.conference_banner_text("Jon Trabucco"))
+        assert.are.equal(STYLE .. "O'Neil-Smith Jr.", P.conference_banner_text("O'Neil-Smith Jr."))
+    end)
+
+    it("never lets the name reach mod_conference's option parser", function()
+        -- "{", "}" and "," are the banner option syntax; "$" starts a variable.
+        assert.are.equal(STYLE .. "bg red x Eve y", P.conference_banner_text("{bg=red,x}Eve${y}"))
+        local out = P.conference_banner_text("a}b{c,d")
+        assert.are.equal(STYLE .. "a b c d", out)
+        assert.is_nil(out:sub(#STYLE + 1):find("[{},$]"))
+    end)
+
+    it("collapses whitespace and control characters", function()
+        assert.are.equal(STYLE .. "Kris Noonan", P.conference_banner_text("  Kris\t\n  Noonan  "))
+    end)
+
+    it("keeps accented names and cuts long ones on a character boundary", function()
+        assert.are.equal(STYLE .. "Zo\195\169 M\195\188ller", P.conference_banner_text("Zo\195\169 M\195\188ller"))
+        local long = string.rep("a", 39) .. "\195\169" .. "tail"
+        assert.are.equal(STYLE .. string.rep("a", 39), P.conference_banner_text(long))
+        assert.are.equal(STYLE .. string.rep("b", 40), P.conference_banner_text(string.rep("b", 60)))
+    end)
+
+    it("sets nothing when no printable character is left", function()
+        assert.is_nil(P.conference_banner_text(nil))
+        assert.is_nil(P.conference_banner_text(""))
+        assert.is_nil(P.conference_banner_text("{}$,"))
+        assert.is_nil(P.conference_banner_text(" . - ' "))
+        assert.is_nil(P.conference_banner_text(42))
+    end)
+end)

@@ -1,6 +1,7 @@
 import { apiRequest } from './client';
 import type { Cdr, CdrSearchParams, CdrSearchResult } from '../types/cdr';
 import type { CdrSummaryResponse } from '../types/rate';
+import type { CallHistoryResult } from '../types/softphone';
 
 /** Raw API shape — may use `cdrs`/`count` OR `items`/`total` depending on version. */
 interface CdrRawResult {
@@ -160,5 +161,22 @@ export async function getCustomerStatsCdrs(
     total,
     limit: raw.limit ?? limit,
     offset: raw.offset ?? 0,
+  };
+}
+
+/**
+ * The signed-in user's own calls, from their side (softphone history tab).
+ * `direction` / `missed` / the remote party are derived per user by the API;
+ * do not use `searchCdrs` for this — `Cdr.direction` is the platform's
+ * direction and the list is the whole customer's.
+ */
+export async function getMyCallHistory(limit = 50): Promise<CallHistoryResult> {
+  const raw = await apiRequest<Partial<CallHistoryResult>>('GET', `/cdrs/my-history?limit=${limit}`);
+  const items = raw.items ?? [];
+  return {
+    items,
+    count: raw.count ?? items.length,
+    extension: raw.extension ?? null,
+    days: raw.days ?? 30,
   };
 }

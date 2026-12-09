@@ -110,7 +110,9 @@ export function ConferencePage() {
       // already told the user why). Roll the join back: release the guard and
       // close the lobby, so "Join" works again instead of spinning forever.
       const dial = pin ? `${dialCodeFor(conf.room_number)}*${pin}` : dialCodeFor(conf.room_number);
-      const callId = await makeCall(dial, { video: conf.video_enabled });
+      // `meeting`: the softphone keeps the room's mixed audio independent of
+      // its composited video (lib/verto.ts, separateVideoSync).
+      const callId = await makeCall(dial, { video: conf.video_enabled, meeting: true });
       if (callId === null) {
         joiningRef.current = false;
         setShowConferenceOverlay(false);
@@ -274,8 +276,13 @@ export function ConferencePage() {
         </form>
       </Modal>
 
-      {/* Softphone overlay */}
-      <SoftphoneWidget />
+      {/* Softphone overlay. Not while this user is IN the meeting: the room
+          fills the window and has its own microphone and Leave controls, the
+          floating widget would sit on top of the video, and the softphone
+          takes one call at a time (a second caller hears busy), so there is
+          nothing for the widget to offer until the meeting call ends. It
+          stays during the lobby, where an incoming call can still be taken. */}
+      {!(joinedCallId !== null && activeCall?.id === joinedCallId) && <SoftphoneWidget />}
 
       {/* Conference room full-screen overlay (includes the lobby pre-join screen) */}
       {showConferenceOverlay && activeConference && (
@@ -283,8 +290,6 @@ export function ConferencePage() {
           conferenceId={activeConference.id}
           joinedCallId={joinedCallId}
           conferenceName={activeConference.name}
-          roomNumber={activeConference.room_number}
-          isModerator={true}
           onJoin={() => void dialConference()}
           onCancel={() => { joiningRef.current = false; setShowConferenceOverlay(false); }}
         />
