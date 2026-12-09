@@ -589,7 +589,7 @@ describe("default_outbound.lua: the gate", function()
 end)
 
 describe("outbound_policy.conference_banner_text", function()
-    local STYLE = "{fg=#ffffff,bg=#14161c,min_font_size=12,max_font_size=22}"
+    local STYLE = "{fg=#ffffff,bg=#14161c,min_font_size=10,max_font_size=12}"
 
     it("keeps a plain name and prefixes the fixed style", function()
         assert.are.equal(STYLE .. "Jon Trabucco", P.conference_banner_text("Jon Trabucco"))
@@ -621,5 +621,49 @@ describe("outbound_policy.conference_banner_text", function()
         assert.is_nil(P.conference_banner_text("{}$,"))
         assert.is_nil(P.conference_banner_text(" . - ' "))
         assert.is_nil(P.conference_banner_text(42))
+    end)
+end)
+
+describe("outbound_policy meeting size and one place per person", function()
+    it("caps a room at its own max_members, never above the platform limit", function()
+        assert.are.equal(50, P.MEETING_MAX_MEMBERS)
+        assert.are.equal(25, P.conference_capacity({ max_members = 25 }))
+        assert.are.equal(25, P.conference_capacity({ max_members = "25" }))
+        assert.are.equal(2, P.conference_capacity({ max_members = 2 }))
+        assert.are.equal(50, P.conference_capacity({ max_members = 50 }))
+        assert.are.equal(50, P.conference_capacity({ max_members = 500 }))
+    end)
+
+    it("falls back to the platform limit when the room has no usable number", function()
+        assert.are.equal(50, P.conference_capacity(nil))
+        assert.are.equal(50, P.conference_capacity({}))
+        assert.are.equal(50, P.conference_capacity({ max_members = 0 }))
+        assert.are.equal(50, P.conference_capacity({ max_members = 1 }))
+        assert.are.equal(50, P.conference_capacity({ max_members = -3 }))
+        assert.are.equal(50, P.conference_capacity({ max_members = 2.5 }))
+        assert.are.equal(50, P.conference_capacity({ max_members = "many" }))
+    end)
+
+    it("a join decision carries the room name and its capacity", function()
+        local d = P.decide_conference_join({
+            customer_id = "7", room_number = "100", supplied_pin = "",
+            room = { status = "active", max_members = 12 },
+        })
+        assert.is_true(d.allow)
+        assert.are.equal("room_7_100", d.room_name)
+        assert.are.equal(12, d.max_members)
+        assert.are.equal("room_7_100@video+flags{speak}", d.data)
+    end)
+
+    it("builds the member key only from plain parts", function()
+        assert.are.equal("room_7_100_42", P.conference_member_key("room_7_100", "42"))
+        assert.are.equal("room_7_100_42", P.conference_member_key("room_7_100", 42))
+        assert.is_nil(P.conference_member_key("room_7_100", nil))
+        assert.is_nil(P.conference_member_key("room_7_100", ""))
+        assert.is_nil(P.conference_member_key("room_7_100", "4 2"))
+        assert.is_nil(P.conference_member_key("room_7_100", "42/x"))
+        assert.is_nil(P.conference_member_key("room_7_100/x", "42"))
+        assert.is_nil(P.conference_member_key("conf_7_sales", "42"))
+        assert.is_nil(P.conference_member_key(nil, "42"))
     end)
 end)

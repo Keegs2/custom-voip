@@ -213,6 +213,22 @@ const CAUSE_NORMAL_CLEARING = { cause: 'NORMAL_CLEARING', causeCode: 16 } as con
 const CAUSE_USER_BUSY = { cause: 'USER_BUSY', causeCode: 17 } as const;
 const CAUSE_CALL_REJECTED = { cause: 'CALL_REJECTED', causeCode: 21 } as const;
 
+/** Camera request for a meeting-room call (see `acquireMedia`). */
+const MEETING_CAMERA: MediaTrackConstraints = {
+  width: { ideal: 640 },
+  height: { ideal: 360 },
+  frameRate: { ideal: 15, max: 30 },
+};
+
+/**
+ * Screen-share request. `selfBrowserSurface` is not in every TypeScript DOM
+ * library yet, hence the widened type.
+ */
+const SCREEN_SHARE_OPTIONS: DisplayMediaStreamOptions & { selfBrowserSurface?: 'include' | 'exclude' } = {
+  video: true,
+  selfBrowserSurface: 'exclude',
+};
+
 /**
  * VertoClient — manages one WebSocket connection to a FreeSWITCH mod_verto
  * endpoint. Handles login, call lifecycle, and SDP negotiation via
@@ -515,7 +531,7 @@ export class VertoClient {
     const remoteStream = new MediaStream();
 
     try {
-      localStream = await this.acquireMedia(isVideo);
+      localStream = await this.acquireMedia(isVideo, options?.meeting === true);
       pc = this.createPeerConnection(callId);
       pc.ontrack = (ev) => this.handleRemoteTrack(callId, remoteStream, ev);
 
@@ -735,7 +751,11 @@ export class VertoClient {
     const session = this.sessions.get(callId);
     if (!session) throw new Error(`No session for call ${callId}`);
 
-    const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    // `selfBrowserSurface: 'exclude'` keeps THIS tab out of the browser's
+    // picker: sharing the tab that shows the meeting would feed the meeting
+    // picture back into itself (a picture inside a picture, without end).
+    // Browsers that do not know the option ignore it.
+    const displayStream = await navigator.mediaDevices.getDisplayMedia(SCREEN_SHARE_OPTIONS);
     const screenTrack = displayStream.getVideoTracks()[0];
     if (!screenTrack) throw new Error('No video track in display media stream');
     // A shared screen is text and fine lines: ask the encoder to keep the
@@ -781,7 +801,7 @@ export class VertoClient {
       } else {
         // No camera to revert to — acquire a fresh one
         try {
-          const freshCamera = await this.acquireMedia(true);
+          const freshCamera = await this.acquireMedia(true, session.meeting === true);
           session.cameraStream = freshCamera;
           const freshTrack = freshCamera.getVideoTracks()[0];
           if (freshTrack) await sender.replaceTrack(freshTrack);
@@ -911,6 +931,21 @@ export class VertoClient {
           this.endSession(byeCallId);
         } else {
           log('bye without a resolvable call id');
+        }
+        break;
+      }
+      case 'verto.attach': {
+        // After a reconnect the media server offers back every call this
+        // browser session still has there ("re-attach"). This client ends its
+        // calls when the socket drops and never resumes one, so such a call
+        // is an orphan: left alone it stays in its meeting (a frozen tile and
+        // a second entry for the same person once they rejoin) until the
+        // server's detach timeout. Hang it up now.
+        const dp = params['dialogParams'] as VertoDialogParams | undefined;
+        const attachId = dp?.callID
+          ?? (typeof params['callID'] === 'string' ? params['callID'] : undefined);
+        if (attachId && !this.sessions.has(attachId)) {
+          this.sendBye(attachId, CAUSE_NORMAL_CLEARING);
         }
         break;
       }
@@ -1285,7 +1320,7 @@ export class VertoClient {
    * that exact device is gone (unplugged headset), the request is retried
    * once with the system default so the call can still be made.
    */
-  private async acquireMedia(video: boolean): Promise<MediaStream> {
+  private async acquireMedia(video: boolean, meeting = false): Promise<MediaStream> {
     // getUserMedia requires a secure context (HTTPS or localhost).
     // On plain HTTP, navigator.mediaDevices is undefined.
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -1295,9 +1330,16 @@ export class VertoClient {
       );
     }
 
-    const videoConstraints: MediaTrackConstraints | false = video
-      ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
-      : false;
+    // A meeting's camera is drawn in a tile of one shared 1280x720, 15 fps
+    // picture: with two people a tile is 640x360, and it only gets smaller.
+    // Sending HD at 30 fps would cost every participant upload, and the media
+    // server one HD decode per camera, for pixels nobody is shown. A one-to-one
+    // video call is forwarded as it is, so it keeps HD.
+    const videoConstraints: MediaTrackConstraints | false = !video
+      ? false
+      : meeting
+        ? MEETING_CAMERA
+        : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
 
     try {
       return await navigator.mediaDevices.getUserMedia({

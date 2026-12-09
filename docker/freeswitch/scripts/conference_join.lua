@@ -19,6 +19,17 @@
 -- answers the channel itself; no explicit answer is issued before it (an
 -- explicit answer blocks a WebRTC channel).
 --
+-- Size: the room holds at most its own max_members, never more than the
+-- platform limit (lib/outbound_policy.MEETING_MAX_MEMBERS). The number is
+-- handed to mod_conference as `conference_max_members`; it applies when the
+-- room is created and mod_conference refuses the member after the last one.
+--
+-- One person, one place: a person (directory variable extension_id) who joins
+-- a room they are already in replaces their earlier call (a second tab, a
+-- second device, or the call a dropped connection left behind, which
+-- FreeSWITCH keeps for detach-timeout-sec). Without this the same person is
+-- drawn twice in the meeting picture.
+--
 -- Fail closed: no customer_id, an unknown room, a database that cannot be read
 -- or a wrong PIN ends the call; nothing is joined.
 
@@ -96,6 +107,35 @@ freeswitch.consoleLog("INFO", string.format(
 
 -- The channel variable carries the same member flags as the data string.
 pcall(function() session:setVariable("conference_member_flags", decision.flags) end)
+pcall(function() session:setVariable("conference_max_members", tostring(decision.max_members)) end)
+
+-- One person, one place in the meeting (see the header). mod_hash remembers
+-- the call each person joined with; an entry whose call is gone, or is no
+-- longer in this room, is simply replaced. Best effort: any failure here
+-- leaves the join itself untouched.
+local member_key = policy.conference_member_key(decision.room_name, get_var("extension_id"))
+if member_key and uuid:match("^[%w%-]+$") then
+    pcall(function()
+        local api = freeswitch.API()
+        local function run(cmd, args)
+            local out = api:execute(cmd, args)
+            if type(out) ~= "string" then return "" end
+            return (out:gsub("%s+$", ""))
+        end
+        local earlier = run("hash", "select/meeting_member/" .. member_key)
+        if earlier ~= "" and earlier ~= uuid and earlier:match("^[%w%-]+$")
+            and run("uuid_exists", earlier) == "true"
+            and run("uuid_getvar", earlier .. " conference_name") == decision.room_name then
+            freeswitch.consoleLog("INFO", string.format(
+                "%s [%s] replaces this person's earlier call in the room\n", LOG, uuid))
+            run("uuid_kill", earlier .. " NORMAL_CLEARING")
+            -- Let the room take that member out before this one is counted
+            -- (the room may be full).
+            freeswitch.msleep(300)
+        end
+        run("hash", "insert/meeting_member/" .. member_key .. "/" .. uuid)
+    end)
+end
 
 -- Name banner under this participant's tile on the meeting video canvas. Only
 -- when the image's FreeSWITCH core can draw text (the entrypoint exports

@@ -14,6 +14,18 @@
  *   that are on, or only the sharer while a screen is shared. Everybody else
  *   (camera off, joined by phone) is listed in the strip under the picture.
  *
+ * EVERYONE ONCE — including the viewer.
+ *   The picture is the same for everybody, so the viewer's own camera is in
+ *   it like anyone else's. There is no second, separate preview of it: the
+ *   small own-camera box in the strip appears only while the viewer is NOT in
+ *   the picture (camera off, or somebody else's screen fills it).
+ *
+ * SHARING A SCREEN — the sharer does not see the meeting picture.
+ *   While the viewer shares, the picture IS their screen. Showing it back to
+ *   them (as the picture, or as a preview) on the screen being shared feeds it
+ *   into itself: a picture inside a picture without end. The stage shows a
+ *   plain notice instead, with no video element.
+ *
  * FIT — the picture always fits the window.
  *   The stage is the space left between the header, the strip and the control
  *   bar. The picture is sized to the largest box of the stream's OWN aspect
@@ -218,6 +230,78 @@ function MeetingPicture({ stream }: MeetingPictureProps) {
   );
 }
 
+/* ─── While the viewer shares their screen ──────────────── */
+
+interface SharingNoticeProps {
+  onStop: () => void;
+}
+
+/**
+ * Shown to the sharer in place of the meeting picture. It holds NO video: the
+ * picture is the sharer's own screen, and drawing it on that screen would
+ * repeat it inside itself without end.
+ */
+function SharingNotice({ onStop }: SharingNoticeProps) {
+  return (
+    <div
+      role="status"
+      style={{
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 14,
+        textAlign: 'center',
+        padding: 16,
+        overflow: 'hidden',
+      }}
+    >
+      <div
+        style={{
+          width: 72,
+          height: 72,
+          flexShrink: 0,
+          borderRadius: 20,
+          background: 'color-mix(in srgb, var(--t-accent) 14%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--t-accent) 30%, transparent)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--t-accent-text)',
+        }}
+      >
+        <Monitor size={32} strokeWidth={1.5} />
+      </div>
+      <div style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--t-text)' }}>
+        You are sharing your screen
+      </div>
+      <div style={{ fontSize: '0.8rem', color: 'var(--t-text-faint)', maxWidth: 420 }}>
+        Everyone in the meeting sees it full size. It is not shown here, so that it does not
+        repeat inside itself.
+      </div>
+      <button
+        type="button"
+        onClick={onStop}
+        style={{
+          height: 36,
+          padding: '0 16px',
+          borderRadius: 8,
+          background: 'var(--t-pressed)',
+          border: '1px solid var(--t-line)',
+          color: 'var(--t-text)',
+          fontSize: '0.82rem',
+          fontWeight: 600,
+          cursor: 'pointer',
+        }}
+      >
+        Stop sharing
+      </button>
+    </div>
+  );
+}
+
 /* ─── Participants who are not in the picture ───────────── */
 
 interface AvatarWallProps {
@@ -361,19 +445,19 @@ function MemberChip({ member }: MemberChipProps) {
 const SELF_VIEW_HEIGHT = 64;
 
 interface SelfViewProps {
-  /** The viewer's camera, or their screen while they share it. */
+  /** The viewer's own camera. */
   stream: MediaStream | null;
   cameraOn: boolean;
-  sharingScreen: boolean;
 }
 
 /**
- * What the viewer is sending. A camera is mirrored (people expect a mirror of
- * themselves); a shared screen never is. The box takes the stream's own
- * aspect ratio, so nothing is cropped.
+ * The viewer's own camera, shown ONLY while they are not in the meeting
+ * picture (see the file header). Mirrored: people expect a mirror of
+ * themselves. The box takes the stream's own aspect ratio, so nothing is
+ * cropped. Never given a shared screen.
  */
-function SelfView({ stream, cameraOn, sharingScreen }: SelfViewProps) {
-  const showVideo = stream !== null && (sharingScreen || cameraOn);
+function SelfView({ stream, cameraOn }: SelfViewProps) {
+  const showVideo = stream !== null && cameraOn;
   const [videoRef, aspect] = useVideoStream(showVideo ? stream : null, 16 / 9);
   const width = Math.round(Math.min(SELF_VIEW_HEIGHT * aspect, SELF_VIEW_HEIGHT * 2.4));
 
@@ -395,13 +479,13 @@ function SelfView({ stream, cameraOn, sharingScreen }: SelfViewProps) {
           autoPlay
           muted
           playsInline
-          aria-label={sharingScreen ? 'Your shared screen' : 'Your camera'}
+          aria-label="Your camera"
           style={{
             width: '100%',
             height: '100%',
             objectFit: 'contain',
-            // Mirror ONLY the viewer's own camera. Never a shared screen.
-            transform: !sharingScreen && cameraOn ? 'scaleX(-1)' : 'none',
+            // Mirror ONLY the viewer's own camera.
+            transform: cameraOn ? 'scaleX(-1)' : 'none',
             display: showVideo ? 'block' : 'none',
           }}
         />
@@ -421,7 +505,7 @@ function SelfView({ stream, cameraOn, sharingScreen }: SelfViewProps) {
         )}
       </div>
       <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--t-text-dim)', whiteSpace: 'nowrap' }}>
-        {sharingScreen ? 'You are sharing' : 'You'}
+        {cameraOn ? 'You (not in the picture)' : 'You (camera off)'}
       </span>
     </div>
   );
@@ -681,12 +765,14 @@ function ParticipantSidebar({ members, isModerator, onKick, onMute, onClose }: P
 
 interface LobbyProps {
   conferenceName: string;
+  /** The room's member limit when it has been reached, else null. */
+  fullAt: number | null;
   /** Called with the microphone / camera choices made here. */
   onJoin: (choice: LobbyChoice) => void;
   onCancel: () => void;
 }
 
-function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
+function Lobby({ conferenceName, fullAt, onJoin, onCancel }: LobbyProps) {
   const { selectMic } = useSoftphone();
   const [cameraOn, setCameraOn] = useState(true);
   const [micOn, setMicOn] = useState(true);
@@ -1239,26 +1325,32 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
 
         {/* Join + Cancel */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {fullAt !== null && (
+            <div role="status" style={{ fontSize: '0.78rem', color: 'var(--t-text-dim)', textAlign: 'center' }}>
+              This meeting already has {fullAt} people, the most it can hold. You can join when
+              somebody leaves.
+            </div>
+          )}
           <button
             type="button"
             onClick={handleJoin}
-            disabled={joining}
+            disabled={joining || fullAt !== null}
             style={{
               width: '100%',
               height: 48,
               borderRadius: 10,
-              background: joining ? 'color-mix(in srgb, var(--t-accent) 40%, transparent)' : 'var(--t-accent)',
+              background: joining || fullAt !== null ? 'color-mix(in srgb, var(--t-accent) 40%, transparent)' : 'var(--t-accent)',
               border: 'none',
               color: 'var(--t-text-strong)',
               fontSize: '0.95rem',
               fontWeight: 700,
-              cursor: joining ? 'not-allowed' : 'pointer',
+              cursor: joining || fullAt !== null ? 'not-allowed' : 'pointer',
               letterSpacing: '-0.01em',
               transition: 'background 0.15s, opacity 0.15s',
               boxShadow: joining ? 'none' : '0 4px 18px color-mix(in srgb, var(--t-accent) 35%, transparent)',
             }}
           >
-            {joining ? 'Joining...' : 'Join Meeting'}
+            {joining ? 'Joining...' : fullAt !== null ? 'Meeting is full' : 'Join Meeting'}
           </button>
 
           <button
@@ -1625,6 +1717,7 @@ export function ConferenceRoom({
         <style>{GLOBAL_STYLES}</style>
         <Lobby
           conferenceName={conferenceName}
+          fullAt={liveStatus?.is_full === true ? (liveStatus.max_members ?? liveStatus.members.length) : null}
           onJoin={handleLobbyJoin}
           onCancel={onCancel}
         />
@@ -1696,7 +1789,9 @@ export function ConferenceRoom({
       : null;
   const inPicture = members.filter((m) => m.on_canvas === true);
   const notInPicture = members.filter((m) => m.on_canvas !== true);
-  const showPicture = pictureStream !== null && (liveStatus === null || inPicture.length > 0);
+  // Never while the viewer shares their own screen: see the file header.
+  const showPicture =
+    !sharingScreen && pictureStream !== null && (liveStatus === null || inPicture.length > 0);
 
   const sharer = members.find((m) => m.screen_sharing === true) ?? null;
   const someoneElseSharing = sharer !== null && sharer.is_self !== true;
@@ -1709,10 +1804,14 @@ export function ConferenceRoom({
         ? `${memberCount} participant${memberCount !== 1 ? 's' : ''} in room`
         : 'Connected';
 
-  // The strip under the stage: the viewer's own preview, and everybody who is
-  // in the meeting but not in the picture.
+  // The strip under the stage: everybody who is in the meeting but not in the
+  // picture. The viewer's own camera box is there only while the viewer is
+  // not in the picture either, so nobody (the viewer included) is ever shown
+  // twice.
   const stripMembers = showPicture ? notInPicture.filter((m) => m.is_self !== true) : [];
-  const showStrip = hasVideo || stripMembers.length > 0;
+  const showSelfView =
+    hasVideo && showPicture && selfMember !== null && selfMember.on_canvas !== true;
+  const showStrip = showSelfView || stripMembers.length > 0;
 
   return (
     <div
@@ -1805,7 +1904,9 @@ export function ConferenceRoom({
           {/* Stage: everything between the header and the strip */}
           <div style={{ flex: 1, minHeight: 0, minWidth: 0, padding: 12 }}>
             <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-              {showPicture && pictureStream ? (
+              {sharingScreen ? (
+                <SharingNotice onStop={() => void toggleScreenShare()} />
+              ) : showPicture && pictureStream ? (
                 <MeetingPicture stream={pictureStream} />
               ) : members.length > 0 ? (
                 <AvatarWall members={members} />
@@ -1869,8 +1970,8 @@ export function ConferenceRoom({
                 overflowY: 'hidden',
               }}
             >
-              {hasVideo && (
-                <SelfView stream={selfViewStream} cameraOn={cameraOn} sharingScreen={sharingScreen} />
+              {showSelfView && (
+                <SelfView stream={selfViewStream} cameraOn={cameraOn} />
               )}
               {stripMembers.map((m) => (
                 <MemberChip key={m.id} member={m} />

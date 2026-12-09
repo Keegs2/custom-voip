@@ -176,6 +176,30 @@ def scope_conferences(
 CALL_ID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z")
 
 SCREEN_SHARE_VAR = "screen_share_member"
+
+# The most members a meeting room may hold, whatever the room's own setting.
+# ONE number in four places, which must agree:
+#   * here (create / update validation, what the portal is told)
+#   * ``max-members`` of the "video" profile (FreeSWITCH conference.conf.xml)
+#   * ``MEETING_MAX_MEMBERS`` in scripts/lib/outbound_policy.lua (the join)
+#   * the largest video grid (conference_layouts.conf.xml) must hold at least
+#     this many cameras: a camera with no tile is left out of the picture
+#     without any error, and ``on_canvas`` below would then be wrong.
+# tests/test_conference_meeting_room.py checks all four.
+MEETING_MAX_MEMBERS = 50
+MEETING_MIN_MEMBERS = 2
+
+
+def effective_max_members(value: Any) -> int:
+    """A room's member limit as it is enforced: its own ``max_members``, never
+    above the platform limit (rows written before the limit may hold more)."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return MEETING_MAX_MEMBERS
+    if n < MEETING_MIN_MEMBERS:
+        return MEETING_MAX_MEMBERS
+    return min(n, MEETING_MAX_MEMBERS)
 CAMERA_OFF_VAR_PREFIX = "cam_off_"
 
 
@@ -286,6 +310,11 @@ def live_member_view(
     ``on_canvas`` says whether this member is drawn in the composited picture
     right now: a camera that is on, and, while somebody shares a screen, only
     the sharer (the "share" layout draws nothing else).
+
+    FreeSWITCH does not report which members have a tile, so this is inferred.
+    The inference holds because the largest grid has a tile for every member a
+    room can have (``MEETING_MAX_MEMBERS``): a camera that is on always has
+    one.
     """
     share_id = room["screen_share_member_id"]
     sharing = share_id is not None and member["id"] == share_id

@@ -31,6 +31,9 @@ from services.conference_rooms import (
     live_member_view,
     SCREEN_SHARE_VAR,
     CAMERA_OFF_VAR_PREFIX,
+    MEETING_MAX_MEMBERS,
+    MEETING_MIN_MEMBERS,
+    effective_max_members,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,7 +58,7 @@ class ConferenceCreate(BaseModel):
     customer_id: Optional[int] = None
     pin: Optional[str] = None
     moderator_pin: Optional[str] = None
-    max_members: int = 50
+    max_members: int = MEETING_MAX_MEMBERS
     recording_enabled: bool = False
     video_enabled: bool = True
 
@@ -76,8 +79,10 @@ class ConferenceCreate(BaseModel):
     @field_validator("max_members")
     @classmethod
     def validate_max_members(cls, v: int) -> int:
-        if v < 2 or v > 500:
-            raise ValueError("max_members must be between 2 and 500")
+        if v < MEETING_MIN_MEMBERS or v > MEETING_MAX_MEMBERS:
+            raise ValueError(
+                f"max_members must be between {MEETING_MIN_MEMBERS} and {MEETING_MAX_MEMBERS}"
+            )
         return v
 
 
@@ -109,8 +114,10 @@ class ConferenceUpdate(BaseModel):
     @field_validator("max_members")
     @classmethod
     def validate_max_members(cls, v: Optional[int]) -> Optional[int]:
-        if v is not None and (v < 2 or v > 500):
-            raise ValueError("max_members must be between 2 and 500")
+        if v is not None and (v < MEETING_MIN_MEMBERS or v > MEETING_MAX_MEMBERS):
+            raise ValueError(
+                f"max_members must be between {MEETING_MIN_MEMBERS} and {MEETING_MAX_MEMBERS}"
+            )
         return v
 
 
@@ -194,7 +201,10 @@ async def _get_conference(conference_id: int, customer_id: int | None) -> dict:
     row = await db.fetch_one(query, *values)
     if not row:
         raise HTTPException(status_code=404, detail="Conference not found")
-    return dict(row)
+    conf = dict(row)
+    # What is enforced, not what an older row may still hold.
+    conf["max_members"] = effective_max_members(conf.get("max_members"))
+    return conf
 
 
 async def _get_conference_active(conference_id: int, customer_id: int | None) -> dict:
@@ -248,7 +258,10 @@ async def list_conferences(
     values.extend([limit, offset])
 
     rows = await db.fetch_all(query, *values)
-    return [dict(r) for r in rows]
+    out = [dict(r) for r in rows]
+    for conf in out:
+        conf["max_members"] = effective_max_members(conf.get("max_members"))
+    return out
 
 
 @router.post("", status_code=201)
@@ -782,7 +795,7 @@ async def get_join_info(
         "dial_code": f"*88{room_number}",
         "has_pin": conf["pin"] is not None,
         "has_moderator_pin": conf["moderator_pin"] is not None,
-        "max_members": conf["max_members"],
+        "max_members": effective_max_members(conf["max_members"]),
         "video_enabled": conf["video_enabled"],
         "fs_room_name": _fs_room_name(customer_id, room_number),
         "webrtc_join_url": f"/webrtc/conference/{conference_id}",
@@ -858,6 +871,7 @@ async def get_live_status(
 
     room = await _live_room(fs_name)
     viewer_is_moderator = await _may_moderate(conf, current_user, room, call_id)
+    max_members = effective_max_members(conf.get("max_members"))
 
     if room is None or not room["members"]:
         # Conference not currently active in FS
@@ -867,6 +881,8 @@ async def get_live_status(
             "is_active": False,
             "active": False,
             "member_count": 0,
+            "max_members": max_members,
+            "is_full": False,
             "members": [],
             "recording": False,
             "has_canvas": False,
@@ -893,6 +909,10 @@ async def get_live_status(
         "is_active": True,
         "active": True,
         "member_count": len(members),
+        # The room takes nobody new once it holds max_members (FreeSWITCH
+        # refuses the join); the lobby says so instead of dialling.
+        "max_members": max_members,
+        "is_full": len(members) >= max_members,
         "members": members,
         "recording": rec_row is not None,
         "has_canvas": room["has_canvas"],
