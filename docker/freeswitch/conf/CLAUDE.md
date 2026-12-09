@@ -263,7 +263,7 @@ Retries: 2 (with 2s delay)
 
 ## Dialplan Structure (`conf/dialplan/public.xml`)
 
-Single file containing four contexts:
+Single file containing five contexts:
 
 ### Context: `default` (registered users + UCaaS local features)
 
@@ -314,6 +314,20 @@ One extension, `pv_reenter` -> `pv_reenter.lua`, and a catch-all that hangs up.
 Entered only by `uuid_transfer <uuid> pv_reenter XML pv_control` from the API
 over the Event Socket; no SIP profile and no other context routes here. The
 engine also refuses a channel whose `pv_call_sid` is not its own.
+
+### Context: `softphone_conf` (softphone "add a person")
+
+One extension: destination `call_<customer_id>_<16 hex>` (a room name the API
+generates) -> `conference $1@softphone_call+flags{mintwo}`, then hang up; a
+catch-all rejects anything else. Entered only over the Event Socket by the API
+(`routers/softphone_calls.py`): `originate … <room> XML softphone_conf` for the
+person being added, then `uuid_transfer <leg> -both <room> XML softphone_conf`
+for the two legs that were talking. The `softphone_call` profile
+(`conference.conf.xml`) is audio-only and silent (no enter/exit/alone sounds,
+no music, `caller-controls=none`, `max-members=8`, `livearray-sync` so each
+Verto member's own softphone is told its call joined a room). `mintwo`: the
+room ends when one member is left. CDR rules: `docker/api/CLAUDE.md` ->
+"Softphone: add a person to a call".
 
 ### Context: `features`
 

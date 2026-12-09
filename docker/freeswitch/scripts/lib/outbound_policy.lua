@@ -387,4 +387,36 @@ function M.decide_conference_join(input)
     }
 end
 
+-- conference_banner_text(name) -> string | nil
+-- The value of the `video_banner_text` channel variable: the participant's name
+-- drawn by mod_conference under their tile on the meeting canvas (mux mode).
+-- The name is customer text. mod_conference parses the variable itself: a
+-- leading "{...}" is an option list split on "," and the text starts after the
+-- first "}", so those characters must never come from the name. Only letters,
+-- digits, spaces and . ' - (plus UTF-8 bytes, for accented names) are kept;
+-- everything else becomes a space. At most 40 bytes, cut on a character
+-- boundary. nil when nothing printable is left (no banner is set then).
+local BANNER_STYLE = "{fg=#ffffff,bg=#14161c,min_font_size=12,max_font_size=22}"
+
+function M.conference_banner_text(name)
+    if type(name) ~= "string" then return nil end
+    local clean = name:gsub("[^%w%.'%- \128-\255]", " ")
+    clean = clean:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    if #clean > 40 then
+        clean = clean:sub(1, 40)
+        -- Drop a UTF-8 sequence cut in the middle: trailing continuation bytes
+        -- and the lead byte they belonged to.
+        local cut = #clean
+        while cut > 0 and clean:byte(cut) >= 128 and clean:byte(cut) < 192 do cut = cut - 1 end
+        if cut > 0 and clean:byte(cut) >= 192 then
+            local lead = clean:byte(cut)
+            local need = (lead >= 240 and 4) or (lead >= 224 and 3) or 2
+            if #clean - cut + 1 < need then clean = clean:sub(1, cut - 1) end
+        end
+        clean = clean:gsub(" $", "")
+    end
+    if clean == "" or not clean:match("[%w\128-\255]") then return nil end
+    return BANNER_STYLE .. clean
+end
+
 return M

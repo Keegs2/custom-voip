@@ -57,7 +57,12 @@ export interface SoftphoneContextValue {
    * the server refused) — in which case the UI state has been rolled back
    * and the user has been told with a toast. `void makeCall(x)` is safe.
    */
-  makeCall: (destination: string, options?: { video?: boolean }) => Promise<string | null>;
+  makeCall: (
+    destination: string,
+    /** `meeting`: the call joins a meeting room (the client then keeps the
+     *  room's mixed audio independent of its composited video). */
+    options?: { video?: boolean; meeting?: boolean },
+  ) => Promise<string | null>;
   startScreenShare: () => Promise<void>;
   stopScreenShare: () => Promise<void>;
   setCameraEnabled: (enabled: boolean) => void;

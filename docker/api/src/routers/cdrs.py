@@ -21,9 +21,12 @@ from fastapi import APIRouter, HTTPException, Query, Request, Depends
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 from db import database as db
-from auth.dependencies import get_customer_filter, require_admin
+from auth.dependencies import (
+    get_comms_customer, get_current_user, get_customer_filter, require_admin,
+)
 from auth.ingest import ingest_secret_ok, ingest_auth_error
 from services import tenant_redaction as tr
+from services import call_history
 from pv import rating as pv_rating
 import logging
 import re
@@ -112,9 +115,20 @@ def _get_callflow_caller_profile(body: dict) -> dict:
     malformed in the top-level variables dict.
 
     Handles both list and single-dict callflow structures.
+
+    A softphone call that a person was added to ("three-way calling") is
+    moved into the ``softphone_conf`` dialplan context, which puts a new
+    entry at the top of the callflow whose destination is the private room
+    name (``call_<customer>_<hex>``). That entry is skipped, so the row
+    keeps the caller and the destination the call had before it became a
+    conference: exactly what it would have stored without the feature.
     """
     callflow = body.get("callflow", [])
     if isinstance(callflow, list) and callflow:
+        for entry in callflow:
+            profile = entry.get("caller_profile", {}) if isinstance(entry, dict) else {}
+            if isinstance(profile, dict) and profile.get("context") != "softphone_conf":
+                return profile
         return callflow[0].get("caller_profile", {})
     elif isinstance(callflow, dict):
         return callflow.get("caller_profile", {})
@@ -959,6 +973,79 @@ async def unrated_pv_cdrs(
         cdr["answered_seconds"] = (cdr.pop("billable_ms") or 0) / 1000
         unrated.append(cdr)
     return {"unrated": unrated, "count": len(unrated), "days": days}
+
+
+@router.get("/my-history")
+async def my_call_history(
+    limit: int = Query(default=50, ge=1, le=200),
+    days: int = Query(default=30, ge=1, le=90),
+    user: dict = Depends(get_current_user),
+    comms_customer: int | None = Depends(get_comms_customer),
+):
+    """The signed-in user's own calls, from THEIR side (the softphone's
+    history tab).
+
+    ``direction`` here is per user — ``outbound`` = a call I placed,
+    ``inbound`` = a call I received, ``missed`` = an inbound call my phone did
+    not answer — and is derived at read time from which party the user's
+    extension (or its assigned number) is. The stored ``cdrs.direction`` (the
+    platform's direction, used by billing, reporting and the exports) is not
+    read and never changed. One extension-to-extension call is one CDR; the
+    caller and the callee each get it once, with the OTHER party as the remote.
+
+    A user without a softphone extension has no history (empty list). Only
+    party, time and talk time are returned: no rating or routing column.
+    """
+    user_id = int(user["sub"])
+    # The same extension the softphone signs in as (routers/webrtc.py).
+    ext = await db.fetch_one(
+        """SELECT e.extension, e.assigned_did, e.customer_id
+           FROM extensions e
+           WHERE e.user_id = $1::int AND e.status = 'active'
+             AND ($2::int IS NULL OR e.customer_id = $2::int)
+           ORDER BY e.id
+           LIMIT 1""",
+        user_id, comms_customer,
+    )
+    if not ext:
+        return {"items": [], "count": 0, "extension": None, "days": days}
+
+    mine = call_history.own_keys(ext["extension"], ext["assigned_did"])
+    variants = sorted(
+        set(call_history.number_variants(ext["extension"]))
+        | set(call_history.number_variants(ext["assigned_did"]))
+    )
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+
+    rows = await db.fetch_all(
+        """SELECT uuid, caller_id, destination, start_time, billable_ms,
+                  hangup_cause, bridge_uuid
+           FROM cdrs
+           WHERE customer_id = $1::int AND start_time >= $2
+             AND (caller_id = ANY($3::text[]) OR destination = ANY($3::text[]))
+           ORDER BY start_time DESC
+           LIMIT $4""",
+        ext["customer_id"], since, variants, limit,
+    )
+
+    # Names of the customer's other extensions, by extension and by number.
+    names: dict[str, str] = {}
+    for d in await db.fetch_all(
+        """SELECT extension, assigned_did, display_name
+           FROM extensions WHERE customer_id = $1::int AND status = 'active'""",
+        ext["customer_id"],
+    ):
+        if not d["display_name"]:
+            continue
+        for key in call_history.own_keys(d["extension"], d["assigned_did"]):
+            names.setdefault(key, d["display_name"])
+
+    items = []
+    for r in rows:
+        entry = call_history.derive_entry(dict(r), mine, names)
+        if entry is not None:
+            items.append(entry)
+    return {"items": items, "count": len(items), "extension": ext["extension"], "days": days}
 
 
 @router.get("/{cdr_uuid}")

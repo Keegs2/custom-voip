@@ -8,7 +8,8 @@
 #   3. Shared media spool wiring      — voicemail + recordings land on the
 #                                       /media/spool volume the API uploads from.
 #   (4 TTS defaults, 5 E911 floor, 6 optional media hairpin,
-#    7 the Build-a-Bot gate — default off; see each step below.)
+#    7 the Build-a-Bot gate — default off, 8 meeting name banners; see each
+#    step below.)
 # Then exec the FreeSWITCH binary with the CMD args.
 #
 # This script IS the image ENTRYPOINT (see Dockerfile). It must `exec` FS as PID 1
@@ -287,5 +288,24 @@ if [ "${BAB_ENABLED:-false}" = "true" ]; then
 else
   echo "entrypoint: Build-a-Bot off (BAB_ENABLED is not true)"
 fi
+
+# -----------------------------------------------------------------------------
+# 8. Meeting video name banners — on only when this image's FreeSWITCH core can
+# draw text (it is linked with FreeType). scripts/conference_join.lua reads
+# CONF_VIDEO_BANNERS and sets a participant's name banner only when it is
+# "true". On a core without FreeType a banner would be drawn as an empty bar
+# across the bottom of every tile, so the default is off. An image built before
+# FreeType was added has no such step and therefore no banners: nothing to set
+# by hand in either case.
+# -----------------------------------------------------------------------------
+CONF_VIDEO_BANNERS=false
+for fs_core in /usr/local/freeswitch/lib/libfreeswitch.so.1 /usr/local/freeswitch/lib/libfreeswitch.so; do
+  if [ -e "${fs_core}" ] && ldd "${fs_core}" 2>/dev/null | grep -q 'libfreetype\.so'; then
+    CONF_VIDEO_BANNERS=true
+    break
+  fi
+done
+export CONF_VIDEO_BANNERS
+echo "entrypoint: meeting name banners ${CONF_VIDEO_BANNERS} (FreeType in the FreeSWITCH core)"
 
 exec /usr/local/freeswitch/bin/freeswitch "$@"

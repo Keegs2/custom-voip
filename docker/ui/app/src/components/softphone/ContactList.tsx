@@ -1,9 +1,10 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Phone } from 'lucide-react';
 import { getDirectory } from '../../api/extensions';
 import { useSoftphone } from '../../contexts/useSoftphone';
 import { PresenceIndicator } from './PresenceIndicator';
-import type { Extension } from '../../types/softphone';
+import type { Extension, PresenceStatus } from '../../types/softphone';
 import { useAuth } from '../../contexts/useAuth';
 
 const IconSearch = () => (
@@ -19,43 +20,77 @@ function formatPhoneNumber(did: string): string {
   return did;
 }
 
+/**
+ * How often the directory (and with it everyone's presence) is re-read while
+ * the contacts tab is open. The server treats a user as offline 60 s after
+ * their last heartbeat, so a 10 s poll shows a sign-in within seconds and a
+ * closed tab within about a minute.
+ */
+const DIRECTORY_REFRESH_MS = 10_000;
+
+/** List order: people you can reach now first, offline last. */
+const PRESENCE_RANK: Record<PresenceStatus, number> = {
+  available: 0,
+  busy: 1,
+  away: 2,
+  dnd: 3,
+  offline: 4,
+};
+
+function presenceOf(ext: Extension): PresenceStatus {
+  const status = ext.presence_status ?? 'offline';
+  // An unknown status from a newer API sorts (and renders) as offline.
+  return status in PRESENCE_RANK ? status : 'offline';
+}
+
+/** Presence group first, then name (A-Z, "Ext 2" before "Ext 10"), then extension. */
+function byPresenceThenName(a: Extension, b: Extension): number {
+  return (
+    PRESENCE_RANK[presenceOf(a)] - PRESENCE_RANK[presenceOf(b)] ||
+    (a.display_name ?? '').localeCompare(b.display_name ?? '', undefined, { sensitivity: 'base', numeric: true }) ||
+    a.extension.localeCompare(b.extension, undefined, { numeric: true })
+  );
+}
+
+function matchesQuery(ext: Extension, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const digits = q.replace(/\D/g, '');
+  return (
+    ext.extension.includes(q) ||
+    (ext.display_name ?? '').toLowerCase().includes(q) ||
+    (ext.user_name ?? '').toLowerCase().includes(q) ||
+    (ext.customer_name ?? '').toLowerCase().includes(q) ||
+    // Allow searching by raw digits or formatted DID
+    (digits !== '' && !!ext.assigned_did && ext.assigned_did.replace(/\D/g, '').includes(digits))
+  );
+}
+
 export function ContactList() {
   const { makeCall, connectionState } = useSoftphone();
   // The directory of the customer the app is rendering for (the previewed
   // customer while an admin is in customer view).
   const { effectiveUser } = useAuth();
-  const [extensions, setExtensions] = useState<Extension[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const customerId = effectiveUser?.customer_id ?? undefined;
 
-  const loadDirectory = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const data = await getDirectory(effectiveUser?.customer_id ?? undefined);
-      setExtensions(data);
-    } catch {
-      setExtensions([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [effectiveUser?.customer_id]);
-
-  useEffect(() => {
-    void loadDirectory();
-  }, [loadDirectory]);
-
-  const filtered = extensions.filter((ext) => {
-    if (!query) return true;
-    const q = query.toLowerCase();
-    return (
-      ext.extension.includes(q) ||
-      ext.display_name.toLowerCase().includes(q) ||
-      (ext.user_name ?? '').toLowerCase().includes(q) ||
-      (ext.customer_name ?? '').toLowerCase().includes(q) ||
-      // Allow searching by raw digits or formatted DID
-      (ext.assigned_did !== undefined && ext.assigned_did.replace(/\D/g, '').includes(q.replace(/\D/g, '')))
-    );
+  // Presence is part of the directory rows, so the list is only as live as
+  // this query: poll while the tab is open (it unmounts with the tab), and
+  // again on window focus. Earlier rows stay on screen during a refetch.
+  const { data: extensions, isPending, isError } = useQuery({
+    queryKey: ['softphone', 'directory', customerId ?? null],
+    queryFn: () => getDirectory(customerId),
+    refetchInterval: DIRECTORY_REFRESH_MS,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
   });
+  const isLoading = isPending;
+
+  // Re-sorted whenever a poll brings a presence change.
+  const filtered = useMemo(
+    () => (extensions ?? []).filter((ext) => matchesQuery(ext, query)).sort(byPresenceThenName),
+    [extensions, query],
+  );
 
   const canDial = connectionState === 'registered';
 
@@ -102,7 +137,9 @@ export function ContactList() {
           </div>
         ) : filtered.length === 0 ? (
           <div style={{ textAlign: 'center', color: 'var(--t-text-faint)', fontSize: '0.8rem', padding: 20 }}>
-            {query ? 'No contacts match your search' : 'No extensions in directory'}
+            {isError && !extensions
+              ? 'Could not load contacts'
+              : query ? 'No contacts match your search' : 'No extensions in directory'}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -135,17 +172,17 @@ export function ContactList() {
                       color: 'var(--t-violet)',
                     }}
                   >
-                    {ext.display_name.charAt(0).toUpperCase()}
+                    {(ext.display_name || ext.extension).charAt(0).toUpperCase()}
                   </div>
                   <div style={{ position: 'absolute', bottom: 0, right: 0 }}>
-                    <PresenceIndicator status={ext.presence_status ?? 'offline'} size={9} />
+                    <PresenceIndicator status={presenceOf(ext)} size={9} showLabel />
                   </div>
                 </div>
 
                 {/* Name + customer + extension + DID */}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {ext.display_name}
+                    {ext.display_name || `Ext. ${ext.extension}`}
                   </div>
                   <div style={{ fontSize: '0.68rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {ext.customer_name && (
@@ -167,7 +204,7 @@ export function ContactList() {
                     // makeCall never rejects: a failed start is rolled back and
                     // toasted inside the softphone context.
                     onClick={() => void makeCall(ext.extension)}
-                    aria-label={`Call ${ext.display_name}`}
+                    aria-label={`Call ${ext.display_name || ext.extension}`}
                     className="sp-contact-call-btn"
                     style={{
                       flexShrink: 0,

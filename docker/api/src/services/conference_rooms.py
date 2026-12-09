@@ -154,3 +154,155 @@ def scope_conferences(
             "recording": conf["recording"],
         })
     return result
+
+
+# ---------------------------------------------------------------------------
+# One meeting room, as its own participants see it
+# ---------------------------------------------------------------------------
+# The portal's meeting room shows ONE composited picture (mod_conference
+# video-mode=mux) and needs to know, per member: who they are, whether their
+# microphone is muted, whether they are drawn in the picture, and who (if
+# anyone) is sharing a screen. FreeSWITCH reports "has a video stream" but not
+# "camera switched off" (vmute) and not "is sharing a screen", so the API keeps
+# those two facts as conference variables, which live exactly as long as the
+# running conference and come back in the same ``json_list`` answer:
+#
+#     cam_off_<member_id> = "true" | "false"
+#     screen_share_member = "<member_id>" | "0"
+
+# A FreeSWITCH channel uuid as the softphone generates it (Verto uses the
+# client's callID as the channel uuid). Checked before it is compared or put
+# anywhere near an ESL command.
+CALL_ID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z")
+
+SCREEN_SHARE_VAR = "screen_share_member"
+CAMERA_OFF_VAR_PREFIX = "cam_off_"
+
+
+def is_call_id(value: Any) -> bool:
+    """True for a well-formed channel uuid (see CALL_ID_RE)."""
+    return isinstance(value, str) and bool(CALL_ID_RE.match(value))
+
+
+def parse_live_room(raw: Optional[str], room_name: str) -> Optional[Dict[str, Any]]:
+    """Parse ``conference <room> json_list`` into the room's live state, or
+    None when the room is not running / the answer is not usable.
+
+    Returns ``{name, has_canvas, recording, screen_share_member_id, members}``
+    where each member is ``{id, uuid, name, caller_id_number, talking, muted,
+    video, camera_off, moderator}``. ``uuid`` is for the API's own matching
+    (finding the caller's member); routes must not hand it to other users.
+    ``screen_share_member_id`` is None unless that member is still present.
+    """
+    if not raw:
+        return None
+    text = raw.strip()
+    start = -1
+    for i, ch in enumerate(text):
+        if ch in "[{":
+            start = i
+            break
+    if start == -1:
+        return None
+    try:
+        data = json.loads(text[start:])
+    except (ValueError, TypeError):
+        return None
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list):
+        return None
+    conf = next(
+        (c for c in data if isinstance(c, dict) and c.get("conference_name") == room_name),
+        None,
+    )
+    if conf is None:
+        return None
+
+    variables = conf.get("variables") if isinstance(conf.get("variables"), dict) else {}
+    members: List[Dict[str, Any]] = []
+    recording = False
+    for m in conf.get("members", []) or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("type") == "recording_node":
+            recording = True
+            continue
+        flags = m.get("flags") if isinstance(m.get("flags"), dict) else {}
+        try:
+            mid = int(m.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if mid <= 0:
+            continue
+        number = str(m.get("caller_id_number") or "")
+        members.append({
+            "id": mid,
+            "uuid": str(m.get("uuid") or ""),
+            "name": str(m.get("caller_id_name") or number or "Unknown"),
+            "caller_id_number": number,
+            "talking": bool(flags.get("talking")),
+            "muted": flags.get("can_speak") is False,
+            "video": bool(flags.get("has_video")),
+            "camera_off": str(variables.get(f"{CAMERA_OFF_VAR_PREFIX}{mid}", "")).lower() == "true",
+            "moderator": bool(flags.get("is_moderator")),
+        })
+
+    share_raw = str(variables.get(SCREEN_SHARE_VAR, "") or "")
+    share_id = int(share_raw) if share_raw.isdigit() and int(share_raw) > 0 else None
+    stale_share = share_id is not None and all(m["id"] != share_id for m in members)
+    try:
+        canvas_count = int(conf.get("canvas_count") or 0)
+    except (TypeError, ValueError):
+        canvas_count = 0
+    return {
+        "name": room_name,
+        "has_canvas": canvas_count > 0,
+        "recording": recording,
+        "screen_share_member_id": None if stale_share else share_id,
+        # The variable still names a member who has left: the caller must put
+        # the room back to the grid (see routers/conference.py).
+        "stale_screen_share": stale_share,
+        "members": members,
+    }
+
+
+def find_member_by_call(room: Optional[Dict[str, Any]], call_id: Any) -> Optional[Dict[str, Any]]:
+    """The member whose channel uuid is ``call_id`` (case-insensitive), or None."""
+    if not room or not is_call_id(call_id):
+        return None
+    wanted = call_id.lower()
+    for m in room["members"]:
+        if m["uuid"].lower() == wanted:
+            return m
+    return None
+
+
+def live_member_view(
+    member: Dict[str, Any], room: Dict[str, Any], self_member_id: Optional[int]
+) -> Dict[str, Any]:
+    """One member as the meeting room shows it. No uuid, no network address.
+
+    ``on_canvas`` says whether this member is drawn in the composited picture
+    right now: a camera that is on, and, while somebody shares a screen, only
+    the sharer (the "share" layout draws nothing else).
+    """
+    share_id = room["screen_share_member_id"]
+    sharing = share_id is not None and member["id"] == share_id
+    if share_id is not None:
+        on_canvas = sharing and member["video"]
+    else:
+        on_canvas = member["video"] and not member["camera_off"]
+    return {
+        "id": member["id"],
+        "name": member["name"],
+        "caller_id_number": member["caller_id_number"],
+        "talking": member["talking"] and not member["muted"],
+        "muted": member["muted"],
+        "video": member["video"],
+        "camera_off": member["camera_off"],
+        "on_canvas": bool(room["has_canvas"] and on_canvas),
+        "screen_sharing": sharing,
+        "moderator": member["moderator"],
+        "is_self": self_member_id is not None and member["id"] == self_member_id,
+    }

@@ -399,6 +399,27 @@ live in `useX.ts` (so component files export only components).
   `<audio>` for call audio, and `localVideoStream` / `remoteVideoStream` are for
   **muted** `<video>` only — a second sink plays the far end twice.
 
+- **Add a person (three-way calling):** `components/softphone/ActiveCall.tsx`
+  shows **Add** on a connected two-party call; `AddPersonPanel` picks a
+  colleague (reachable people first) or a typed extension and calls
+  `api/softphoneCalls.ts`. The request stays open while their phone rings; the
+  call is untouched unless they answer. State is in
+  `components/softphone/callConference.ts`:
+  - `useCallConference(activeCall)` — one shared query of
+    `GET /softphone/calls/{id}/conference` (2.5 s in a conference, 8 s on a
+    two-party call so the OTHER party's softphone notices too), refetched at
+    once on the push below. The member list only ever comes from the API.
+  - push: `VertoClient.onCallConference` (mod_conference's private
+    `channelPvtData` notice) → the provider dispatches the window event
+    `CALL_CONFERENCE_EVENT` and toasts "This call is now a conference call."
+    once, on every softphone but the one that added the person.
+  - `useAddPersonStore` (zustand) holds the invitation in progress outside
+    the tree, so "Calling …" survives collapsing the panel.
+  - In a conference, Hold is `PUT …/conference/me {held}` (the media server
+    stops my audio both ways; nothing is played to the others) and Mute also
+    reports itself so the others' list shows it; the keypad is hidden.
+    Hang up = leave; the call ends for the last person left.
+
 ### Chat (`ChatContext`)
 
 - Inert unless UCaaS-entitled. Loads conversations, then opens `/api/ws/chat`
@@ -499,7 +520,35 @@ renders no `<audio>` (§6).
 
 `MessageThread` keeps its own message list and listens for the
 `CHAT_WINDOW_EVENTS`. `ConferenceRoom` = lobby (camera/mic preview; the chosen
-microphone is handed to the softphone) + the in-call grid.
+microphone, and "mic off" / "camera off", are carried into the call) + the
+meeting.
+
+**The meeting room shows ONE picture.** The media server composites every
+camera into one canvas and sends that single stream to everyone
+(`docker/freeswitch` conference profile `video`, mux mode), so
+`remoteVideoStream` IS the whole meeting. Rules:
+- Never put `remoteVideoStream` in more than one element, and never build
+  per-person tiles from it. Who is in the picture comes from the live status
+  (`LiveMember.on_canvas`); everybody else is listed in the strip under it.
+- The picture is sized by `useContainedSize` to the largest box of the
+  stream's own aspect ratio that fits between the header, the strip and the
+  control bar (ResizeObserver). `object-fit: contain`, never `cover`; the
+  overlay never scrolls.
+- Mirror ONLY the viewer's own camera preview (`SelfView`, CSS). Never a
+  shared screen, never the meeting picture.
+- The viewer's own microphone / camera / screen share: the browser first (the
+  track), then `controlSelf()` → `POST /conferences/{id}/me` with the call's
+  id. Muting is silent and changes nothing else. `muteMember` / `kickMember`
+  are for moderators acting on OTHER participants
+  (`ConferenceLiveStatus.viewer_is_moderator`; the server refuses the rest).
+- `makeCall(dial, { video, meeting: true })`: `meeting` gives the remote video
+  its own media-stream id (`separateVideoSync` in `lib/verto.ts`) so the
+  browser does not lip-sync the room's mixed audio to the composited picture.
+- `ConferencePage` does not render `SoftphoneWidget` while the user is in the
+  meeting (it would cover the video; the room has its own controls).
+- The softphone's actions (`muteCall`, …) are new functions every second (the
+  call's duration tick). In an effect or a polling callback read them through
+  a ref (`actionsRef` in `ConferenceRoom`), or the effect restarts each second.
 
 ### Other
 

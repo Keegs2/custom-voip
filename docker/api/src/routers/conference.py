@@ -25,6 +25,12 @@ from services.conference_rooms import (
     room_owner_customer_id,
     room_visible,
     is_safe_room_name,
+    is_call_id,
+    parse_live_room,
+    find_member_by_call,
+    live_member_view,
+    SCREEN_SHARE_VAR,
+    CAMERA_OFF_VAR_PREFIX,
 )
 
 logger = logging.getLogger(__name__)
@@ -145,6 +151,26 @@ class ParticipantInvite(BaseModel):
 
 class MuteAction(BaseModel):
     mute: bool = True
+
+
+class SelfControl(BaseModel):
+    """What a participant changes about THEIR OWN presence in a meeting.
+
+    ``call_id`` is the id of the caller's own softphone call into the room (the
+    Verto callID, which is the FreeSWITCH channel uuid). Only fields that are
+    present are changed.
+    """
+    call_id: str
+    audio_muted: Optional[bool] = None
+    camera_off: Optional[bool] = None
+    screen_share: Optional[bool] = None
+
+    @field_validator("call_id")
+    @classmethod
+    def validate_call_id(cls, v: str) -> str:
+        if not is_call_id(v):
+            raise ValueError("call_id must be a call uuid")
+        return v
 
 
 # ---------------------------------------------------------------------------
@@ -767,80 +793,86 @@ async def get_join_info(
 # Live controls (via ESL)
 # ---------------------------------------------------------------------------
 
-def _parse_conference_list(raw: str) -> list[dict]:
-    """Parse the output of 'conference <name> list' into structured data.
+# The video layout of a meeting room (docker/freeswitch/conf/autoload_configs/
+# conference_layouts.conf.xml): the grid group normally, "share" while a
+# participant shares a screen.
+GRID_LAYOUT = "group:grid"
+SHARE_LAYOUT = "share"
 
-    FreeSWITCH conference list lines have this field order (semicolon-separated):
-        member_id ; net_addr:port ; caller_id_number ; caller_id_name ; uuid ; codec ; flags
 
-    Note: parts[1] is the network address (e.g. "10.0.0.1:30456"), NOT the
-    caller ID.  The caller ID number is at parts[2] and the display name is at
-    parts[3].  An earlier version of this parser had the offsets wrong, which
-    caused caller_id_number to contain an IP:port string instead of the
-    extension number, breaking the local-tile identification logic in the UI.
-    """
-    members = []
-    if not raw:
-        return members
+def _esl_ok(response: Optional[str]) -> bool:
+    return bool(response) and "-ERR" not in response
 
-    for line in raw.strip().split("\n"):
-        line = line.strip()
-        # Skip header/footer lines
-        if not line or line.startswith("Conference") or line.startswith("+OK") or line.startswith("-ERR"):
-            continue
-        # Skip content-type / content-length ESL envelope lines
-        if ":" in line and ";" not in line:
-            continue
 
-        parts = line.split(";")
-        if len(parts) < 4:
-            continue
+async def _live_room(fs_name: str) -> Optional[dict]:
+    """The running room's state, or None when it is not running (or FreeSWITCH
+    cannot be asked). A screen share whose sharer has left is ended here, so
+    the picture never stays on an empty "share" layout."""
+    if not is_safe_room_name(fs_name):
+        return None
+    room = parse_live_room(
+        await _send_esl_command(f"conference {fs_name} json_list compact"), fs_name
+    )
+    if room is not None and room["stale_screen_share"]:
+        await _end_screen_share(fs_name)
+    return room
 
-        # Actual FS 'conference list' output for Verto members:
-        # parts[0] = member_id        (e.g. "12")
-        # parts[1] = channel          (e.g. "verto.rtc/*88100")
-        # parts[2] = uuid             (e.g. "9f728bb9-...")
-        # parts[3] = caller_name      (e.g. "Dan Persson")
-        # parts[4] = caller_id_number (e.g. "104")
-        # parts[5] = flags            (e.g. "hear|speak|video")
-        # parts[6..8] = misc          (e.g. "0;0;100")
-        member = {
-            "member_id": parts[0].strip(),
-            "caller_id": parts[4].strip() if len(parts) > 4 else "",
-            "caller_name": parts[3].strip() if len(parts) > 3 else "",
-            "uuid": parts[2].strip() if len(parts) > 2 else "",
-            "codec": "",
-        }
 
-        # Parse flags at index 5 (e.g. "hear|speak|talking|video")
-        if len(parts) > 5:
-            flags_str = parts[5].strip()
-            flags = [f.strip() for f in flags_str.split("|") if f.strip()]
-            member["flags"] = flags
-            member["is_talking"] = "talking" in flags
-            member["is_muted"] = "speak" not in flags
-        else:
-            member["flags"] = []
-            member["is_talking"] = False
-            member["is_muted"] = False
+async def _end_screen_share(fs_name: str) -> None:
+    """Back to the grid: release the pinned video floor, restore the layout
+    group, forget the sharer. Safe to repeat."""
+    await _send_esl_command(f"conference {fs_name} clear-vid-floor")
+    await _send_esl_command(f"conference {fs_name} vid-layout {GRID_LAYOUT}")
+    await _send_esl_command(f"conference {fs_name} setvar {SCREEN_SHARE_VAR} 0")
 
-        members.append(member)
 
-    return members
+async def _may_moderate(conf: dict, user: dict, room: Optional[dict], call_id: Optional[str]) -> bool:
+    """Who may mute or remove OTHER participants: a platform administrator, the
+    room's creator, a user invited as moderator, or a participant who joined
+    with the moderator PIN (their own member carries the moderator flag)."""
+    if await _is_moderator(conf, user):
+        return True
+    me = find_member_by_call(room, call_id)
+    return bool(me and me["moderator"])
 
 
 @router.get("/{conference_id}/live")
 async def get_live_status(
     conference_id: int,
+    call_id: Optional[str] = Query(None, max_length=64),
     customer_filter: int | None = Depends(get_customer_filter),
+    current_user: dict = Depends(get_current_user),
 ):
-    """Get live conference status from FreeSWITCH: current members, talking
-    status, mute state.
+    """Live state of a meeting room, as its participants see it.
 
-    Sends ESL command: conference room_{customer_id}_{room_number} list
+    One ESL command: ``conference room_{customer_id}_{room_number} json_list``.
+
+    ``call_id`` (optional) is the caller's own call into the room; the member
+    it belongs to is marked ``is_self``. Member entries carry no channel uuid
+    and no network address.
     """
     conf = await _get_conference_active(conference_id, customer_filter)
     fs_name = _fs_room_name(conf["customer_id"], conf["room_number"])
+    if call_id is not None and not is_call_id(call_id):
+        raise HTTPException(status_code=400, detail="call_id must be a call uuid")
+
+    room = await _live_room(fs_name)
+    viewer_is_moderator = await _may_moderate(conf, current_user, room, call_id)
+
+    if room is None or not room["members"]:
+        # Conference not currently active in FS
+        return {
+            "conference_id": conference_id,
+            "fs_room_name": fs_name,
+            "is_active": False,
+            "active": False,
+            "member_count": 0,
+            "members": [],
+            "recording": False,
+            "has_canvas": False,
+            "screen_share_member_id": None,
+            "viewer_is_moderator": viewer_is_moderator,
+        }
 
     # The real recording state: an open session row with a recording path is
     # what record/start writes and record/stop closes.
@@ -851,56 +883,105 @@ async def get_live_status(
            LIMIT 1""",
         conference_id,
     )
-    recording = rec_row is not None
 
-    response = await _send_esl_command(f"conference {fs_name} list")
-
-    if not response or "-ERR" in response:
-        # Conference not currently active in FS
-        return {
-            "conference_id": conference_id,
-            "fs_room_name": fs_name,
-            "is_active": False,
-            "active": False,
-            "member_count": 0,
-            "members": [],
-            "recording": False,
-        }
-
-    raw_members = _parse_conference_list(response)
-
-    # Transform raw parsed fields into the shape the frontend expects:
-    #   id                <- member_id (int)
-    #   name              <- caller_name (falls back to caller_id if blank)
-    #   caller_id_number  <- caller_id (the raw extension number, e.g. "100")
-    #   talking           <- is_talking
-    #   muted             <- is_muted
-    #   video             <- False (audio-only conferences; update when MCU video is wired)
-    #
-    # caller_id_number is kept separate from name so the frontend can identify
-    # the local user's tile by comparing against credentials.extension without
-    # relying on display-name matching.
-    members = [
-        {
-            "id": int(m["member_id"]) if m["member_id"].isdigit() else 0,
-            "name": m["caller_name"] or m["caller_id"] or "Unknown",
-            "caller_id_number": m["caller_id"] or "",
-            "talking": m["is_talking"],
-            "muted": m["is_muted"],
-            "video": False,
-        }
-        for m in raw_members
-    ]
-
-    is_active = len(members) > 0
+    me = find_member_by_call(room, call_id)
+    self_id = me["id"] if me else None
+    members = [live_member_view(m, room, self_id) for m in room["members"]]
     return {
         "conference_id": conference_id,
         "fs_room_name": fs_name,
-        "is_active": is_active,
-        "active": is_active,
+        "is_active": True,
+        "active": True,
         "member_count": len(members),
         "members": members,
-        "recording": recording and is_active,
+        "recording": rec_row is not None,
+        "has_canvas": room["has_canvas"],
+        "screen_share_member_id": room["screen_share_member_id"],
+        "viewer_is_moderator": viewer_is_moderator,
+    }
+
+
+@router.post("/{conference_id}/me")
+async def control_self(
+    conference_id: int,
+    body: SelfControl,
+    customer_filter: int | None = Depends(get_customer_filter),
+):
+    """A participant's own controls: microphone, camera, screen share.
+
+    The caller is identified by ``call_id``, the id of their own softphone call
+    into this room; nobody else is given that id. Everything is done quietly:
+    no prompt is played to anyone.
+
+    * ``audio_muted``  mutes / unmutes the member in the mix. The browser has
+      already silenced (or re-opened) its own microphone; this makes the state
+      true on the server and visible to the other participants.
+    * ``camera_off``   takes the member out of / puts them back into the
+      composited picture.
+    * ``screen_share`` true: the picture becomes that member's video alone,
+      full size, until it is set false (or the member leaves). One sharer at a
+      time: 409 ``screen_share_in_use`` while somebody else is sharing.
+    """
+    conf = await _get_conference_active(conference_id, customer_filter)
+    fs_name = _fs_room_name(conf["customer_id"], conf["room_number"])
+    room = await _live_room(fs_name)
+    me = find_member_by_call(room, body.call_id)
+    if room is None or me is None:
+        raise HTTPException(status_code=404, detail="You are not in this meeting")
+    mid = me["id"]
+    sharer = room["screen_share_member_id"]
+
+    async def run(command: str) -> None:
+        if not _esl_ok(await _send_esl_command(f"conference {fs_name} {command}")):
+            raise HTTPException(status_code=503, detail="The meeting could not be updated. Try again.")
+
+    audio_muted = me["muted"]
+    camera_off = me["camera_off"]
+    sharing = sharer == mid
+
+    if body.audio_muted is not None and body.audio_muted != audio_muted:
+        await run(f"{'mute' if body.audio_muted else 'unmute'} {mid} quiet")
+        audio_muted = body.audio_muted
+
+    if body.screen_share is True and not sharing:
+        if sharer is not None:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "screen_share_in_use",
+                        "message": "Someone else is already sharing their screen."},
+            )
+        if not me["video"] or not room["has_canvas"]:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "no_video",
+                        "message": "Screen sharing needs a video call into the meeting."},
+            )
+        # The shared screen travels on the member's video stream: make sure it
+        # is drawn even when their camera was off, then give it the picture.
+        await run(f"unvmute {mid} quiet")
+        await run(f"vid-layout {SHARE_LAYOUT}")
+        await run(f"vid-floor {mid} force")
+        await run(f"setvar {SCREEN_SHARE_VAR} {mid}")
+        sharing = True
+    elif body.screen_share is False and sharing:
+        await _end_screen_share(fs_name)
+        sharing = False
+        if camera_off:
+            await run(f"vmute {mid} quiet")
+
+    if body.camera_off is not None and body.camera_off != camera_off:
+        camera_off = body.camera_off
+        await run(f"setvar {CAMERA_OFF_VAR_PREFIX}{mid} {'true' if camera_off else 'false'}")
+        # While sharing, the stream is the screen and stays in the picture;
+        # the camera choice is applied when the share ends.
+        if not sharing and me["video"]:
+            await run(f"{'vmute' if camera_off else 'unvmute'} {mid} quiet")
+
+    return {
+        "member_id": mid,
+        "audio_muted": audio_muted,
+        "camera_off": camera_off,
+        "screen_sharing": sharing,
     }
 
 
@@ -908,9 +989,11 @@ async def get_live_status(
 async def kick_member(
     conference_id: int,
     member_id: str,
+    call_id: Optional[str] = Query(None, max_length=64),
     customer_filter: int | None = Depends(get_customer_filter),
+    current_user: dict = Depends(get_current_user),
 ):
-    """Kick a participant from a live conference via ESL.
+    """Remove a participant from a live meeting (moderators only).
 
     member_id is the FreeSWITCH conference member ID (from /live endpoint).
     """
@@ -919,6 +1002,8 @@ async def kick_member(
     fs_name = _fs_room_name(conf["customer_id"], conf["room_number"])
     if not is_safe_room_name(fs_name):
         raise HTTPException(status_code=404, detail="Conference not found")
+    if not await _may_moderate(conf, current_user, await _live_room(fs_name), call_id):
+        raise HTTPException(status_code=403, detail="Only a moderator can remove a participant")
 
     response = await _send_esl_command(f"conference {fs_name} kick {member_id}")
 
@@ -936,20 +1021,26 @@ async def mute_member(
     conference_id: int,
     member_id: str,
     body: MuteAction = MuteAction(),
+    call_id: Optional[str] = Query(None, max_length=64),
     customer_filter: int | None = Depends(get_customer_filter),
+    current_user: dict = Depends(get_current_user),
 ):
-    """Mute or unmute a participant in a live conference via ESL.
+    """Mute or unmute ANOTHER participant in a live meeting (moderators only).
+    A participant's own microphone goes through ``POST /{conference_id}/me``.
 
-    body.mute = true (default) mutes, false unmutes.
+    body.mute = true (default) mutes, false unmutes. Quiet: no prompt is
+    played into the meeting.
     """
     _require_member_id(member_id)
     conf = await _get_conference_active(conference_id, customer_filter)
     fs_name = _fs_room_name(conf["customer_id"], conf["room_number"])
     if not is_safe_room_name(fs_name):
         raise HTTPException(status_code=404, detail="Conference not found")
+    if not await _may_moderate(conf, current_user, await _live_room(fs_name), call_id):
+        raise HTTPException(status_code=403, detail="Only a moderator can mute a participant")
 
     action = "mute" if body.mute else "unmute"
-    response = await _send_esl_command(f"conference {fs_name} {action} {member_id}")
+    response = await _send_esl_command(f"conference {fs_name} {action} {member_id} quiet")
 
     if not response or "-ERR" in response:
         raise HTTPException(

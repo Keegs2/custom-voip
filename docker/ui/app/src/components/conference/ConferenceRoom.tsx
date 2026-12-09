@@ -1,43 +1,75 @@
 /**
- * ConferenceRoom — in-call overlay shown when the active call is to a
- * conference room (*88XX). Displays an equal-grid video layout where every
- * participant (including the local user) gets a same-sized tile, a controls
- * bar, and a toggleable participant list sidebar.
+ * ConferenceRoom — the meeting room overlay: a lobby (camera / microphone
+ * preview), then the meeting itself.
  *
- * Video rendering is ready for FreeSWITCH passthrough mode: there is exactly
- * one remote video stream (the active speaker). The local user's tile shows
- * their own camera feed (selfViewStream, mirrored). All other tiles show the
- * single remoteVideoStream; non-speaking participants fall back to an avatar.
+ * VIDEO — ONE composited picture, never a stream per person.
+ *   The media server is an MCU: it draws every participant's camera into one
+ *   canvas and sends that single picture to everybody (conference profile
+ *   `video`, video-mode=mux; layouts in conference_layouts.conf.xml). The
+ *   browser therefore receives exactly ONE remote video stream, and this
+ *   component shows it ONCE, whole. It must never be put into several tiles:
+ *   that is what showed one person in two tiles.
  *
- * Grid sizing: 1 member → 1 col, 2-4 → 2 cols, 5-9 → 3 cols, 10+ → 4 cols.
+ *   Who is in the picture comes from the live status (`on_canvas`): cameras
+ *   that are on, or only the sharer while a screen is shared. Everybody else
+ *   (camera off, joined by phone) is listed in the strip under the picture.
+ *
+ * FIT — the picture always fits the window.
+ *   The stage is the space left between the header, the strip and the control
+ *   bar. The picture is sized to the largest box of the stream's OWN aspect
+ *   ratio that fits in it (ResizeObserver: window resize, the participants
+ *   panel opening). It is letterboxed, never cropped, and nothing scrolls.
+ *
+ * MIRRORING — only the viewer's own camera preview is mirrored (CSS only; the
+ *   stream that is sent is never mirrored). A shared screen and the meeting
+ *   picture are never mirrored.
+ *
+ * MICROPHONE — muting is instant and silent.
+ *   The click disables the local microphone track at once (nothing leaves the
+ *   browser). The API then mutes the member quietly on the server so the
+ *   others see it. No sound is played, nothing is renegotiated, and the
+ *   picture does not change.
  *
  * Flow:
  *   ConferenceRoom mounts → Lobby shown (camera preview, mic level meter)
  *   User clicks "Join Meeting" → onJoin() fires (makeCall) → the parent
- *   passes the new call's id as `joinedCallId` → the conference grid renders
- *   for THAT call (and only that call).
+ *   passes the new call's id as `joinedCallId` → the meeting renders for
+ *   THAT call (and only that call).
  *
  * Audio: the far end is played by the softphone's single remote-audio sink
- * (lib/verto.ts). This component renders NO <audio>; its <video> tiles are
+ * (lib/verto.ts). This component renders NO <audio>; its <video> elements are
  * muted.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Mic, MicOff, Video, VideoOff, Monitor, MonitorOff,
   PhoneOff, Users, Square, Circle,
 } from 'lucide-react';
 import { useSoftphone } from '../../contexts/useSoftphone';
+import { useToast } from '../ui/Toast';
+import { ApiError } from '../../api/client';
 import {
+  controlSelf,
   getConferenceLiveStatus,
   kickMember,
   muteMember,
   startRecording,
   stopRecording,
 } from '../../api/conference';
-import type { ConferenceLiveStatus, LiveMember } from '../../types/conference';
+import type {
+  ConferenceLiveStatus,
+  LiveMember,
+  SelfControlPayload,
+} from '../../types/conference';
 
 /* ─── Types ─────────────────────────────────────────────── */
+
+/** What the user chose in the lobby; applied to the call as it starts. */
+interface LobbyChoice {
+  micOn: boolean;
+  cameraOn: boolean;
+}
 
 interface ConferenceRoomProps {
   /** Conference ID for live status polling */
@@ -49,10 +81,6 @@ interface ConferenceRoomProps {
   joinedCallId: string | null;
   /** Conference name for display */
   conferenceName: string;
-  /** Room number (e.g. "01") for the dial code label */
-  roomNumber: string;
-  /** Whether this user has moderator privileges */
-  isModerator: boolean;
   /**
    * Called when the user confirms they want to join from the lobby.
    * Should trigger makeCall(*88XX) and pass the resulting call id back as
@@ -66,202 +94,338 @@ interface ConferenceRoomProps {
   onCancel: () => void;
 }
 
-/* ─── Video tile ─────────────────────────────────────────── */
+/* ─── Fitting a picture into the space there is ──────────── */
 
-interface VideoTileProps {
-  member: LiveMember;
-  isModerator: boolean;
-  onKick: (id: number) => void;
-  onMute: (id: number) => void;
-  /** When provided, render a live video feed instead of the avatar placeholder. */
-  videoStream?: MediaStream | null;
-  /** Mirror the video horizontally (for local self-view). */
-  mirrorVideo?: boolean;
+interface Size {
+  width: number;
+  height: number;
 }
 
-function VideoTile({ member, isModerator, onKick, onMute, videoStream, mirrorVideo }: VideoTileProps) {
-  const isTalking = member.talking;
-  const videoRef = useRef<HTMLVideoElement>(null);
+/**
+ * The largest box of the given aspect ratio (width / height) that fits inside
+ * the element `ref` points at. Recomputed whenever that element changes size:
+ * a window resize, the participants panel opening, the strip appearing.
+ */
+function useContainedSize(aspect: number): [React.RefObject<HTMLDivElement | null>, Size] {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState<Size>({ width: 0, height: 0 });
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const { width, height } = el.getBoundingClientRect();
+      setBox((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    // ResizeObserver reports the size once as soon as it starts observing, so
+    // there is no separate first measurement.
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const safeAspect = aspect > 0 && Number.isFinite(aspect) ? aspect : 16 / 9;
+  const width = Math.max(0, Math.floor(Math.min(box.width, box.height * safeAspect)));
+  const height = Math.max(0, Math.floor(width / safeAspect));
+  return [ref, { width, height }];
+}
+
+/** Attach a stream to a (muted) <video> and report its real aspect ratio. */
+function useVideoStream(
+  stream: MediaStream | null,
+  fallbackAspect: number,
+): [React.RefObject<HTMLVideoElement | null>, number] {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [aspect, setAspect] = useState(fallbackAspect);
 
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
-    el.srcObject = videoStream ?? null;
-    if (videoStream) {
-      void el.play().catch(() => undefined);
-    }
-  }, [videoStream]);
+    el.srcObject = stream;
+    if (stream) void el.play().catch(() => undefined);
+
+    // The picture's shape is only known once frames arrive, and it changes
+    // (a phone rotates, a screen share replaces a camera): follow it.
+    const read = () => {
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        setAspect(el.videoWidth / el.videoHeight);
+      }
+    };
+    el.addEventListener('loadedmetadata', read);
+    el.addEventListener('resize', read);
+    return () => {
+      el.removeEventListener('loadedmetadata', read);
+      el.removeEventListener('resize', read);
+    };
+  }, [stream]);
+
+  return [videoRef, aspect];
+}
+
+function initialOf(name: string): string {
+  return (name || '?').trim().charAt(0).toUpperCase() || '?';
+}
+
+/* ─── The meeting picture ───────────────────────────────── */
+
+interface MeetingPictureProps {
+  /** THE remote video stream: the composited meeting picture. */
+  stream: MediaStream;
+}
+
+/**
+ * The one composited picture, as large as the stage allows, in its own
+ * aspect ratio. Never mirrored, never cropped.
+ */
+function MeetingPicture({ stream }: MeetingPictureProps) {
+  const [videoRef, aspect] = useVideoStream(stream, 16 / 9);
+  const [stageRef, size] = useContainedSize(aspect);
 
   return (
     <div
+      ref={stageRef}
       style={{
-        position: 'relative',
-        background: 'var(--t-hover)',
-        borderRadius: 12,
-        overflow: 'hidden',
-        aspectRatio: '16/9',
-        border: isTalking
-          ? '2px solid var(--t-accent-line)'
-          : '1px solid var(--t-line-soft)',
-        boxShadow: isTalking
-          ? '0 0 0 2px color-mix(in srgb, var(--t-accent) 25%, transparent), 0 4px 24px color-mix(in srgb, var(--u-shadow) 40%, transparent)'
-          : '0 4px 16px color-mix(in srgb, var(--u-shadow) 30%, transparent)',
-        transition: 'border-color 0.2s, box-shadow 0.2s',
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
       }}
     >
-      {/*
-       * Live video feed — rendered unconditionally so the ref is always
-       * attached. Visibility is controlled by the display style so the
-       * element stays mounted and the srcObject assignment in the effect
-       * above is always valid.
-       */}
-      <video
-        ref={videoRef}
-        autoPlay
-        muted
-        playsInline
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          transform: mirrorVideo ? 'scaleX(-1)' : 'none',
-          display: videoStream ? 'block' : 'none',
-        }}
-      />
-
-      {/* Avatar placeholder — shown only when there is no video stream */}
       <div
         style={{
-          width: '100%',
-          height: '100%',
-          display: videoStream ? 'none' : 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: `linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 12%, transparent) 0%, color-mix(in srgb, var(--t-violet) 10%, transparent) 100%)`,
+          width: size.width,
+          height: size.height,
+          borderRadius: 12,
+          overflow: 'hidden',
+          background: 'var(--t-surface-sunken)',
+          border: '1px solid var(--t-line-soft)',
+          boxShadow: '0 4px 24px color-mix(in srgb, var(--u-shadow) 35%, transparent)',
+          // Before the stage has been measured there is nothing to show yet.
+          visibility: size.width > 0 ? 'visible' : 'hidden',
         }}
       >
-        <div
-          style={{
-            width: 56,
-            height: 56,
-            borderRadius: '50%',
-            background: 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-violet) 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '1.4rem',
-            fontWeight: 700,
-            color: 'var(--t-text-strong)',
-            boxShadow: '0 4px 16px color-mix(in srgb, var(--t-accent) 40%, transparent)',
-          }}
-        >
-          {(member.name || '?').charAt(0).toUpperCase()}
-        </div>
-      </div>
-
-      {/* Talking pulse ring */}
-      {isTalking && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            borderRadius: 12,
-            border: '2px solid var(--t-accent-line)',
-            animation: 'conferencePulse 1.2s ease-in-out infinite',
-            pointerEvents: 'none',
-          }}
+        <video
+          ref={videoRef}
+          autoPlay
+          muted
+          playsInline
+          aria-label="Meeting video"
+          style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }}
         />
-      )}
-
-      {/* Name + status bar at bottom */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          padding: '20px 10px 10px',
-          background: 'linear-gradient(to top, var(--t-scrim) 0%, transparent 100%)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-        }}
-      >
-        <span style={{ flex: 1, fontSize: '0.78rem', fontWeight: 600, color: 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {member.name || 'Unknown'}
-        </span>
-        {member.muted && (
-          <MicOff size={12} color="var(--t-danger-fg)" />
-        )}
-        {isTalking && !member.muted && (
-          <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 12 }}>
-            {[4, 8, 6].map((h, i) => (
-              <div
-                key={i}
-                style={{
-                  width: 3,
-                  height: h,
-                  background: 'var(--t-ok-solid)',
-                  borderRadius: 2,
-                  animation: `talkBar${i} 0.6s ease-in-out infinite alternate`,
-                }}
-              />
-            ))}
-          </div>
-        )}
       </div>
-
-      {/* Moderator controls overlay (top-right) */}
-      {isModerator && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 8,
-            right: 8,
-            display: 'flex',
-            gap: 4,
-            opacity: 0,
-            transition: 'opacity 0.15s',
-          }}
-          className="tile-controls"
-        >
-          <button
-            type="button"
-            onClick={() => onMute(member.id)}
-            title={member.muted ? 'Unmute' : 'Mute'}
-            style={tileBtn}
-          >
-            {member.muted ? <Mic size={12} /> : <MicOff size={12} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => onKick(member.id)}
-            title="Remove from call"
-            style={{ ...tileBtn, color: 'var(--t-danger-fg)' }}
-          >
-            <PhoneOff size={12} />
-          </button>
-        </div>
-      )}
     </div>
   );
 }
 
-const tileBtn: React.CSSProperties = {
-  width: 26,
-  height: 26,
-  borderRadius: 6,
-  background: 'var(--t-scrim)',
-  border: '1px solid var(--t-line-strong)',
-  color: 'var(--t-text)',
-  cursor: 'pointer',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  backdropFilter: 'blur(4px)',
-};
+/* ─── Participants who are not in the picture ───────────── */
+
+interface AvatarWallProps {
+  members: LiveMember[];
+}
+
+/**
+ * Shown instead of the picture when nobody's camera is on (or the room is
+ * audio only): one avatar per participant. It wraps and, with many
+ * participants, scrolls inside the stage; it holds no video.
+ */
+function AvatarWall({ members }: AvatarWallProps) {
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        overflowY: 'auto',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        alignContent: 'center',
+        justifyContent: 'center',
+        gap: 16,
+        padding: 8,
+      }}
+    >
+      {members.map((m) => (
+        <div
+          key={m.id}
+          style={{
+            width: 148,
+            padding: '18px 12px 14px',
+            borderRadius: 14,
+            background: 'var(--t-surface)',
+            border: m.talking ? '2px solid var(--t-accent-line)' : '1px solid var(--t-line-soft)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 10,
+            transition: 'border-color 0.2s',
+          }}
+        >
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: '50%',
+              background: 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-violet) 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '1.4rem',
+              fontWeight: 700,
+              color: 'var(--t-text-on-accent)',
+            }}
+          >
+            {initialOf(m.name)}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, maxWidth: '100%' }}>
+            <span
+              style={{
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                color: 'var(--t-text)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {m.is_self ? `${m.name} (you)` : m.name}
+            </span>
+            {m.muted && <MicOff size={12} color="var(--t-danger-fg)" aria-label="Muted" />}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface MemberChipProps {
+  member: LiveMember;
+}
+
+/** A participant who is in the meeting but not in the picture. */
+function MemberChip({ member }: MemberChipProps) {
+  return (
+    <div
+      title={member.camera_off || !member.video ? `${member.name}: camera off` : member.name}
+      style={{
+        flexShrink: 0,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        height: 44,
+        padding: '0 12px 0 6px',
+        borderRadius: 22,
+        background: 'var(--t-surface)',
+        border: member.talking ? '2px solid var(--t-accent-line)' : '1px solid var(--t-line-soft)',
+        transition: 'border-color 0.2s',
+      }}
+    >
+      <div
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: '50%',
+          background: 'linear-gradient(135deg, var(--t-accent-hover) 0%, var(--t-violet) 100%)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: '0.8rem',
+          fontWeight: 700,
+          color: 'var(--t-text-on-accent)',
+        }}
+      >
+        {initialOf(member.name)}
+      </div>
+      <span
+        style={{
+          fontSize: '0.78rem',
+          fontWeight: 600,
+          color: 'var(--t-text)',
+          maxWidth: 140,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {member.name}
+      </span>
+      {member.muted
+        ? <MicOff size={12} color="var(--t-danger-fg)" aria-label="Muted" />
+        : member.video && <VideoOff size={12} color="var(--t-text-faint)" aria-label="Camera off" />}
+    </div>
+  );
+}
+
+/* ─── The viewer's own preview ──────────────────────────── */
+
+const SELF_VIEW_HEIGHT = 64;
+
+interface SelfViewProps {
+  /** The viewer's camera, or their screen while they share it. */
+  stream: MediaStream | null;
+  cameraOn: boolean;
+  sharingScreen: boolean;
+}
+
+/**
+ * What the viewer is sending. A camera is mirrored (people expect a mirror of
+ * themselves); a shared screen never is. The box takes the stream's own
+ * aspect ratio, so nothing is cropped.
+ */
+function SelfView({ stream, cameraOn, sharingScreen }: SelfViewProps) {
+  const showVideo = stream !== null && (sharingScreen || cameraOn);
+  const [videoRef, aspect] = useVideoStream(showVideo ? stream : null, 16 / 9);
+  const width = Math.round(Math.min(SELF_VIEW_HEIGHT * aspect, SELF_VIEW_HEIGHT * 2.4));
+
+  return (
+    <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div
+        style={{
+          position: 'relative',
+          width,
+          height: SELF_VIEW_HEIGHT,
+          borderRadius: 8,
+          overflow: 'hidden',
+          background: 'var(--t-surface-sunken)',
+          border: '1px solid var(--t-line)',
+        }}
+      >
+        <video
+          ref={videoRef}
+          autoPlay
+          muted
+          playsInline
+          aria-label={sharingScreen ? 'Your shared screen' : 'Your camera'}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            // Mirror ONLY the viewer's own camera. Never a shared screen.
+            transform: !sharingScreen && cameraOn ? 'scaleX(-1)' : 'none',
+            display: showVideo ? 'block' : 'none',
+          }}
+        />
+        {!showVideo && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--t-text-faint)',
+            }}
+          >
+            <VideoOff size={18} />
+          </div>
+        )}
+      </div>
+      <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--t-text-dim)', whiteSpace: 'nowrap' }}>
+        {sharingScreen ? 'You are sharing' : 'You'}
+      </span>
+    </div>
+  );
+}
 
 /* ─── Control button ─────────────────────────────────────── */
 
@@ -329,13 +493,27 @@ function CtrlBtn({ onClick, label, active, danger, disabled, children }: CtrlBtn
 
 interface ParticipantSidebarProps {
   members: LiveMember[];
+  /** The viewer may mute / remove OTHER participants. */
   isModerator: boolean;
-  onKick: (id: number) => void;
-  onMute: (id: number) => void;
+  onKick: (member: LiveMember) => void;
+  onMute: (member: LiveMember) => void;
   onClose: () => void;
 }
 
-function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onClose }: ParticipantSidebarProps) {
+const sidebarIconBtn: React.CSSProperties = {
+  width: 22,
+  height: 22,
+  borderRadius: 5,
+  background: 'var(--t-hover)',
+  border: '1px solid var(--t-line-soft)',
+  color: 'var(--t-text-dim)',
+  cursor: 'pointer',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+};
+
+function ParticipantSidebar({ members, isModerator, onKick, onMute, onClose }: ParticipantSidebarProps) {
   return (
     <div
       style={{
@@ -384,6 +562,7 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
         <button
           type="button"
           onClick={onClose}
+          aria-label="Close participants"
           style={{
             background: 'none',
             border: 'none',
@@ -438,13 +617,18 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
                   transition: 'border-color 0.2s',
                 }}
               >
-                {(m.name || '?').charAt(0).toUpperCase()}
+                {initialOf(m.name)}
               </div>
 
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {m.name || 'Unknown'}
+                  {m.is_self ? `${m.name || 'Unknown'} (you)` : (m.name || 'Unknown')}
                 </div>
+                {m.screen_sharing && (
+                  <div style={{ fontSize: '0.68rem', color: 'var(--t-accent-text)', fontWeight: 500 }}>
+                    Sharing their screen
+                  </div>
+                )}
                 {m.talking && (
                   <div style={{ fontSize: '0.68rem', color: 'var(--t-ok-fg)', fontWeight: 500 }}>
                     Speaking...
@@ -454,28 +638,35 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
 
               {/* Icons */}
               <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                {m.muted && <MicOff size={13} color="var(--t-danger-fg)" />}
-                {m.video && <Video size={13} color="var(--t-accent-text)" />}
-                {isModerator && (
-                  <button
-                    type="button"
-                    onClick={() => onMute(m.id)}
-                    title={m.muted ? 'Unmute' : 'Mute'}
-                    style={{
-                      width: 22,
-                      height: 22,
-                      borderRadius: 5,
-                      background: 'var(--t-hover)',
-                      border: '1px solid var(--t-line-soft)',
-                      color: 'var(--t-text-dim)',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {m.muted ? <Mic size={10} /> : <MicOff size={10} />}
-                  </button>
+                {m.muted && <MicOff size={13} color="var(--t-danger-fg)" aria-label="Muted" />}
+                {m.screen_sharing
+                  ? <Monitor size={13} color="var(--t-accent-text)" aria-label="Sharing their screen" />
+                  : m.on_canvas
+                    ? <Video size={13} color="var(--t-accent-text)" aria-label="Camera on" />
+                    : <VideoOff size={13} color="var(--t-text-faint)" aria-label="Camera off" />}
+                {/* Moderator actions on OTHER participants. The viewer's own
+                    microphone is the Mute button in the control bar. */}
+                {isModerator && !m.is_self && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onMute(m)}
+                      title={m.muted ? 'Unmute' : 'Mute'}
+                      aria-label={m.muted ? `Unmute ${m.name}` : `Mute ${m.name}`}
+                      style={sidebarIconBtn}
+                    >
+                      {m.muted ? <Mic size={10} /> : <MicOff size={10} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onKick(m)}
+                      title="Remove from meeting"
+                      aria-label={`Remove ${m.name} from the meeting`}
+                      style={{ ...sidebarIconBtn, color: 'var(--t-danger-fg)' }}
+                    >
+                      <PhoneOff size={10} />
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -490,7 +681,8 @@ function ParticipantSidebar({ members, isModerator, onKick: _onKick, onMute, onC
 
 interface LobbyProps {
   conferenceName: string;
-  onJoin: () => void;
+  /** Called with the microphone / camera choices made here. */
+  onJoin: (choice: LobbyChoice) => void;
   onCancel: () => void;
 }
 
@@ -722,7 +914,9 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     stopPreview();
     // The microphone picked in this lobby is the one the call must use.
     if (selectedAudioId) selectMic(selectedAudioId);
-    onJoin();
+    // "Mic Off" / "Camera Off" chosen here hold for the meeting: the room
+    // applies them to the call before it connects.
+    onJoin({ micOn, cameraOn });
   }
 
   /* ── Styles ───────────────────────────────────────────── */
@@ -732,9 +926,13 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     inset: 0,
     background: 'var(--t-canvas)',
     display: 'flex',
-    alignItems: 'center',
     justifyContent: 'center',
     zIndex: 200,
+    // A short window scrolls the lobby card instead of cutting it off (the
+    // card centres itself with `margin: auto`, which, unlike align-items,
+    // never pushes its top out of reach).
+    overflowY: 'auto',
+    padding: 16,
   };
 
   const cardStyle: React.CSSProperties = {
@@ -744,6 +942,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     padding: '32px 32px 28px',
     width: '100%',
     maxWidth: 560,
+    margin: 'auto',
     display: 'flex',
     flexDirection: 'column',
     gap: 24,
@@ -753,10 +952,11 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
   const previewContainerStyle: React.CSSProperties = {
     position: 'relative',
     width: '100%',
-    aspectRatio: '4/3',
+    // Camera shape; a camera with another shape is letterboxed, not cropped.
+    aspectRatio: '16/9',
     borderRadius: 12,
     overflow: 'hidden',
-    background: '#0d0f1a',
+    background: 'var(--t-surface-sunken)',
     border: '1px solid var(--t-line)',
   };
 
@@ -766,7 +966,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    background: 'linear-gradient(135deg, rgba(15,17,30,1) 0%, var(--t-surface) 100%)',
+    background: 'var(--t-surface-sunken)',
     flexDirection: 'column',
     gap: 12,
   };
@@ -822,8 +1022,8 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
               inset: 0,
               width: '100%',
               height: '100%',
-              objectFit: 'cover',
-              transform: 'scaleX(-1)', // mirror self-view
+              objectFit: 'contain',
+              transform: 'scaleX(-1)', // mirror the viewer's own camera preview only
               display: cameraOn ? 'block' : 'none',
             }}
           />
@@ -864,7 +1064,7 @@ function Lobby({ conferenceName, onJoin, onCancel }: LobbyProps) {
                 flexDirection: 'column',
                 gap: 8,
                 padding: 16,
-                background: 'rgba(10,12,19,0.92)',
+                background: 'color-mix(in srgb, var(--t-canvas) 92%, transparent)',
                 textAlign: 'center',
               }}
             >
@@ -1093,17 +1293,37 @@ const GLOBAL_STYLES = `
     0%, 100% { opacity: 1; transform: scale(1); }
     50%       { opacity: 0.6; transform: scale(1.02); }
   }
-  @keyframes talkBar0 { from { height: 4px; } to { height: 10px; } }
-  @keyframes talkBar1 { from { height: 8px; } to { height: 14px; } }
-  @keyframes talkBar2 { from { height: 6px; } to { height: 11px; } }
-  .tile-container:hover .tile-controls { opacity: 1 !important; }
+  /* A very short window gives all the height there is to the meeting picture:
+     the strip (own preview, participants not in the picture) steps aside. The
+     participants panel still lists everybody. */
+  @media (max-height: 460px) {
+    .meeting-strip { display: none !important; }
+  }
 `;
+
+/** How often the room's live state is read while the overlay is open. */
+const LIVE_POLL_MS = 2_000;
+
+/**
+ * After the viewer changes their own microphone, how long the button trusts
+ * the click over a live-status answer that may have been read before the
+ * change reached the server.
+ */
+const INTENT_HOLD_MS = 5_000;
+
+function selfControlMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    const raw = err.raw as { detail?: { message?: unknown } } | undefined;
+    const message = raw?.detail?.message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
 
 export function ConferenceRoom({
   conferenceId,
   joinedCallId,
   conferenceName,
-  isModerator,
   onJoin,
   onCancel,
 }: ConferenceRoomProps) {
@@ -1118,8 +1338,8 @@ export function ConferenceRoom({
     startScreenShare,
     stopScreenShare,
     setCameraEnabled,
-    credentials,
   } = useSoftphone();
+  const { toastErr } = useToast();
 
   /*
    * ── Lobby vs joined ─────────────────────────────────────
@@ -1135,12 +1355,43 @@ export function ConferenceRoom({
   const [requestedJoin, setRequestedJoin] = useState(false);
   const conferenceCall =
     joinedCallId !== null && activeCall?.id === joinedCallId ? activeCall : null;
+  const callId = conferenceCall?.id ?? null;
 
   const [liveStatus, setLiveStatus] = useState<ConferenceLiveStatus | null>(null);
   const [showParticipants, setShowParticipants] = useState(false);
   const [cameraOn, setCameraOn] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** The viewer's last microphone click, until the server agrees with it. */
+  const [micIntent, setMicIntent] = useState<{ muted: boolean; at: number } | null>(null);
+
+  // Plain booleans so the callbacks below depend on the VALUE, not on the
+  // call object (which is a new object on every duration tick).
+  const sharingScreen = conferenceCall?.isScreenSharing === true;
+  const micMuted = conferenceCall?.muted === true;
+  const hasVideo = conferenceCall?.isVideo === true;
+
+  /*
+   * The latest values, for the poll handler and the effects that must not
+   * re-run (and re-send) every time one of them changes.
+   */
+  const stateRef = useRef({ callId, micMuted, cameraOn, sharingScreen, hasVideo, micIntent });
+  useEffect(() => {
+    stateRef.current = { callId, micMuted, cameraOn, sharingScreen, hasVideo, micIntent };
+  }, [callId, micMuted, cameraOn, sharingScreen, hasVideo, micIntent]);
+
+  /*
+   * The softphone's actions are new functions on every call-state change
+   * (the duration ticks once a second). Reading them through a ref keeps the
+   * poll and the effects below from restarting each second.
+   */
+  const actionsRef = useRef({ muteCall, unmuteCall, setCameraEnabled, stopScreenShare });
+  useEffect(() => {
+    actionsRef.current = { muteCall, unmuteCall, setCameraEnabled, stopScreenShare };
+  }, [muteCall, unmuteCall, setCameraEnabled, stopScreenShare]);
+
+  /** What the user chose in the lobby (applied once, when the call exists). */
+  const lobbyChoiceRef = useRef<LobbyChoice>({ micOn: true, cameraOn: true });
+  const lobbyAppliedForRef = useRef<string | null>(null);
 
   /*
    * ── Self-view stream resolution ─────────────────────────
@@ -1155,29 +1406,110 @@ export function ConferenceRoom({
     ? (localVideoStream ?? getLocalStream(conferenceCall.id))
     : null;
 
-  /* ── Poll live status every 3 seconds ─────────────────── */
+  /* ── The viewer's own controls, on the server ──────────── */
+
+  const sendSelf = useCallback(
+    async (change: Omit<SelfControlPayload, 'call_id'>) => {
+      const id = stateRef.current.callId;
+      if (!id) return null;
+      return controlSelf(conferenceId, { call_id: id, ...change });
+    },
+    [conferenceId],
+  );
+
+  /* ── Live status ───────────────────────────────────────── */
 
   const fetchLiveStatus = useCallback(async () => {
+    let status: ConferenceLiveStatus;
     try {
-      const status = await getConferenceLiveStatus(conferenceId);
-      setLiveStatus(status);
-      setIsRecording(status.recording);
+      status = await getConferenceLiveStatus(conferenceId, stateRef.current.callId);
     } catch {
-      // Silently ignore — conference may not be active yet
+      // The room may not be running yet; the next poll tries again.
+      return;
     }
-  }, [conferenceId]);
+    setLiveStatus(status);
+    setIsRecording(status.recording);
+
+    /*
+     * Keep the browser and the server in agreement about the viewer's own
+     * microphone and camera. The click already changed the browser; the
+     * request that followed may have failed, and a moderator may have muted
+     * this participant.
+     */
+    const now = stateRef.current;
+    const self = status.members.find((m) => m.is_self);
+    if (!self || !now.callId) return;
+
+    const intent = now.micIntent;
+    if (intent && (self.muted === intent.muted || Date.now() - intent.at > INTENT_HOLD_MS)) {
+      setMicIntent(null);
+    } else if (!intent) {
+      if (self.muted && !now.micMuted) {
+        // Muted by a moderator: close the microphone here too, so the button
+        // shows it and unmuting is the viewer's own click.
+        actionsRef.current.muteCall();
+      } else if (!self.muted && now.micMuted) {
+        // Muted here, but the server never heard of it: say it again.
+        void sendSelf({ audio_muted: true }).catch(() => undefined);
+      }
+    }
+
+    if (now.hasVideo && self.video && !now.sharingScreen && self.camera_off === now.cameraOn) {
+      void sendSelf({ camera_off: !now.cameraOn }).catch(() => undefined);
+    }
+  }, [conferenceId, sendSelf]);
 
   useEffect(() => {
     // First poll fires on the next macrotask so no state update runs
     // synchronously inside the effect body (react-hooks/set-state-in-effect);
-    // the interval then keeps it fresh every 3s.
+    // the interval then keeps it fresh.
     const initialPoll = setTimeout(() => void fetchLiveStatus(), 0);
-    pollRef.current = setInterval(() => void fetchLiveStatus(), 3_000);
+    const interval = setInterval(() => void fetchLiveStatus(), LIVE_POLL_MS);
     return () => {
       clearTimeout(initialPoll);
-      if (pollRef.current) clearInterval(pollRef.current);
+      clearInterval(interval);
     };
   }, [fetchLiveStatus]);
+
+  /* ── Lobby choices → the call ──────────────────────────── */
+
+  useEffect(() => {
+    if (!callId || lobbyAppliedForRef.current === callId) return;
+    lobbyAppliedForRef.current = callId;
+    const choice = lobbyChoiceRef.current;
+    // Before anyone can hear or see the viewer: the call is still connecting.
+    if (!choice.micOn) actionsRef.current.muteCall();
+    if (!choice.cameraOn) actionsRef.current.setCameraEnabled(false);
+    // The server side follows from the live-status reconciliation above, once
+    // the viewer's member exists in the room.
+  }, [callId]);
+
+  /* ── Screen share → the meeting picture ────────────────── */
+
+  const sharedForRef = useRef(false);
+  useEffect(() => {
+    if (!callId) {
+      sharedForRef.current = false;
+      return;
+    }
+    if (sharingScreen === sharedForRef.current) return;
+    sharedForRef.current = sharingScreen;
+
+    if (sharingScreen) {
+      // The browser is now sending the screen instead of the camera: ask the
+      // meeting to show it full size to everybody.
+      sendSelf({ screen_share: true }).catch((err: unknown) => {
+        toastErr(selfControlMessage(err, 'Your screen could not be shown to the meeting.'));
+        void actionsRef.current.stopScreenShare().catch(() => undefined);
+      });
+    } else {
+      // Stopped from the button OR from the browser's own "Stop sharing" bar:
+      // give the picture back to the grid and restore the camera choice.
+      sendSelf({ screen_share: false, camera_off: !stateRef.current.cameraOn })
+        .catch(() => undefined)
+        .finally(() => void fetchLiveStatus());
+    }
+  }, [callId, sharingScreen, sendSelf, toastErr, fetchLiveStatus]);
 
   /* ── Recording ─────────────────────────────────────────── */
 
@@ -1195,36 +1527,66 @@ export function ConferenceRoom({
     }
   }, [isRecording, conferenceId]);
 
-  /* ── Handlers ──────────────────────────────────────────── */
+  /* ── Moderator actions on OTHER participants ───────────── */
 
-  const handleKick = useCallback(async (memberId: number) => {
+  const handleKick = useCallback(async (member: LiveMember) => {
     try {
-      await kickMember(conferenceId, memberId);
+      await kickMember(conferenceId, member.id, stateRef.current.callId);
       await fetchLiveStatus();
     } catch {
-      // Ignore — moderator action
+      toastErr('That participant could not be removed.');
     }
-  }, [conferenceId, fetchLiveStatus]);
+  }, [conferenceId, fetchLiveStatus, toastErr]);
 
-  const handleMute = useCallback(async (memberId: number) => {
+  const handleMute = useCallback(async (member: LiveMember) => {
     try {
-      await muteMember(conferenceId, memberId);
+      await muteMember(conferenceId, member.id, !member.muted, stateRef.current.callId);
       await fetchLiveStatus();
     } catch {
-      // Ignore
+      toastErr(member.muted ? 'That participant could not be unmuted.' : 'That participant could not be muted.');
     }
-  }, [conferenceId, fetchLiveStatus]);
+  }, [conferenceId, fetchLiveStatus, toastErr]);
+
+  /* ── The viewer's own controls ─────────────────────────── */
+
+  const selfMember = liveStatus?.members.find((m) => m.is_self) ?? null;
+  // What the button shows: the last click while the server catches up, else
+  // muted when EITHER side is muted (the browser, or a moderator's mute).
+  const shownMuted = micIntent ? micIntent.muted : micMuted || selfMember?.muted === true;
+
+  const toggleMute = useCallback(() => {
+    const next = !shownMuted;
+    // 1. The browser, at once: nothing more leaves the microphone (or it is
+    //    open again) before any request is made.
+    if (next) actionsRef.current.muteCall();
+    else actionsRef.current.unmuteCall();
+    setMicIntent({ muted: next, at: Date.now() });
+    // 2. The meeting, quietly, so the others see the right state.
+    sendSelf({ audio_muted: next }).catch((err: unknown) => {
+      // 404: the call has not appeared in the room yet (the first moments of
+      // a join). There is nothing to change on the server; the live-status
+      // reconciliation settles it once the member exists.
+      if (err instanceof ApiError && err.status === 404) return;
+      if (!next) {
+        // The server still has this participant muted: nobody would hear
+        // them. Close the microphone again and say so.
+        actionsRef.current.muteCall();
+        setMicIntent(null);
+        toastErr('You could not be unmuted. Try again.');
+      }
+      // A failed MUTE needs nothing here: the microphone is closed, and the
+      // live-status reconciliation repeats the request.
+    });
+  }, [shownMuted, sendSelf, toastErr]);
 
   const toggleCamera = useCallback(() => {
     const next = !cameraOn;
     setCameraOn(next);
-    setCameraEnabled(next);
-  }, [cameraOn, setCameraEnabled]);
-
-  // Plain booleans so the callbacks below depend on the VALUE, not on the
-  // call object (which is a new object on every duration tick).
-  const sharingScreen = conferenceCall?.isScreenSharing === true;
-  const micMuted = conferenceCall?.muted === true;
+    actionsRef.current.setCameraEnabled(next);
+    // Out of / back into the meeting picture. A failure is repaired by the
+    // live-status reconciliation.
+    void sendSelf({ camera_off: !next }).catch(() => undefined);
+  }, [cameraOn, sendSelf]);
 
   const toggleScreenShare = useCallback(async () => {
     try {
@@ -1239,22 +1601,21 @@ export function ConferenceRoom({
     }
   }, [sharingScreen, startScreenShare, stopScreenShare]);
 
-  const toggleMute = useCallback(() => {
-    if (micMuted) unmuteCall();
-    else muteCall();
-  }, [micMuted, muteCall, unmuteCall]);
-
   /* ── Lobby handler ─────────────────────────────────────── */
 
-  const handleLobbyJoin = useCallback(() => {
+  const handleLobbyJoin = useCallback((choice: LobbyChoice) => {
     /*
      * Preview stream is stopped inside the Lobby component before this
      * fires, so the conference call's getUserMedia can claim the same
      * hardware tracks without conflict.
      */
+    lobbyChoiceRef.current = choice;
+    setCameraOn(choice.cameraOn);
     setRequestedJoin(true);
     onJoin();
   }, [onJoin]);
+
+  /* ══ No hooks below this line (React #310): early returns follow ══ */
 
   /* ── Lobby render path ─────────────────────────────────── */
 
@@ -1271,7 +1632,7 @@ export function ConferenceRoom({
     );
   }
 
-  /* ── Conference grid — only for the call our Join created ── */
+  /* ── The meeting — only for the call our Join created ──── */
 
   if (!conferenceCall) {
     /*
@@ -1320,11 +1681,38 @@ export function ConferenceRoom({
 
   const members = liveStatus?.members ?? [];
   const memberCount = members.length;
-  const isScreenSharing = conferenceCall.isScreenSharing;
+  const isModerator = liveStatus?.viewer_is_moderator === true;
 
-  /* ── Grid column count based on member count ─────────── */
+  /*
+   * What the stage shows.
+   *
+   * The remote stream carries the ONE composited picture. It is shown when
+   * somebody is drawn in it. Until the first live status arrives the picture
+   * is shown as soon as it exists (the server already draws the viewer).
+   */
+  const pictureStream =
+    hasVideo && remoteVideoStream && remoteVideoStream.getVideoTracks().length > 0
+      ? remoteVideoStream
+      : null;
+  const inPicture = members.filter((m) => m.on_canvas === true);
+  const notInPicture = members.filter((m) => m.on_canvas !== true);
+  const showPicture = pictureStream !== null && (liveStatus === null || inPicture.length > 0);
 
-  const cols = memberCount <= 1 ? 1 : memberCount <= 4 ? 2 : memberCount <= 9 ? 3 : 4;
+  const sharer = members.find((m) => m.screen_sharing === true) ?? null;
+  const someoneElseSharing = sharer !== null && sharer.is_self !== true;
+
+  const subtitle = conferenceCall.state !== 'active'
+    ? 'Connecting...'
+    : sharer
+      ? (sharer.is_self ? 'You are sharing your screen' : `${sharer.name} is sharing their screen`)
+      : liveStatus?.is_active
+        ? `${memberCount} participant${memberCount !== 1 ? 's' : ''} in room`
+        : 'Connected';
+
+  // The strip under the stage: the viewer's own preview, and everybody who is
+  // in the meeting but not in the picture.
+  const stripMembers = showPicture ? notInPicture.filter((m) => m.is_self !== true) : [];
+  const showStrip = hasVideo || stripMembers.length > 0;
 
   return (
     <div
@@ -1335,6 +1723,8 @@ export function ConferenceRoom({
         display: 'flex',
         flexDirection: 'column',
         zIndex: 200,
+        // The overlay is exactly the window: nothing in it may make it scroll.
+        overflow: 'hidden',
       }}
     >
       <style>{GLOBAL_STYLES}</style>
@@ -1350,7 +1740,6 @@ export function ConferenceRoom({
           borderBottom: '1px solid var(--t-line-soft)',
           gap: 12,
           background: 'var(--t-surface)',
-          backdropFilter: 'blur(12px)',
         }}
       >
         {/* Recording indicator */}
@@ -1371,16 +1760,12 @@ export function ConferenceRoom({
           </div>
         )}
 
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-          <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.01em' }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.01em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {conferenceName}
           </span>
-          <span style={{ fontSize: '0.7rem', color: 'var(--t-text-faint)' }}>
-            {conferenceCall.state === 'active'
-              ? liveStatus?.is_active
-                ? `${memberCount} participant${memberCount !== 1 ? 's' : ''} in room`
-                : 'Connected'
-              : 'Connecting...'}
+          <span style={{ fontSize: '0.7rem', color: 'var(--t-text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {subtitle}
           </span>
         </div>
 
@@ -1388,7 +1773,10 @@ export function ConferenceRoom({
         <button
           type="button"
           onClick={() => setShowParticipants((v) => !v)}
+          aria-label="Participants"
+          aria-pressed={showParticipants}
           style={{
+            flexShrink: 0,
             display: 'flex',
             alignItems: 'center',
             gap: 6,
@@ -1408,103 +1796,85 @@ export function ConferenceRoom({
         </button>
       </div>
 
-      {/* Main body: video grid + optional sidebar */}
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        {/* Video grid — equal tiles for every participant including self */}
-        <div
-          style={{
-            flex: 1,
-            padding: 8,
-            overflow: 'hidden',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {members.length === 0 ? (
-            /* Empty state while waiting for others */
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 16,
-              }}
-            >
-              <div
-                style={{
-                  width: 80,
-                  height: 80,
-                  borderRadius: 22,
-                  background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 16%, transparent) 0%, color-mix(in srgb, var(--t-violet) 10%, transparent) 100%)',
-                  border: '1px solid color-mix(in srgb, var(--t-accent) 20%, transparent)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--t-accent-text)',
-                  animation: 'conferencePulse 3s ease-in-out infinite',
-                }}
-              >
-                <Users size={36} strokeWidth={1.5} />
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--t-text-dim)', marginBottom: 6 }}>
-                  Waiting for participants
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--t-text-faint)' }}>
-                  Share the room code so others can join
-                </div>
-              </div>
-            </div>
-          ) : (
-            /*
-             * Equal grid — every participant gets the same-sized tile.
-             *
-             * Column count:   1 person → 1 col, 2-4 → 2 cols, 5-9 → 3 cols, 10+ → 4 cols.
-             * The grid fills the available flex space and tiles stretch to fill it,
-             * so a 2-person call gets two side-by-side tiles of equal size.
-             *
-             * Stream assignment (FreeSWITCH passthrough sends ONE remote stream):
-             *   - Local tile (caller_id_number === credentials.extension):
-             *       → selfViewStream (own camera), mirrored.
-             *   - Remote tiles: → remoteVideoStream (the active speaker feed).
-             *       If remoteVideoStream is null (not yet connected), show avatar.
-             *   - When credentials are unavailable, index 0 is treated as local.
-             */
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: `repeat(${cols}, 1fr)`,
-                gap: 8,
-                width: '100%',
-                height: '100%',
-                alignContent: 'center',
-              }}
-            >
-              {members.map((m, index) => {
-                const localExtension = credentials?.extension ?? null;
-                const isLocalTile = localExtension !== null
-                  ? m.caller_id_number === localExtension
-                  : index === 0;
+      {/* Main body: (stage + strip) and the optional participants panel.
+          minHeight 0 lets it shrink to the space there is instead of pushing
+          the control bar off the window. */}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
 
-                const tileStream: MediaStream | null = isLocalTile
-                  ? (cameraOn ? (selfViewStream ?? null) : null)
-                  : (remoteVideoStream ?? null);
-
-                return (
-                  <div key={m.id} className="tile-container" style={{ position: 'relative' }}>
-                    <VideoTile
-                      member={m}
-                      isModerator={isModerator}
-                      onKick={handleKick}
-                      onMute={handleMute}
-                      videoStream={tileStream}
-                      mirrorVideo={isLocalTile && cameraOn}
-                    />
+          {/* Stage: everything between the header and the strip */}
+          <div style={{ flex: 1, minHeight: 0, minWidth: 0, padding: 12 }}>
+            <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+              {showPicture && pictureStream ? (
+                <MeetingPicture stream={pictureStream} />
+              ) : members.length > 0 ? (
+                <AvatarWall members={members} />
+              ) : (
+                /* Nobody is listed yet */
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 16,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 80,
+                      height: 80,
+                      flexShrink: 0,
+                      borderRadius: 22,
+                      background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 16%, transparent) 0%, color-mix(in srgb, var(--t-violet) 10%, transparent) 100%)',
+                      border: '1px solid color-mix(in srgb, var(--t-accent) 20%, transparent)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--t-accent-text)',
+                      animation: 'conferencePulse 3s ease-in-out infinite',
+                    }}
+                  >
+                    <Users size={36} strokeWidth={1.5} />
                   </div>
-                );
-              })}
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--t-text-dim)', marginBottom: 6 }}>
+                      Waiting for participants
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--t-text-faint)' }}>
+                      Share the room code so others can join
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Strip: the viewer's own preview + who is not in the picture.
+              A fixed height, so the stage above it knows its space. */}
+          {showStrip && (
+            <div
+              className="meeting-strip"
+              style={{
+                height: SELF_VIEW_HEIGHT + 20,
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: '0 12px 8px',
+                overflowX: 'auto',
+                overflowY: 'hidden',
+              }}
+            >
+              {hasVideo && (
+                <SelfView stream={selfViewStream} cameraOn={cameraOn} sharingScreen={sharingScreen} />
+              )}
+              {stripMembers.map((m) => (
+                <MemberChip key={m.id} member={m} />
+              ))}
             </div>
           )}
         </div>
@@ -1532,21 +1902,20 @@ export function ConferenceRoom({
           gap: 20,
           borderTop: '1px solid var(--t-line-soft)',
           background: 'var(--t-surface)',
-          backdropFilter: 'blur(12px)',
           padding: '0 24px',
         }}
       >
         {/* Mute */}
         <CtrlBtn
           onClick={toggleMute}
-          label={conferenceCall.muted ? 'Unmute' : 'Mute'}
-          active={conferenceCall.muted}
+          label={shownMuted ? 'Unmute' : 'Mute'}
+          active={shownMuted}
         >
-          {conferenceCall.muted ? <MicOff size={20} /> : <Mic size={20} />}
+          {shownMuted ? <MicOff size={20} /> : <Mic size={20} />}
         </CtrlBtn>
 
         {/* Camera */}
-        {conferenceCall.isVideo && (
+        {hasVideo && (
           <CtrlBtn
             onClick={toggleCamera}
             label={cameraOn ? 'Camera Off' : 'Camera On'}
@@ -1556,14 +1925,18 @@ export function ConferenceRoom({
           </CtrlBtn>
         )}
 
-        {/* Screen share */}
-        <CtrlBtn
-          onClick={() => void toggleScreenShare()}
-          label={isScreenSharing ? 'Stop Share' : 'Share'}
-          active={isScreenSharing}
-        >
-          {isScreenSharing ? <MonitorOff size={20} /> : <Monitor size={20} />}
-        </CtrlBtn>
+        {/* Screen share: travels on the call's video stream, so a video call
+            is needed; one sharer at a time. */}
+        {hasVideo && (
+          <CtrlBtn
+            onClick={() => void toggleScreenShare()}
+            label={sharingScreen ? 'Stop Share' : 'Share'}
+            active={sharingScreen}
+            disabled={!sharingScreen && someoneElseSharing}
+          >
+            {sharingScreen ? <MonitorOff size={20} /> : <Monitor size={20} />}
+          </CtrlBtn>
+        )}
 
         {/* Recording indicator/toggle (moderator only) */}
         {isModerator && (

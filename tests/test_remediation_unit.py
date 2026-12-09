@@ -326,6 +326,13 @@ def test_every_tenant_reachable_mutation_refuses_a_readonly_login(monkeypatch):
         "/chat/conversations/{conversation_id}/typing",
         "/chat/upload",
         "/calendar/connections/{provider}",
+        "/conferences/{conference_id}/me",
+        # the caller's own softphone call. Adding a person rings an extension
+        # of the caller's own customer only (never a phone number, so no
+        # billable leg): no more than a read-only login can do by dialling.
+        "/softphone/calls/{call_id}/participants",
+        "/softphone/calls/{call_id}/participants/pending",
+        "/softphone/calls/{call_id}/conference/me",
     })
 
 

@@ -67,12 +67,34 @@ export interface WebRTCCredentials {
  */
 export type { VoicemailMessage } from './voicemail';
 
+/**
+ * One row of the softphone's call history (`GET /cdrs/my-history`).
+ *
+ * `direction` is from the SIGNED-IN USER's side — `outbound` = a call I
+ * placed, `inbound` = a call I received — derived by the API from which party
+ * my extension is. It is NOT `Cdr.direction` (the platform's direction, which
+ * is `inbound` for both parties of an extension-to-extension call).
+ */
 export interface CallHistoryEntry {
   uuid: string;
   direction: CallDirection;
+  /** An inbound call my phone did not answer (it rang out or went to voicemail). */
+  missed: boolean;
+  answered: boolean;
+  /** The OTHER party: an extension or a phone number, as dialled/received. */
   remote_number: string;
-  remote_name: string;
+  /** The other party's directory name, when it is one of my customer's extensions. */
+  remote_name: string | null;
+  /** Talk time in whole seconds; 0 when the call was not answered. */
   duration_seconds: number;
-  hangup_cause: string;
-  created_at: string;
+  hangup_cause: string | null;
+  start_time: string;
+}
+
+export interface CallHistoryResult {
+  items: CallHistoryEntry[];
+  count: number;
+  /** My softphone extension, or null when I have none (then `items` is empty). */
+  extension: string | null;
+  days: number;
 }

@@ -38,18 +38,52 @@ export interface ConferenceLiveStatus {
   is_active: boolean;
   members: LiveMember[];
   recording: boolean;
+  /** The room mixes video into ONE composited picture that every participant
+   *  receives (there is no stream per participant). False for audio rooms. */
+  has_canvas?: boolean;
+  /** Member whose screen fills the picture right now, or null. */
+  screen_share_member_id?: number | null;
+  /** The viewer may mute or remove OTHER participants (the server refuses
+   *  everyone else). */
+  viewer_is_moderator?: boolean;
 }
 
 export interface LiveMember {
   id: number;
   name: string;
-  /** The raw caller-ID number from FreeSWITCH (e.g. "100"). Use this field
-   *  to identify the local user's tile — `name` is a display name that will
-   *  NOT match `credentials.extension`. */
+  /** The raw caller-ID number from FreeSWITCH (e.g. "100"). */
   caller_id_number: string;
   talking: boolean;
+  /** Muted in the meeting's mix (by themselves or by a moderator). */
   muted: boolean;
+  /** Joined with video (says nothing about the camera being on). */
   video: boolean;
+  /** Switched their camera off. */
+  camera_off?: boolean;
+  /** Drawn in the composited picture right now. */
+  on_canvas?: boolean;
+  /** Their screen is what the picture shows. */
+  screen_sharing?: boolean;
+  /** Joined with the moderator PIN. */
+  moderator?: boolean;
+  /** This member is the viewer's own call (when the request named it). */
+  is_self?: boolean;
+}
+
+/** `POST /conferences/{id}/me`: a participant's own controls. */
+export interface SelfControlPayload {
+  /** Id of the viewer's own call into the room. */
+  call_id: string;
+  audio_muted?: boolean;
+  camera_off?: boolean;
+  screen_share?: boolean;
+}
+
+export interface SelfControlResult {
+  member_id: number;
+  audio_muted: boolean;
+  camera_off: boolean;
+  screen_sharing: boolean;
 }
 
 export interface ConferenceSchedule {

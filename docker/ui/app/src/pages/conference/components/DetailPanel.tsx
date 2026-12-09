@@ -203,14 +203,17 @@ export function DetailPanel({ conf, onJoin, onRefresh, onDelete }: DetailPanelPr
                           {m.muted && <GlassChip label="Muted" color={GLASS.dangerText} icon={<MicOff size={11} />} />}
                           {m.video && <GlassChip label="Video" color={GLASS.accentText} icon={<Video size={11} />} />}
                         </div>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button type="button" onClick={() => void handleMute(m.id)} title={m.muted ? 'Unmute' : 'Mute'} style={smallIconBtn()}>
-                            {m.muted ? <Mic size={13} /> : <MicOff size={13} />}
-                          </button>
-                          <button type="button" onClick={() => void handleKick(m.id)} title="Remove from meeting" style={smallIconBtn('danger')}>
-                            <PhoneOff size={13} />
-                          </button>
-                        </div>
+                        {/* Muting or removing someone else is a moderator's action (the server refuses everyone else). */}
+                        {liveStatus.viewer_is_moderator === true && (
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button type="button" onClick={() => void handleMute(m.id)} title={m.muted ? 'Unmute' : 'Mute'} style={smallIconBtn()}>
+                              {m.muted ? <Mic size={13} /> : <MicOff size={13} />}
+                            </button>
+                            <button type="button" onClick={() => void handleKick(m.id)} title="Remove from meeting" style={smallIconBtn('danger')}>
+                              <PhoneOff size={13} />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

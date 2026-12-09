@@ -1,17 +1,20 @@
-import { useEffect, useState } from 'react';
-import { searchCdrs } from '../../api/cdrs';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getMyCallHistory } from '../../api/cdrs';
 import { useSoftphone } from '../../contexts/useSoftphone';
-import type { Cdr } from '../../types/cdr';
+import type { CallHistoryEntry } from '../../types/softphone';
 
+/** Arrow into the phone (down-left): a call I received. */
 const IconInbound = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} style={{ width: 14, height: 14 }}>
-    <path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="m19.5 4.5-15 15m0 0h11.25m-11.25 0V8.25" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
+/** Arrow out of the phone (up-right): a call I placed. */
 const IconOutbound = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} style={{ width: 14, height: 14 }}>
-    <path d="m19.5 4.5-15 15m0 0h11.25m-11.25 0V8.25" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -41,39 +44,71 @@ function formatDate(isoString: string): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
+/** "+17743260301" → "+1 (774) 326-0301"; an extension is shown as dialled. */
+function formatParty(number: string): string {
+  const match = number.match(/^\+?1?(\d{3})(\d{3})(\d{4})$/);
+  if (match) return `+1 (${match[1]}) ${match[2]}-${match[3]}`;
+  return /^\d{2,6}$/.test(number) ? `Ext. ${number}` : number || 'Unknown';
+}
+
+/** What happened, in the second line of a row. */
+function outcome(entry: CallHistoryEntry): string {
+  if (entry.missed) return 'Missed';
+  if (!entry.answered) return 'No answer';
+  return formatDuration(entry.duration_seconds);
+}
+
 type CallFilter = 'all' | 'inbound' | 'outbound' | 'missed';
 
+const HISTORY_QUERY_KEY = ['softphone', 'call-history'] as const;
+/** The call record is written a moment after hangup. */
+const AFTER_CALL_REFRESH_MS = [2_000, 8_000] as const;
+
 export function CallHistory() {
-  const { credentials, makeCall, connectionState } = useSoftphone();
-  const [cdrs, setCdrs] = useState<Cdr[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { credentials, makeCall, connectionState, activeCall } = useSoftphone();
+  const queryClient = useQueryClient();
   const [filter, setFilter] = useState<CallFilter>('all');
 
-  useEffect(() => {
-    let cancelled = false;
-    // isLoading already starts true (useState initial) — no synchronous
-    // setState in the effect body (react-hooks/set-state-in-effect).
-    searchCdrs({ limit: 50, sort_by: 'start_time', sort_dir: 'desc' })
-      .then((result) => {
-        if (!cancelled) setCdrs(result.items);
-      })
-      .catch(() => {
-        if (!cancelled) setCdrs([]);
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
-      });
-
-    return () => { cancelled = true; };
-  }, []);
-
-  const filtered = cdrs.filter((cdr) => {
-    if (filter === 'all') return true;
-    if (filter === 'inbound') return cdr.direction === 'inbound';
-    if (filter === 'outbound') return cdr.direction === 'outbound';
-    if (filter === 'missed') return cdr.direction === 'inbound' && (cdr.billable_seconds === 0 || cdr.hangup_cause === 'NO_ANSWER');
-    return true;
+  // My own calls, with direction / missed / the other party already worked
+  // out for ME by the API (GET /cdrs/my-history). The raw CDR list cannot be
+  // used here: its `direction` is the platform's (an extension-to-extension
+  // call is "inbound" for the caller too) and it lists the whole customer.
+  const { data, isPending, isError } = useQuery({
+    queryKey: HISTORY_QUERY_KEY,
+    queryFn: () => getMyCallHistory(50),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
   });
+  const isLoading = isPending;
+
+  // A call that just ended should appear without reopening the tab.
+  const hadCallRef = useRef(false);
+  const onCall = activeCall !== null;
+  useEffect(() => {
+    if (onCall) {
+      hadCallRef.current = true;
+      return;
+    }
+    if (!hadCallRef.current) return;
+    hadCallRef.current = false;
+    const timers = AFTER_CALL_REFRESH_MS.map((ms) =>
+      window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY }), ms),
+    );
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [onCall, queryClient]);
+
+  const filtered = useMemo(
+    () =>
+      (data?.items ?? []).filter((entry) => {
+        if (filter === 'inbound') return entry.direction === 'inbound';
+        if (filter === 'outbound') return entry.direction === 'outbound';
+        if (filter === 'missed') return entry.missed;
+        return true;
+      }),
+    [data, filter],
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 0 }}>
@@ -112,19 +147,23 @@ export function CallHistory() {
           </div>
         ) : filtered.length === 0 ? (
           <div style={{ textAlign: 'center', color: 'var(--t-text-faint)', fontSize: '0.8rem', padding: '24px 16px' }}>
-            No calls found
+            {isError && !data ? 'Could not load call history' : 'No calls found'}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            {filtered.map((cdr) => {
-              const isMissed = cdr.direction === 'inbound' && (cdr.billable_seconds === 0 || cdr.hangup_cause === 'NO_ANSWER');
-              const remoteParty = cdr.direction === 'outbound' ? cdr.destination : cdr.caller_id;
-              const remoteName = cdr.direction === 'outbound' ? cdr.destination : cdr.caller_id;
-              const canCallBack = connectionState === 'registered' && credentials !== null;
+            {filtered.map((entry) => {
+              // Direction and the remote party are already from the
+              // signed-in user's side.
+              const isMissed = entry.missed;
+              const remoteParty = entry.remote_number;
+              const remoteLabel = formatParty(remoteParty);
+              const remoteName = entry.remote_name || remoteLabel;
+              const directionLabel = isMissed ? 'Missed call' : entry.direction === 'inbound' ? 'Incoming call' : 'Outgoing call';
+              const canCallBack = connectionState === 'registered' && credentials !== null && remoteParty !== '';
 
               return (
                 <div
-                  key={cdr.uuid}
+                  key={entry.uuid}
                   className="sp-history-row"
                   style={{
                     display: 'flex',
@@ -136,6 +175,9 @@ export function CallHistory() {
                 >
                   {/* Direction icon */}
                   <div
+                    role="img"
+                    aria-label={directionLabel}
+                    title={directionLabel}
                     style={{
                       width: 28,
                       height: 28,
@@ -145,30 +187,30 @@ export function CallHistory() {
                       justifyContent: 'center',
                       flexShrink: 0,
                       background: isMissed ? 'color-mix(in srgb, var(--t-danger-solid) 10%, transparent)'
-                        : cdr.direction === 'inbound' ? 'color-mix(in srgb, var(--t-ok-solid) 10%, transparent)'
+                        : entry.direction === 'inbound' ? 'color-mix(in srgb, var(--t-ok-solid) 10%, transparent)'
                         : 'color-mix(in srgb, var(--t-accent) 10%, transparent)',
                       color: isMissed ? 'var(--t-danger-fg)'
-                        : cdr.direction === 'inbound' ? 'var(--t-ok-solid)'
+                        : entry.direction === 'inbound' ? 'var(--t-ok-solid)'
                         : 'var(--t-accent)',
                     }}
                   >
-                    {isMissed ? <IconMissed /> : cdr.direction === 'inbound' ? <IconInbound /> : <IconOutbound />}
+                    {isMissed ? <IconMissed /> : entry.direction === 'inbound' ? <IconInbound /> : <IconOutbound />}
                   </div>
 
                   {/* Details */}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '0.8rem', fontWeight: 600, color: isMissed ? 'var(--t-danger-fg)' : 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {remoteName !== remoteParty ? remoteName : remoteParty}
+                      {remoteName}
                     </div>
                     <div style={{ fontSize: '0.68rem', color: 'var(--t-text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {remoteParty} · {formatDuration(cdr.billable_seconds)}
+                      {remoteName !== remoteLabel ? `${remoteLabel} · ` : ''}{outcome(entry)}
                     </div>
                   </div>
 
                   {/* Date + call back */}
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
                     <div style={{ fontSize: '0.65rem', color: 'var(--t-text-faint)' }}>
-                      {formatDate(cdr.start_time)}
+                      {formatDate(entry.start_time)}
                     </div>
                     {canCallBack && (
                       <button
@@ -176,7 +218,7 @@ export function CallHistory() {
                         // makeCall never rejects: a failed start is rolled back
                         // and toasted inside the softphone context.
                         onClick={() => void makeCall(remoteParty)}
-                        aria-label={`Call back ${remoteParty}`}
+                        aria-label={`Call back ${remoteName}`}
                         className="sp-callback-btn"
                         style={{
                           background: 'color-mix(in srgb, var(--t-ok-solid) 10%, transparent)',

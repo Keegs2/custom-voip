@@ -28,7 +28,43 @@ FreeSWITCH media server for the RevUp voice platform. This is the **unified** im
   8 kHz prompts (`INSTALL_SOUNDS=false` skips it). `iptables` is in the runtime image.
 - **entrypoint.sh steps:** 1 hairpin loopback alias, 2 required secrets, 3 media spool,
   4 TTS defaults, 5 E911 floor (warn-only with `SANDBOX_BLOCK_911=true`), 6 optional media
-  hairpin DNAT.
+  hairpin DNAT, 7 Build-a-Bot gate, 8 meeting name banners (`CONF_VIDEO_BANNERS`).
+
+## Meeting rooms: one composited picture (2026-12-09)
+
+Read the comments in `conf/autoload_configs/conference.conf.xml` (profile
+`video`) and `conference_layouts.conf.xml` before touching either.
+
+- **`video-mode=mux`, never `passthrough`** for meeting rooms. FreeSWITCH is an
+  MCU: a browser gets ONE video stream from a conference. Mux draws every camera
+  into one canvas (1280x720, 15 fps, one shared VP8 encode per room); passthrough
+  forwards one camera and moves the video floor on every talk start/stop, which
+  interrupts every member's media read (`conference_video_set_floor_holder`).
+- **Layouts live in `conference_layouts.conf.xml`** (mod_conference opens that
+  configuration by name). A group lists its layouts by name in the element
+  TEXT (`<layout>2x1</layout>`). The earlier "layout group cannot be resolved"
+  failure was `<layout name="2x1">2</layout>`: the parser looked for a layout
+  named "2". `tests/test_conference_meeting_room.py` checks the file.
+- **Profile parameter names are checked against this build's
+  `mod_conference.c`.** An unknown name is ignored silently.
+- **`video-auto-floor-msec=86400000`** pins the video floor: nothing follows the
+  talker. The API takes the floor only for a screen share
+  (`vid-layout share` + `vid-floor <id> force`) and gives it back
+  (`clear-vid-floor` + `vid-layout group:grid`).
+- **Flags:** `video-required-for-canvas` (no camera, no tile),
+  `video-mute-exit-canvas` (camera off = `vmute` = leaves the picture),
+  `minimize-video-encoding`.
+- **Name banners need FreeType in the core** (`libfreetype-dev` in the builder,
+  `libfreetype6` in the runtime image). Entrypoint step 8 exports
+  `CONF_VIDEO_BANNERS=true` only when the core is linked with it;
+  `conference_join.lua` sets `video_banner_text` (the directory's display name,
+  reduced by `lib/outbound_policy.conference_banner_text`) only then. On an
+  image built before this change there are simply no banners. PNG support is
+  still not compiled in (no avatars, no `vid-write-png`).
+- **Muting is quiet.** No `muted-sound` / `unmuted-sound` in the `video`
+  profile, and the API sends `mute|unmute|vmute|unvmute <id> quiet`.
+- Applying a config change: `fs_cli -x reloadxml`; a room that is already
+  running keeps its settings until its last member leaves.
 
 ## Programmable Voice foundation (2026-12-09) — read `docs/PV_ENGINE.md` before editing
 

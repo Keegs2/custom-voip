@@ -1,5 +1,16 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { MicOff, Pause, UserPlus, Users } from 'lucide-react';
 import { useSoftphone } from '../../contexts/useSoftphone';
+import {
+  setOwnConferenceState,
+  softphoneCallError,
+  type CallConference,
+  type CallConferenceMember,
+} from '../../api/softphoneCalls';
+import { useToast } from '../ui/Toast';
+import { AddPersonPanel } from './AddPersonPanel';
+import { callConferenceKey, useAddPersonStore, useCallConference } from './callConference';
 
 const IconMic = ({ muted }: { muted: boolean }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} style={{ width: 18, height: 18 }}>
@@ -58,9 +69,29 @@ export function ActiveCallView() {
     unholdCall,
     muteCall,
     unmuteCall,
+    credentials,
   } = useSoftphone();
+  const { toastErr } = useToast();
+  const queryClient = useQueryClient();
 
-  const [showDtmf, setShowDtmf] = useState(false);
+  // Which panel is under the call header: the buttons, the keypad, or the
+  // "add a person" picker.
+  const [panel, setPanel] = useState<'controls' | 'dtmf' | 'add'>('controls');
+  // Whether this call is a conference (somebody added a person), and who is
+  // on it. Null for calls that cannot be one, and until the API has answered.
+  const conference = useCallConference(activeCall);
+  const pendingInvite = useAddPersonStore((s) => s.pending);
+  // Extensions already on the call: never offered again in the picker.
+  const otherParty = activeCall?.remoteNumber ?? '';
+  const onCall = useMemo(() => {
+    const set = new Set<string>();
+    if (conference?.in_conference) {
+      for (const m of conference.members) if (m.kind === 'extension' && m.number) set.add(m.number);
+    } else if (otherParty) {
+      set.add(otherParty);
+    }
+    return set;
+  }, [conference, otherParty]);
 
   if (!activeCall) {
     return (
@@ -70,14 +101,66 @@ export function ActiveCallView() {
     );
   }
 
-  const { state, remoteName, remoteNumber, duration, muted, held } = activeCall;
+  const { state, remoteName, remoteNumber, duration, muted } = activeCall;
+  const callId = activeCall.id;
+
+  const inConference = conference?.in_conference === true;
+  const me = inConference ? conference.members.find((m) => m.is_me) ?? null : null;
+  // In a conference "hold" is kept by the media server (I cannot hear or be
+  // heard; nothing is played to the others). On a two-party call it is the
+  // softphone's own hold.
+  const conferenceHeld = me?.on_hold === true;
+  const held = activeCall.held || conferenceHeld;
+  const inviting = pendingInvite !== null && pendingInvite.callId === callId;
+  const canAdd = state === 'active' && !held && conference !== null && conference.can_add;
+  // While somebody's phone is ringing the picker shows "Calling …".
+  const shownPanel = inviting ? 'add' : panel;
+
+  /** Tell the conference about my microphone / hold; the roster follows. */
+  const pushOwnState = (next: { muted: boolean; held: boolean }) => {
+    queryClient.setQueryData<CallConference>(callConferenceKey(callId), (prev) =>
+      prev
+        ? {
+            ...prev,
+            members: prev.members.map((m) =>
+              m.is_me ? { ...m, muted: next.muted || next.held, on_hold: next.held } : m,
+            ),
+          }
+        : prev,
+    );
+    setOwnConferenceState(callId, next)
+      .catch((err: unknown) => {
+        toastErr(softphoneCallError(err, 'That could not be changed on the call.'));
+      })
+      .finally(() => {
+        void queryClient.invalidateQueries({ queryKey: callConferenceKey(callId) });
+      });
+  };
+
+  const toggleMute = () => {
+    if (muted) unmuteCall();
+    else muteCall();
+    // The microphone itself is switched in the browser; this lets the others
+    // see it in their participant list.
+    if (inConference) pushOwnState({ muted: !muted, held: conferenceHeld });
+  };
+
+  const toggleHold = () => {
+    if (activeCall.held) {
+      unholdCall(); // a hold placed before the call became a conference
+    } else if (inConference) {
+      pushOwnState({ muted, held: !conferenceHeld });
+    } else {
+      holdCall();
+    }
+  };
 
   const STATE_LABELS: Record<string, string> = {
     idle:    'Idle',
     dialing: 'Dialing...',
     ringing: 'Ringing...',
     early:   'Connecting...',
-    active:  formatDuration(duration),
+    active:  conferenceHeld ? `On Hold — ${formatDuration(duration)}` : formatDuration(duration),
     held:    `On Hold — ${formatDuration(duration)}`,
     ended:   'Call ended',
   };
@@ -106,7 +189,7 @@ export function ActiveCallView() {
             animation: (state === 'ringing' || state === 'dialing') ? 'pulse 1.5s ease-in-out infinite' : 'none',
           }}
         >
-          {(displayName ?? remoteNumber).charAt(0).toUpperCase()}
+          {inConference ? <Users size={30} /> : (displayName ?? remoteNumber).charAt(0).toUpperCase()}
         </div>
         {/* State indicator dot */}
         <div
@@ -117,8 +200,8 @@ export function ActiveCallView() {
             width: 14,
             height: 14,
             borderRadius: '50%',
-            background: state === 'active' ? 'var(--t-ok-solid)'
-              : state === 'held' ? 'var(--t-warn-solid)'
+            background: held ? 'var(--t-warn-solid)'
+              : state === 'active' ? 'var(--t-ok-solid)'
               : state === 'ended' ? 'var(--t-danger-solid)'
               : 'var(--t-accent)',
             border: '2px solid var(--t-line)',
@@ -128,36 +211,59 @@ export function ActiveCallView() {
 
       {/* Caller info */}
       <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {displayName && (
-          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.02em' }}>
-            {displayName}
-          </div>
+        {inConference ? (
+          <>
+            <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.02em' }}>
+              Conference call
+            </div>
+            <div style={{ fontSize: '0.875rem', color: 'var(--t-text-dim)', fontWeight: 600 }}>
+              {conference.members.length} {conference.members.length === 1 ? 'person' : 'people'}
+            </div>
+          </>
+        ) : (
+          <>
+            {displayName && (
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--t-text)', letterSpacing: '-0.02em' }}>
+                {displayName}
+              </div>
+            )}
+            <div style={{ fontSize: displayName ? '0.875rem' : '1.1rem', color: displayName ? 'var(--t-text-dim)' : 'var(--t-text)', fontFamily: 'monospace', fontWeight: 600 }}>
+              {remoteNumber}
+            </div>
+          </>
         )}
-        <div style={{ fontSize: displayName ? '0.875rem' : '1.1rem', color: displayName ? 'var(--t-text-dim)' : 'var(--t-text)', fontFamily: 'monospace', fontWeight: 600 }}>
-          {remoteNumber}
-        </div>
-        <div style={{ fontSize: '0.8rem', color: state === 'active' ? 'var(--t-ok-solid)' : 'var(--t-text-dim)', fontWeight: 600, letterSpacing: '0.02em', fontVariantNumeric: 'tabular-nums' }}>
+        <div style={{ fontSize: '0.8rem', color: state === 'active' && !held ? 'var(--t-ok-solid)' : 'var(--t-text-dim)', fontWeight: 600, letterSpacing: '0.02em', fontVariantNumeric: 'tabular-nums' }}>
           {stateLabel}
         </div>
       </div>
 
+      {/* Who is on the call (once it is a conference) */}
+      {inConference && <ConferenceRoster members={conference.members} />}
+
       {/* Control buttons */}
-      {!showDtmf ? (
-        <div style={{ display: 'flex', gap: 16, alignItems: 'center', justifyContent: 'center' }}>
+      {shownPanel === 'add' ? (
+        <AddPersonPanel
+          callId={callId}
+          ownExtension={credentials?.extension ?? null}
+          onCall={onCall}
+          onClose={() => setPanel('controls')}
+        />
+      ) : shownPanel === 'controls' ? (
+        <div style={{ display: 'flex', gap: 14, alignItems: 'center', justifyContent: 'center' }}>
           {/* Mute */}
           <ActionButton
-            onClick={() => muted ? unmuteCall() : muteCall()}
+            onClick={toggleMute}
             label={muted ? 'Unmute' : 'Mute'}
             active={muted}
             activeColor="var(--t-danger-fg)"
-            disabled={state !== 'active'}
+            disabled={state !== 'active' || conferenceHeld}
           >
             <IconMic muted={muted} />
           </ActionButton>
 
           {/* Hold / Unhold */}
           <ActionButton
-            onClick={() => held ? unholdCall() : holdCall()}
+            onClick={toggleHold}
             label={held ? 'Resume' : 'Hold'}
             active={held}
             activeColor="var(--t-warn-fg)"
@@ -166,22 +272,40 @@ export function ActiveCallView() {
             {held ? <IconPlay /> : <IconPause />}
           </ActionButton>
 
-          {/* Keypad toggle */}
-          <ActionButton
-            onClick={() => setShowDtmf(true)}
-            label="Keypad"
-            active={false}
-            activeColor="var(--t-accent-text)"
-            disabled={state !== 'active'}
-          >
-            <IconKeypad />
-          </ActionButton>
+          {/* Keypad toggle. Not in a conference: keypad tones are not passed
+              between the people on it. */}
+          {!inConference && (
+            <ActionButton
+              onClick={() => setPanel('dtmf')}
+              label="Keypad"
+              active={false}
+              activeColor="var(--t-accent-text)"
+              disabled={state !== 'active'}
+            >
+              <IconKeypad />
+            </ActionButton>
+          )}
+
+          {/* Add a person (three-way calling). Shown once the server has
+              said this call can take one. */}
+          {conference !== null && (
+            <ActionButton
+              onClick={() => setPanel('add')}
+              label="Add"
+              ariaLabel="Add a person to this call"
+              active={false}
+              activeColor="var(--t-accent-text)"
+              disabled={!canAdd}
+            >
+              <UserPlus size={18} />
+            </ActionButton>
+          )}
         </div>
       ) : (
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <button
             type="button"
-            onClick={() => setShowDtmf(false)}
+            onClick={() => setPanel('controls')}
             className="sp-back-btn"
             style={{ background: 'none', border: 'none', color: 'var(--t-text-dim)', cursor: 'pointer', fontSize: '0.75rem', textAlign: 'left', padding: '0 4px' }}
           >
@@ -195,7 +319,7 @@ export function ActiveCallView() {
       <button
         type="button"
         onClick={hangupCall}
-        aria-label="Hang up"
+        aria-label={inConference ? 'Leave the call' : 'Hang up'}
         disabled={state === 'ended'}
         className="sp-hangup-btn"
         style={{
@@ -227,19 +351,21 @@ export function ActiveCallView() {
 interface ActionButtonProps {
   onClick: () => void;
   label: string;
+  /** Accessible name when the visible label is too short to say it. */
+  ariaLabel?: string;
   active: boolean;
   activeColor: string;
   disabled?: boolean;
   children: React.ReactNode;
 }
 
-function ActionButton({ onClick, label, active, activeColor, disabled, children }: ActionButtonProps) {
+function ActionButton({ onClick, label, ariaLabel, active, activeColor, disabled, children }: ActionButtonProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
       <button
         type="button"
         onClick={onClick}
-        aria-label={label}
+        aria-label={ariaLabel ?? label}
         aria-pressed={active}
         disabled={disabled}
         className="sp-action-btn"
@@ -264,6 +390,72 @@ function ActionButton({ onClick, label, active, activeColor, disabled, children 
         {label}
       </span>
     </div>
+  );
+}
+
+/* ─── Conference: who is on the call ─────────────────────── */
+
+function memberLabel(m: CallConferenceMember): { title: string; detail: string | null } {
+  if (m.is_me) return { title: 'You', detail: m.number ? `Ext. ${m.number}` : null };
+  if (m.kind === 'extension') {
+    return m.name ? { title: m.name, detail: `Ext. ${m.number}` } : { title: `Ext. ${m.number}`, detail: null };
+  }
+  if (m.kind === 'external' && m.number) return { title: m.number, detail: 'Phone' };
+  return { title: 'Caller', detail: null };
+}
+
+function ConferenceRoster({ members }: { members: CallConferenceMember[] }) {
+  return (
+    <ul
+      aria-label="People on this call"
+      style={{ listStyle: 'none', margin: 0, padding: 0, width: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}
+    >
+      {members.map((m) => {
+        const { title, detail } = memberLabel(m);
+        const speaking = m.talking && !m.muted && !m.on_hold;
+        return (
+          <li
+            key={m.id}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '6px 8px',
+              borderRadius: 8,
+              background: 'var(--t-hover)',
+              border: `1px solid ${speaking ? 'color-mix(in srgb, var(--t-ok-solid) 45%, transparent)' : 'var(--t-line-soft)'}`,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                flexShrink: 0,
+                background: speaking ? 'var(--t-ok-solid)' : 'var(--t-line-strong)',
+              }}
+            />
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--t-text)' }}>{title}</span>
+              {detail && (
+                <span style={{ fontSize: '0.68rem', color: 'var(--t-text-faint)', marginLeft: 6 }}>{detail}</span>
+              )}
+            </span>
+            {speaking && <span className="sr-only">speaking</span>}
+            {m.on_hold ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: '0.65rem', fontWeight: 600, color: 'var(--t-warn-fg)' }}>
+                <Pause size={12} /> On hold
+              </span>
+            ) : m.muted ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: '0.65rem', fontWeight: 600, color: 'var(--t-danger-fg)' }}>
+                <MicOff size={12} /> Muted
+              </span>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

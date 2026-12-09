@@ -371,6 +371,64 @@ unprefixed routes stay the portal's API. Sandbox: not cleared for production.
   fake FreeSWITCH and Redis), `tests/test_pv_delivery*.py`,
   `tests/test_pv_money.py`.
 
+## Softphone: add a person to a call (`routers/softphone_calls.py`, `services/softphone_conference.py`)
+
+Three-way / ad-hoc conference from the browser softphone. Mounted at
+`/softphone` behind the writer gate and `require_ucaas`; the three mutating
+routes are in `READONLY_ALLOWED` (a read-only login's own call).
+
+- **Authorisation:** `call_id` is the softphone's Verto call id = the
+  FreeSWITCH channel UUID. It is never trusted alone: `_own_leg` reads
+  `uuid_dump <id> json` and requires `variable_verto_user` to equal the
+  caller's own login (`<their extension>@customer_<id>.voiceplatform.local`,
+  the extension linked to them, the row `GET /webrtc/credentials` uses).
+  mod_verto sets that variable from the authenticated socket; a client's own
+  variables arrive as `verto_dvar_*`. Not theirs / no such call = the same 404.
+  The customer comes from the extension row (`get_comms_customer`), never from
+  a channel variable.
+- **Who can be added:** an active extension of the same customer (not the
+  caller, not somebody already on the call). No outside phone number: that
+  would need the softphone's toll-fraud gate, caller-ID rule and a billed CDR
+  (`default_outbound.lua`), which an API-originated leg does not pass through.
+- **Mechanism (order matters):** ring the new person first
+  (`bgapi originate {…}verto.rtc/<ext>@<domain> <room> XML softphone_conf`);
+  only when they answered, `uuid_setvar_multi` both live legs
+  (`park_after_bridge=true`, `softphone_party`, and `process_cdr=false` on a
+  leg that posted no CDR before), then ONE `uuid_transfer <partner> -both
+  <room> XML softphone_conf`. A failed invitation (busy, no answer, declined,
+  not signed in, cancelled) changes nothing on the live call. Room =
+  `call_<customer_id>_<16 hex>`, generated server-side; profile
+  `softphone_call`, member flag `mintwo` (ends when one member is left).
+- **Only a plain softphone call is moved:** both legs must have `product_type`
+  empty or `ucaas` and no Programmable Voice / bot / queue marker (409
+  `not_a_two_party_call`). A call already in its add-a-person room takes more
+  people (up to `MAX_MEMBERS` = the profile's `max-members`) with no transfer.
+- **State lives in FreeSWITCH**, so any worker can serve any request: the
+  ringing invitation is the channel variable `softphone_conf_invite` on the
+  inviter's leg; who a member is, is `softphone_party` (`ext:<n>` /
+  `pstn:<number>` / `unknown`) on each leg.
+- **Bounds:** one invitation at a time per call, 10 a minute per user (Redis;
+  fails open), ring time `RING_SECONDS` = 20 (the request is held open until
+  the outcome is known and the portal proxy allows an API request 30 s).
+- **Command safety:** every value in an ESL command is generated here or
+  matched against a strict pattern first; the only user text is the caller's
+  display name reduced to `[A-Za-z0-9 .-]` (≤ 32 chars). `build_originate`
+  raises instead of sending anything else.
+- **CDRs:** the call still stores ONE row, with the content it would have had
+  without the conference. The caller's leg posts as before; the ingest
+  (`_get_callflow_caller_profile`) skips callflow entries of context
+  `softphone_conf`, so destination and caller are the pre-conference ones.
+  The callee's leg (never posted: `log-b-leg=false`) is kept unposted with
+  `process_cdr=false`, because a transferred leg loses its originator profile
+  and would otherwise post a second row. The added person's leg posts none.
+  Consequences: an invitation is not in anybody's `/cdrs/my-history`, and the
+  row's talk time ends when the original caller leaves, even if the others
+  talk on.
+- **Errors:** `{"detail": {"code", "message"}}`; an invitation that simply
+  failed is a 200 `{"status": "failed", "reason", "message"}`.
+- **Tests:** `tests/test_softphone_conference.py` (fake FreeSWITCH behind
+  `services.esl_client.get_esl_client`; real database).
+
 ## Build-a-Bot (`routers/bots.py`, `services/bots/`)
 
 Contract: `docs/BUILD_A_BOT_CONTRACT.md` (B1–B9). Replaced the retired AI Voice
@@ -626,6 +684,14 @@ Its own application and reference (`GET /v2/openapi.json`). API key, HTTP Basic 
 | `POST` | `/v1/calls/{call_id}/update` | hangup, redirect, dtmf, transfer |
 | `GET` | `/v1/calls/live` | UCaaS live-call view (not part of the public API) |
 
+### Softphone calls (the caller's own call; UCaaS)
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/v1/softphone/calls/{call_id}/participants` | Add an extension of the caller's customer to their call (`{"target": "<ext>"}`); answers `joined` or `failed` + why |
+| `DELETE` | `/v1/softphone/calls/{call_id}/participants/pending` | Stop ringing the person being added |
+| `GET` | `/v1/softphone/calls/{call_id}/conference` | Whether the call is a conference, who is on it, `can_add` |
+| `PUT` | `/v1/softphone/calls/{call_id}/conference/me` | Own `{"muted", "held"}` inside a conference |
+
 ### SIP Trunks
 | Method | Path | Description |
 |---|---|---|
@@ -649,6 +715,7 @@ Its own application and reference (`GET /v2/openapi.json`). API key, HTTP Basic 
 | `POST` | `/v1/cdrs/ingest/bulk` | None | Bulk CDR re-ingest |
 | `GET` | `/v1/cdrs` | User | Query CDRs with filters |
 | `GET` | `/v1/cdrs/summary` | User | CDR summary stats (by day/hour/destination) |
+| `GET` | `/v1/cdrs/my-history` | User | The caller's own softphone calls, from their side: `direction` (placed = outbound, received = inbound), `missed`, the other party. Derived at read time (`services/call_history.py`); `cdrs.direction` (the platform's direction) is never changed |
 | `GET` | `/v1/cdrs/{uuid}` | User | Get single CDR with full RTP metrics |
 | `POST` | `/v1/cdrs/{uuid}/rate` | User | Manually trigger CDR rating |
 

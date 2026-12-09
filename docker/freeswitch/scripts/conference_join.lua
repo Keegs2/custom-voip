@@ -94,7 +94,21 @@ freeswitch.consoleLog("INFO", string.format(
     "%s [%s] customer=%d room=%s moderator=%s\n",
     LOG, uuid, customer_id, room_number, tostring(decision.moderator)))
 
--- Keep every member able to speak in passthrough video mode (the channel
--- variable carries the same flags as the data string).
+-- The channel variable carries the same member flags as the data string.
 pcall(function() session:setVariable("conference_member_flags", decision.flags) end)
+
+-- Name banner under this participant's tile on the meeting video canvas. Only
+-- when the image's FreeSWITCH core can draw text (the entrypoint exports
+-- CONF_VIDEO_BANNERS=true when the core is linked with FreeType): without it
+-- mod_conference would draw an empty bar. The name is the directory's display
+-- name (set by the API), never what the client sent, and it is reduced to plain
+-- characters by lib/outbound_policy.conference_banner_text before it is set.
+local banners_ok, banners = pcall(os.getenv, "CONF_VIDEO_BANNERS")
+if banners_ok and banners == "true" and policy.conference_banner_text then
+    local banner = policy.conference_banner_text(get_var("effective_caller_id_name"))
+    if banner then
+        pcall(function() session:setVariable("video_banner_text", banner) end)
+    end
+end
+
 pcall(function() session:execute("conference", decision.data) end)
