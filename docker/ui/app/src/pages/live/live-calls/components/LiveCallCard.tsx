@@ -1,12 +1,12 @@
 /**
  * LiveCallCard — one active call inside a frosted card, with full in-dialog
- * control (hangup / transfer / redirect / DTMF). All control state + the update
+ * control (hangup / transfer / DTMF). All control state + the update
  * action come from `useCallControl`; the Button/ui primitives are reused as-is.
  *
  * React #310: the control hook is the first thing called in the component.
  */
 
-import { PhoneOff, ArrowRightLeft, Link2, Hash } from 'lucide-react';
+import { PhoneOff, ArrowRightLeft, Hash } from 'lucide-react';
 import type { LiveCall } from '../../../../types/liveCall';
 import { GlassCard, GlassChip } from '../../../../components/glass/GlassCard';
 import { GLASS, hexToRgba } from '../../../../components/glass/glass';
@@ -56,15 +56,8 @@ export function LiveCallCard({ call, index, onActed }: LiveCallCardProps) {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <input style={controlInput} placeholder="Transfer to number" value={c.transferDest} onChange={(e) => c.setTransferDest(e.target.value)} />
-          <Button variant="ghost" size="sm" icon={<ArrowRightLeft size={13} />} loading={c.busy === 'transfer'} disabled={c.busy !== null || !c.transferDest.trim()} onClick={() => void c.act('transfer', { destination: c.transferDest.trim() })}>
+          <Button variant="ghost" size="sm" icon={<ArrowRightLeft size={13} />} loading={c.busy === 'transfer'} disabled={c.busy !== null || !c.transferDest.trim()} onClick={() => void c.act('transfer', { target: c.transferDest.trim() })}>
             Transfer
-          </Button>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input style={controlInput} placeholder="Redirect voice_url" value={c.voiceUrl} onChange={(e) => c.setVoiceUrl(e.target.value)} />
-          <Button variant="ghost" size="sm" icon={<Link2 size={13} />} loading={c.busy === 'redirect'} disabled={c.busy !== null || !c.voiceUrl.trim()} onClick={() => void c.act('redirect', { voice_url: c.voiceUrl.trim() })}>
-            Redirect
           </Button>
         </div>
 
@@ -89,7 +82,7 @@ export function LiveCallCard({ call, index, onActed }: LiveCallCardProps) {
             border: `1px solid ${hexToRgba(c.lastResult.confirmed ? GLASS.success : GLASS.warning, 0.25)}`,
           }}
         >
-          ok: {String(c.lastResult.ok)} · confirmed: {String(c.lastResult.confirmed)}
+          {c.lastResult.confirmed ? 'Confirmed by FreeSWITCH.' : 'Sent. FreeSWITCH has not confirmed it yet.'}
         </div>
       )}
     </GlassCard>

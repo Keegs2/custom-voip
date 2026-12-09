@@ -85,7 +85,10 @@ interface NavItemDef {
 const allProductNavItems: NavItemDef[] = [
   // Programmable Voice — api/hybrid product. The single API-Calling surface: the
   // customer's programmable numbers + their webhook programming + signing secret.
-  { label: 'Programmable Voice', icon: <Webhook size={16} strokeWidth={1.9} />, to: '/programmable-voice', accent: 'azure', entitled: programmableVoiceEntitled },
+  {
+    label: 'Programmable Voice', icon: <Webhook size={16} strokeWidth={1.9} />, to: '/programmable-voice', accent: 'azure', entitled: programmableVoiceEntitled,
+    isActiveFn: (p) => p === '/programmable-voice' || p.startsWith('/programmable-voice/'),
+  },
   // Build-a-Bot — per-customer `bots_enabled` (or admin). Its pages nest under
   // /bots (builder, bot page), so the row stays lit on every one of them.
   {

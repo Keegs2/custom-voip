@@ -162,9 +162,6 @@ services:
       - OUTBOUND_CPM_DEFAULT=${OUTBOUND_CPM_DEFAULT:-30}
       # Customer webhooks must be https. (The API base above is always allowed.)
       - WEBHOOK_ALLOW_HTTP=${WEBHOOK_ALLOW_HTTP:-false}
-      - WEBHOOK_HTTP_TIMEOUT=${WEBHOOK_HTTP_TIMEOUT:-5}
-      - WEBHOOK_MAX_ATTEMPTS=${WEBHOOK_MAX_ATTEMPTS:-3}
-      - WEBHOOK_BACKOFF_MS=${WEBHOOK_BACKOFF_MS:-200}
       - TTS_ENGINE=${TTS_ENGINE:-tts_commandline}
       - TTS_DEFAULT_VOICE=${TTS_DEFAULT_VOICE:-slt}
       - TEAMS_DIRECT_ROUTING_ENABLED=${TEAMS_DIRECT_ROUTING_ENABLED:-false}
@@ -217,10 +214,28 @@ services:
       - BAB_STALL_TIMEOUT_MS=${BAB_STALL_TIMEOUT_MS:-}
       - BAB_CALLER_SILENCE_SECONDS=${BAB_CALLER_SILENCE_SECONDS:-}
       - BAB_RENEW_AFTER_SECONDS=${BAB_RENEW_AFTER_SECONDS:-}
+      # --- Programmable Voice (docs/PV_ENGINE.md) -------------------------------
+      # Memory-only working directory of the engine: recordings waiting for
+      # upload, cached <Play> media, fetch scratch files. Must be the tmpfs
+      # mounted below; a recording is refused when it is not a tmpfs.
+      - PV_DIR=${PV_DIR:-/dev/shm/pv}
+      # <Dial><Sip> leaves FreeSWITCH directly, not through the SBC: off unless
+      # exactly true.
+      - PV_SIP_DIAL_ENABLED=${PV_SIP_DIAL_ENABLED:-false}
+      # Longest recording, seconds (<Record> and <Dial record>).
+      - PV_RECORD_MAX_SECONDS=${PV_RECORD_MAX_SECONDS:-3600}
+      # One recording upload to the API, seconds; and how long a recording the
+      # API has not accepted is kept before it is deleted, hours.
+      - PV_REC_UPLOAD_TIMEOUT=${PV_REC_UPLOAD_TIMEOUT:-60}
+      - PV_REC_MAX_AGE_HOURS=${PV_REC_MAX_AGE_HOURS:-24}
+      # Name of this media node in call events.
+      - FS_NODE_ID=${FS_NODE_ID:-freeswitch}
     # Build-a-Bot's conversation files (sockets, heartbeats, results): memory
     # only, root-only, gone with the container. BAB_DIR must name this mount.
     tmpfs:
       - ${BAB_DIR:-/dev/shm/bab}:size=32m,mode=0700
+      # Programmable Voice: recordings, media cache and fetch scratch (PV_DIR).
+      - ${PV_DIR:-/dev/shm/pv}:size=1g,mode=0700
     volumes:
       - ./docker/freeswitch/conf:/usr/local/freeswitch/conf
       - ./docker/freeswitch/scripts:/usr/local/freeswitch/scripts
@@ -360,6 +375,10 @@ services:
       # Base URL FreeSWITCH uses to reach this API; written into hosted call-flow
       # webhook URLs (contract C3). Must equal http://<FS API_HOST>:<FS API_PORT>.
       - FS_API_BASE_URL=${FS_API_BASE_URL:-http://127.0.0.1:${API_PUBLISH_PORT:-8088}}
+      # Public origin of this API as customers reach it (https://api.example.com,
+      # no trailing slash). Programmable Voice puts it in the RecordingUrl of
+      # recording callbacks. Empty = no public URL is sent.
+      - PV_PUBLIC_BASE_URL=${PV_PUBLIC_BASE_URL:-}
       - SBC_PROXY_IP=${SBC_PROXY_IP:-${SBC_INTERNAL_IP}}
       - TEST_MODE=${TEST_MODE:-false}
       - WEBHOOK_ALLOW_HTTP=${WEBHOOK_ALLOW_HTTP:-false}

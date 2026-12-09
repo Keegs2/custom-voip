@@ -3,10 +3,12 @@
  * (PRODUCTS.md § Platform: quality, tooling, and trust + Security & compliance).
  *
  * This guide also carries the SHARED developer conventions (authentication,
- * base URL, rate limits, HTTP status codes) that the other guides link to, so
+ * base URL, HTTP status codes) of the portal's API that the other guides link
+ * to (Programmable Voice's /v2 API has its own, in ../programmable-voice/), so
  * the auth/error material lives here once rather than repeated per product.
  */
 
+import { Link } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import type { ProductGuideData } from '../types';
 import { GUIDE_ACCENTS } from './registry';
@@ -28,7 +30,7 @@ const HTTP_STATUS_ROWS = [
   { status: '404 Not Found', meaning: 'The requested resource does not exist in your account.' },
   { status: '409 Conflict', meaning: 'Resource already exists. Use PUT to update an existing entry.' },
   { status: '422 Unprocessable', meaning: 'Validation error — parseable body that failed field-level validation.' },
-  { status: '429 Too Many Requests', meaning: 'Rate limit hit. Honour the Retry-After header and back off.' },
+  { status: '429 Too Many Requests', meaning: 'Too many attempts (for example repeated failed sign-ins). Wait and try again.' },
   { status: '500 Server Error', meaning: 'Unexpected server-side error. Contact Granite support if it persists.' },
 ];
 
@@ -74,7 +76,7 @@ export const platformGuide: ProductGuideData = {
     },
     {
       title: 'E911',
-      body: "Dispatchable location and Kari's Law notification for outbound-capable products — a life-safety requirement treated as a launch gate.",
+      body: "Dispatchable location and Kari's Law notification for the phone-system products — a life-safety requirement treated as a launch gate. Programmable Voice does not place emergency calls: 911 and other emergency numbers are refused there.",
     },
     {
       title: 'Encryption at rest',
@@ -108,15 +110,24 @@ export const platformGuide: ProductGuideData = {
   ctaLabel: 'Request access',
 
   developers: {
-    summary: 'Shared API conventions: authentication, base URL, rate limits, and HTTP status codes.',
+    summary: 'Shared API conventions: authentication, base URL, and HTTP status codes.',
     body: () => (
       <>
         <P>
           The CRAG API is RESTful and JSON-based. Every request to a protected endpoint includes an{' '}
           <IC>Authorization</IC> header with a valid JWT bearer token, obtained by POSTing credentials to the
-          login endpoint. Tokens are valid for <B>8 hours</B>. These conventions apply to every product API
-          (RCF, Programmable Voice, Trunks, Build-a-Bot, Toll-Free, Billing).
+          login endpoint. Tokens are valid for <B>8 hours</B>. These conventions apply to the portal&rsquo;s
+          product APIs (RCF, Trunks, Build-a-Bot, Toll-Free, Billing).
         </P>
+
+        <Callout accent={ACCENT}>
+          <B>Programmable Voice is different.</B> Its public <IC>/v2</IC> API has its own API keys, error format,
+          pagination, idempotency and rate limits. They are documented in the{' '}
+          <Link to="/docs/programmable-voice/api" style={{ color: 'var(--t-accent-text)' }}>
+            Programmable Voice documentation
+          </Link>
+          , not here.
+        </Callout>
 
         <H3>Authenticate</H3>
         <ParamTable
@@ -147,13 +158,6 @@ curl "https://your-portal-url/api/v1/rcf" \
             </code>
           </div>
         </div>
-
-        <H3>Rate limits</H3>
-        <P>
-          The API enforces <B>100 requests per minute</B> per token. Exceeding it returns{' '}
-          <IC>429 Too Many Requests</IC> with a <IC>Retry-After</IC> header. For bulk provisioning, contact your
-          Granite account team about a higher limit.
-        </P>
 
         <H3>HTTP status codes</H3>
         <StatusTable rows={HTTP_STATUS_ROWS} />

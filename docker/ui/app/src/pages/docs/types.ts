@@ -5,8 +5,8 @@
  *   1. The API-reference primitives (HTTP verb, param row) used by the technical
  *      "For developers" material — these predate the multi-product docs.
  *   2. The `ProductGuide` data model — the single, typed shape every product
- *      guide (RCF, Programmable Voice, SIP Trunking, Unified Comms, Build-a-Bot,
- *      Toll-Free, Billing, Platform) is authored against, so all guides render
+ *      guide (RCF, SIP Trunking, Unified Comms, Build-a-Bot, Toll-Free, Billing,
+ *      Platform) is authored against, so all guides render
  *      through ONE presentational component with identical structure. Content is
  *      declarative data; the technical detail is carried as a render function so
  *      it can compose the code/endpoint primitives.

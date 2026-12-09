@@ -34,6 +34,7 @@ end
 --   opts.freeswitch : the freeswitch mock table
 --   opts.modules  : map of lib-module-name -> mock module (for load_module)
 --   opts.globals  : extra globals for this run (e.g. a mock `io`)
+--   opts.os       : replacements for individual os functions
 local function make_env(opts)
     local env = {}
 
@@ -61,6 +62,11 @@ local function make_env(opts)
     -- seam) so they can prove the seam is gated behind TEST_MODE.
     if opts.time ~= nil then
         os_proxy.time = function() return opts.time end
+    end
+    -- opts.os: replacements for individual os functions (e.g. remove / rename
+    -- over a spec's in-memory files).
+    for k, v in pairs(opts.os or {}) do
+        os_proxy[k] = v
     end
     env.os = os_proxy
 

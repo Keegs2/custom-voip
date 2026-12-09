@@ -64,6 +64,10 @@ services:
       # set on the Media VM, e.g. http://<this VM's VPC IP>:8088. Empty = the
       # API's single-host default (http://127.0.0.1:8088), which is wrong here.
       - FS_API_BASE_URL=${FS_API_BASE_URL:-}
+      # Public origin of this API as customers reach it (https://api.example.com,
+      # no trailing slash). Programmable Voice puts it in the RecordingUrl of
+      # recording callbacks. Empty = no public URL is sent.
+      - PV_PUBLIC_BASE_URL=${PV_PUBLIC_BASE_URL:-}
       # First administrator, created at startup only when no admin exists.
       # Optional here: leave both empty once an admin exists.
       - BOOTSTRAP_ADMIN_EMAIL=${BOOTSTRAP_ADMIN_EMAIL:-}

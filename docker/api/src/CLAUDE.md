@@ -40,6 +40,7 @@ src/
     onboarding.py            # New-customer intake pipeline (public POST + admin review)
     bots.py                  # Build-a-Bot REST (status, FS ingest, gated product routes)
     payphone.py              # Payphone: admin-only fixed-table proxy to the x402 demo
+  pv/                        # Programmable Voice: the public /v2 application (see below)
   services/
     __init__.py
     esl_client.py            # FreeSWITCH ESL TCP client
@@ -108,13 +109,12 @@ RCF (Remote Call Forwarding) number provisioning. The core RCF product.
 - PATCH is an alias for PUT (both call `update_rcf`)
 
 ### calls.py
-API call origination with tiered CPS enforcement.
-- Tiers: `api_basic` (5 CPS, $0.01/call), `api_standard` (8 CPS, $0.008/call), `api_premium` (15 CPS, $0.005/call)
-- CPS check uses Redis sliding window (`check_cps_limit` in redis_client)
-- Velocity check (calls per minute) as a secondary guard
-- Per-call fee applied as a `BackgroundTasks` job (deducted from customer balance)
-- Call status: checks `active_calls` table first, then falls back to `cdrs` table for completed calls
-- Uses ESL client to originate via FreeSWITCH
+The legacy `/v1/calls` routes, deprecated: thin wrappers over `pv.calls` (the
+public API is `/v2/calls`). `POST` queues a call and answers at once; `GET`
+reads `pv_calls` (older calls: `active_calls` / `cdrs`); `POST …/update` maps
+hangup / redirect / dtmf to the `/v2` code and keeps `transfer`. No per-call
+fee is charged here: rating happens once, at CDR ingest (`pv/rating.py`).
+`GET /calls/live` is the UCaaS live-call view.
 
 ### trunks.py
 SIP trunk management with call path packages.
@@ -226,6 +226,7 @@ Module-level `client` variable. All convenience functions check `if not client: 
 FastAPI `Depends` functions:
 - `get_current_user(request)` -- reads `request.state.user` (set by middleware), raises 401 if missing
 - `require_admin(request)` -- calls `get_current_user`, checks `role == "admin"`, raises 403 if not
+- `customer_scope_of(user)` -- the sync core of `get_customer_filter`, for code that holds a principal and no request (the `/v2` application). An API key (`role: "machine"`) is scoped to its customer; it is never an administrator
 - `get_customer_filter(request)` -- returns `customer_id` for row-level filtering (None for admins, decided by `role` only: an administrator with a home customer is still unfiltered)
 - `get_comms_customer(request)` -- the customer the caller's own softphone / chat / presence / documents are in: a tenant's customer, an administrator's home customer, or None for an administrator without one. Not an authorisation filter (see `docker/api/CLAUDE.md` → Administrators with a home customer)
 - `require_writer(request)` / `mutations_require_writer(request)` -- 403 for `readonly` on mutations (the second is mounted on every router in `main.py`; `READONLY_ALLOWED` lists the read-like POSTs a readonly login may call)
@@ -241,6 +242,10 @@ Starlette `BaseHTTPMiddleware`. Exempt paths are hardcoded in `EXEMPT_PATHS` set
 - `POST /v1/onboarding` and `POST /onboarding` (public intake form; GET/approve/reject still require admin)
 - Paths ending with `/cdrs/ingest` or `/cdrs/ingest/bulk`
 - `/ws/*` paths (WebSocket auth handled via query params)
+
+- `/v2` and `/v2/*` (the public API authenticates itself in `pv/gateway.py`)
+
+Only a session token is a credential here: an API key is 401 on every path this middleware guards.
 
 On auth failure, returns a `JSONResponse(status_code=401)` directly (never raises HTTPException from middleware).
 
@@ -312,6 +317,40 @@ Test seams (replace in tests, never in code): `mailer.transport`,
 `webhooks.post`, `outbound.send_originate`, `engine.read_global`.
 Tests: `tests/test_bots_unit.py` (pure + gates + golden plans in
 `tests/fixtures/bab_golden/`), `tests/test_bots_db.py` (real database).
+
+## Programmable Voice (`pv/`)
+
+Contract: `docs/PV_FOUNDATION_CONTRACT.md`. Rules: `docker/api/CLAUDE.md` →
+"Programmable Voice: the public API".
+
+| Module | Role |
+|---|---|
+| `app.py` | the `/v2` FastAPI application (mounted in `main.py`); the curated OpenAPI document |
+| `gateway.py` | the one ASGI middleware: request id, authentication, request rate limit, body cap, `Idempotency-Key` |
+| `errors.py` | `PVError`, the code `CATALOGUE`, `declare()`, the envelope handlers |
+| `auth.py` | `authenticate()`, `Caller`, `caller()` / `require_scope()` / `any_caller` / `session_caller`, `gate` |
+| `ids.py` | account SID, call SID ↔ channel UUID, API key format and hash, derived event ids |
+| `keys.py` | create / list / revoke / authenticate API keys |
+| `limits.py`, `idempotency.py`, `pagination.py` | the conventions' stores |
+| `policy.py` | destination policy (twin of `lib/outbound_policy.lua`; change both) |
+| `urls.py` | customer URL checks at write time |
+| `calls.py` | `apply_event` (the one writer of `pv_calls.status`), `get_call`, `create_call`, lists, `hangup` / `redirect` / `send_digits` |
+| `events.py` | ESL listener → queue → `apply_event` (engine events and derived channel events) |
+| `dispatcher.py` | `run_once`, `recover`, `reconcile`, `kick` |
+| `worker.py` | `start()` / `stop()` from the lifespan: the event consumer and the dispatcher loop |
+| `numbers.py`, `schemas.py`, `routes_a.py`, `hello.py` | numbers store, response models, API-A routes, the hello document |
+| `delivery/`, `signing.py`, `rating.py`, `usage.py`, `recordings.py`, `routes_b.py` | callbacks, signing, rating, usage, recordings and their routes |
+
+- A new `/v2` route: add it to a router included by `pv/app.py`, take the
+  caller from `require_scope(...)`, raise `PVError(code)` with a code in the
+  catalogue, return a `response_model`. Authentication, the request id, the
+  rate limit, idempotency and the product / read-only gate are already applied.
+- A new fact about a call is an event through `calls.apply_event` (or
+  `calls.emit`); never `UPDATE pv_calls SET status`.
+- Test seams (replace in tests, never in code): `services.esl_client`
+  `get_esl_client` / `submit_originate` / `channel_exists` / `kill_channel` /
+  `reenter_call` / `send_digits`; `db.redis_client.client`;
+  `pv.delivery.enqueue_status_callback`.
 
 ## User management (`services/user_admin.py`)
 

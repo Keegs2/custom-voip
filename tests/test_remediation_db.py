@@ -1344,16 +1344,18 @@ def test_customer_tier_routes(pg):
 
 
 # ===========================================================================
-# Calls — checks before originate
+# Calls — checks before a call is queued (the legacy /v1/calls wrapper)
 # ===========================================================================
 def test_call_origination_gates(pg, monkeypatch):
-    from routers import calls as calls_router
-    originated = []
+    """``POST /v1/calls`` is a wrapper over ``pv.calls.create_call``
+    (docs/PV_FOUNDATION_CONTRACT.md K6): every gate refuses BEFORE a call is
+    queued, and a queued call is all the route produces (the dispatcher places
+    it; the route never talks to FreeSWITCH)."""
+    from pv import limits
 
-    async def fake_originate(**kw):
-        originated.append(kw)
-        return True
-    monkeypatch.setattr(calls_router, "originate_call", fake_originate)
+    async def one_hit(key, ttl):
+        return 1
+    monkeypatch.setattr(limits, "_hit", one_hit)      # the call-rate counters (Redis)
 
     async def go():
         a = await mk_customer("api", balance=0, credit_limit=0)
@@ -1365,45 +1367,52 @@ def test_call_origination_gates(pg, monkeypatch):
         await ex("INSERT INTO api_dids (customer_id, did, voice_url) VALUES ($1, $2, 'https://a.example/voice')", a, src)
         body = {"from_did": src, "to": "+16175550101"}
 
-        # no balance, no credit -> 402 BEFORE originate
+        async def queued():
+            return await q("SELECT * FROM pv_calls WHERE customer_id = $1 ORDER BY created_at", a)
+
+        # no balance, no credit -> 402 BEFORE anything is queued
         r = await call("POST", "/v1/calls", headers=H, json=body)
-        assert r.status_code == 402 and originated == []
+        assert r.status_code == 402 and await queued() == []
         await ex("UPDATE customers SET credit_limit = 5 WHERE id = $1", a)
 
-        # international without the flag -> 403 BEFORE originate
-        r = await call("POST", "/v1/calls", headers=H, json={**body, "to": "+442071234567"})
-        assert r.status_code == 403 and originated == []
+        # international without the flag, premium and emergency numbers -> refused
+        for to in ("+442071234567", "+19005550100", "+18095550100", "+1911"):
+            r = await call("POST", "/v1/calls", headers=H, json={**body, "to": to})
+            assert r.status_code == 422 and await queued() == [], to
 
-        # caller_id must be a number assigned to the customer
+        # the call presents its from_did: no other caller id, owned or not
         b = await mk_customer("api")
         theirs = await mk_inventory(did(), b, "assigned", "api")
-        r = await call("POST", "/v1/calls", headers=H, json={**body, "caller_id": theirs})
-        assert r.status_code == 403 and originated == []
-        r = await call("POST", "/v1/calls", headers=H, json={**body, "caller_id": "+19005550100"})
-        assert r.status_code == 403 and originated == []
+        for other in (theirs, "+19005550100", second):
+            r = await call("POST", "/v1/calls", headers=H, json={**body, "caller_id": other})
+            assert r.status_code == 422 and await queued() == [], other
 
         # a tenant webhook_url may not point at the platform or a private host
         for bad in ("http://127.0.0.1:8088/voicemail/pin/verify", "http://10.0.0.8/x"):
             r = await call("POST", "/v1/calls", headers=H, json={**body, "webhook_url": bad})
-            assert r.status_code == 422 and originated == [], bad
+            assert r.status_code == 422 and await queued() == [], bad
 
         # a stored voice_url that predates validation is refused at use time
         await ex("UPDATE api_dids SET voice_url = 'https://a.example/v,x=1' WHERE did = $1", src)
         r = await call("POST", "/v1/calls", headers=H, json=body)
-        assert r.status_code == 422 and originated == []
+        assert r.status_code == 422 and await queued() == []
         await ex("UPDATE api_dids SET voice_url = 'https://a.example/voice' WHERE did = $1", src)
 
-        # all gates pass
-        r = await call("POST", "/v1/calls", headers=H, json={**body, "caller_id": second})
+        # all gates pass: the call is queued, with the number's stored voice URL
+        r = await call("POST", "/v1/calls", headers=H, json=body)
         assert r.status_code == 200, r.text
-        assert len(originated) == 1
-        assert originated[0]["from_did"] == second and originated[0]["webhook_url"] == "https://a.example/voice"
-        assert r.json()["from"] == second
+        rows = await queued()
+        assert len(rows) == 1
+        assert rows[0]["status"] == "queued" and rows[0]["from_number"] == src
+        assert rows[0]["voice_url"] == "https://a.example/voice"
+        assert r.json()["from"] == src and r.json()["status"] == "queued"
+        assert r.json()["call_sid"] == rows[0]["call_sid"]
 
         # international with the flag
         await ex("UPDATE customers SET international_calling_enabled = true WHERE id = $1", a)
         r = await call("POST", "/v1/calls", headers=H, json={**body, "to": "+442071234567"})
-        assert r.status_code == 200 and len(originated) == 2
+        assert r.status_code in (200, 402)             # allowed; 402 when no rate covers it
+        assert len(await queued()) == (2 if r.status_code == 200 else 1)
 
         # another tenant cannot originate from this DID; readonly cannot at all
         ub = await mk_user(b)

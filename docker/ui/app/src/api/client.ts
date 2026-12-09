@@ -50,6 +50,13 @@ function extractErrorMessage(body: unknown): string {
     return record['message'];
   }
 
+  // The public `/v2` API's envelope: `{ error: { code, message, request_id, doc_url } }`.
+  const envelope = record['error'];
+  if (typeof envelope === 'object' && envelope !== null) {
+    const message = (envelope as Record<string, unknown>)['message'];
+    if (typeof message === 'string') return message;
+  }
+
   return JSON.stringify(body);
 }
 
@@ -107,11 +114,13 @@ export async function apiRequest<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
+  extraHeaders?: Readonly<Record<string, string>>,
 ): Promise<T> {
   const url = `${API_BASE}${path}`;
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    ...extraHeaders,
   };
 
   if (body !== undefined) {

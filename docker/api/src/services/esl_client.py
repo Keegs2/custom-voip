@@ -65,13 +65,27 @@ ESL_PASSWORD = os.getenv("FREESWITCH_ESL_PASSWORD")
 # async result of `bgapi originate` (originate must NOT block the shared socket).
 SUBSCRIBED_EVENTS = (
     "CHANNEL_CREATE",
+    "CHANNEL_PROGRESS",
+    "CHANNEL_PROGRESS_MEDIA",
     "CHANNEL_ANSWER",
     "CHANNEL_HANGUP",
+    "CHANNEL_HANGUP_COMPLETE",
     "CHANNEL_EXECUTE_COMPLETE",
     "DTMF",
     "PLAYBACK_STOP",
     "BACKGROUND_JOB",
 )
+
+# CUSTOM event subclasses the consumer subscribes to. ``pv::event`` is what the
+# Programmable Voice engine fires for every fact of a call
+# (docs/PV_FOUNDATION_CONTRACT.md K3).
+SUBSCRIBED_CUSTOM_SUBCLASSES = ("pv::event",)
+
+#: Outcome of handing a bgapi command to FreeSWITCH (``ESLClient.bgapi_submit``).
+SUBMIT_ACCEPTED = "accepted"    # FreeSWITCH took the job
+SUBMIT_NOT_SENT = "not_sent"    # nothing was written (not connected / unsafe command)
+SUBMIT_REJECTED = "rejected"    # FreeSWITCH answered the submit with an error
+SUBMIT_UNKNOWN = "unknown"      # written, but no reply: it may or may not run
 
 # Reconnect backoff bounds (seconds).
 _BACKOFF_MIN = 1.0
@@ -181,6 +195,10 @@ class ESLClient:
         self._jobs: Dict[str, "asyncio.Future"] = {}
         # Event-confirmation waiters
         self._waiters: List[_Waiter] = []
+        # Event listeners: called with (event headers, event body text) for
+        # every event except BACKGROUND_JOB. They run in the reader loop, so
+        # they must not block (hand the event to a queue).
+        self._listeners: List[Callable[[Dict[str, str], str], None]] = []
 
         # Health
         self.last_event_ts: Optional[float] = None
@@ -230,6 +248,14 @@ class ESLClient:
             "tracked_calls": len(self.registry),
             "last_error": self.last_error,
         }
+
+    def add_listener(self, listener: Callable[[Dict[str, str], str], None]) -> None:
+        if listener not in self._listeners:
+            self._listeners.append(listener)
+
+    def remove_listener(self, listener: Callable[[Dict[str, str], str], None]) -> None:
+        if listener in self._listeners:
+            self._listeners.remove(listener)
 
     def get_call(self, call_uuid: str) -> Optional[LiveCall]:
         self._prune_if_due()
@@ -292,7 +318,8 @@ class ESLClient:
                 raise ConnectionError(f"ESL auth failed: {headers.get('Reply-Text')}")
 
             # Subscribe to the event set (plain text format).
-            writer.write(f"event plain {' '.join(SUBSCRIBED_EVENTS)}\n\n".encode())
+            subscription = " ".join(SUBSCRIBED_EVENTS + ("CUSTOM",) + SUBSCRIBED_CUSTOM_SUBCLASSES)
+            writer.write(f"event plain {subscription}\n\n".encode())
             await writer.drain()
             headers, _ = await asyncio.wait_for(
                 self._read_message(), timeout=_HANDSHAKE_TIMEOUT
@@ -402,24 +429,30 @@ class ESLClient:
             logger.error("ESL api('%s') error: %s", command, e)
             return None
 
-    async def bgapi(self, command: str, timeout: float = _ORIGINATE_JOB_TIMEOUT) -> Optional[str]:
-        """Non-blocking `bgapi` command: submit the job, then await its
-        BACKGROUND_JOB result over the same socket (does NOT stall the reader the
-        way a blocking `api originate` would). Returns the job result body."""
+    async def bgapi_submit(self, command: str) -> Tuple[str, Optional["asyncio.Future"]]:
+        """Hand a ``bgapi`` command to FreeSWITCH WITHOUT waiting for the job.
+
+        Returns ``(outcome, job_future)``. ``outcome`` is one of the
+        ``SUBMIT_*`` constants; the future (only with ``SUBMIT_ACCEPTED``)
+        resolves with the job's result text when its BACKGROUND_JOB event
+        arrives, and fails with ConnectionError when the connection drops
+        first. The outcomes are kept apart because a caller that must never
+        run a command twice needs to know whether it may have run at all.
+        """
         try:
             _assert_esl_safe(command)  # boundary defense: no CR/LF/NUL on the wire
         except ESLCommandError as e:
             logger.error("ESL bgapi() rejected unsafe command: %s", e)
-            return None
-        if not self._connected:
+            return SUBMIT_NOT_SENT, None
+        if not self._connected or self._writer is None:
             logger.warning("ESL bgapi('%s') skipped — not connected", command.split()[0])
-            return None
+            return SUBMIT_NOT_SENT, None
         job_uuid = str(uuidlib.uuid4())
         loop = asyncio.get_running_loop()
         job_fut: "asyncio.Future" = loop.create_future()
+        reply_fut: "asyncio.Future" = loop.create_future()
         self._jobs[job_uuid] = job_fut
         try:
-            reply_fut: "asyncio.Future" = loop.create_future()
             async with self._write_lock:
                 self._pending.append(reply_fut)
                 self._writer.write(
@@ -427,16 +460,28 @@ class ESLClient:
                 )
                 await self._writer.drain()
             headers, _ = await asyncio.wait_for(reply_fut, timeout=_COMMAND_TIMEOUT)
-            if "+OK" not in headers.get("Reply-Text", ""):
-                self._jobs.pop(job_uuid, None)
-                logger.error("ESL bgapi submit rejected: %s", headers.get("Reply-Text"))
-                return None
+        except Exception as e:  # noqa: BLE001
+            self._jobs.pop(job_uuid, None)
+            logger.error("ESL bgapi('%s') error: %s", command.split()[0], type(e).__name__)
+            return SUBMIT_UNKNOWN, None
+        if "+OK" not in headers.get("Reply-Text", ""):
+            self._jobs.pop(job_uuid, None)
+            logger.error("ESL bgapi submit rejected: %s", headers.get("Reply-Text"))
+            return SUBMIT_REJECTED, None
+        return SUBMIT_ACCEPTED, job_fut
+
+    async def bgapi(self, command: str, timeout: float = _ORIGINATE_JOB_TIMEOUT) -> Optional[str]:
+        """Non-blocking `bgapi` command: submit the job, then await its
+        BACKGROUND_JOB result over the same socket (does NOT stall the reader the
+        way a blocking `api originate` would). Returns the job result body."""
+        _outcome, job_fut = await self.bgapi_submit(command)
+        if job_fut is None:
+            return None
+        try:
             return await asyncio.wait_for(job_fut, timeout=timeout)
         except Exception as e:  # noqa: BLE001
-            logger.error("ESL bgapi('%s') error: %s", command, e)
+            logger.error("ESL bgapi('%s') error: %s", command.split()[0], e)
             return None
-        finally:
-            self._jobs.pop(job_uuid, None)
 
     # ------------------------------------------------------- event confirmation
     async def wait_for_event(
@@ -469,6 +514,13 @@ class ESLClient:
             self._resolve_job(event, body)
         else:
             self._update_registry(name, event)
+            if self._listeners:
+                payload = self._event_payload(body)
+                for listener in list(self._listeners):
+                    try:
+                        listener(event, payload)
+                    except Exception:  # noqa: BLE001 — a bad listener must not kill the loop
+                        logger.warning("ESL event listener raised", exc_info=True)
 
         # Fire any event-confirmation waiters.
         if self._waiters:
@@ -482,16 +534,20 @@ class ESLClient:
 
         self._prune_if_due()
 
-    def _resolve_job(self, event: Dict[str, str], body: bytes) -> None:
-        job_uuid = event.get("Job-UUID")
-        fut = self._jobs.get(job_uuid) if job_uuid else None
-        if fut is None or fut.done():
-            return
-        # The job result is the event body (after the event headers' blank line).
+    @staticmethod
+    def _event_payload(body: bytes) -> str:
+        """The body of an event: what follows the blank line after its headers
+        (a job's result, the JSON of a CUSTOM event). '' when there is none."""
         text = body.decode("utf-8", "replace")
         idx = text.find("\n\n")
-        result = text[idx + 2:].strip() if idx >= 0 else text.strip()
-        fut.set_result(result)
+        return text[idx + 2:].strip() if idx >= 0 else ""
+
+    def _resolve_job(self, event: Dict[str, str], body: bytes) -> None:
+        job_uuid = event.get("Job-UUID")
+        fut = self._jobs.pop(job_uuid, None) if job_uuid else None
+        if fut is None or fut.done():
+            return
+        fut.set_result(self._event_payload(body) or body.decode("utf-8", "replace").strip())
 
     def _update_registry(self, name: str, event: Dict[str, str]) -> None:
         call_uuid = event.get("Unique-ID") or event.get("Channel-Call-UUID")
@@ -988,3 +1044,128 @@ async def send_dtmf_confirmed(
     ok = bool(response and "+OK" in response)
     event = await wait_task
     return {"ok": ok, "confirmed": event is not None}
+
+
+# ---------------------------------------------------------------------------
+# Programmable Voice (docs/PV_FOUNDATION_CONTRACT.md K4)
+# ---------------------------------------------------------------------------
+_PV_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
+_PV_CALL_SID_RE = re.compile(r"^CA[0-9a-f]{32}\Z")
+_PV_NUMBER_RE = re.compile(r"^[0-9]{7,15}\Z")
+
+#: Dialplan context and extension of the engine's re-entry point. Reachable
+#: only by transfer, never from a SIP profile.
+PV_CONTROL_CONTEXT = "pv_control"
+PV_REENTER_EXTENSION = "pv_reenter"
+
+
+def build_pv_originate(
+    *, call_uuid: str, call_sid: str, customer_id: int, caller_id_digits: str,
+    to_digits: str, ring_timeout: int, traffic_grade: str = "standard",
+) -> Optional[str]:
+    """The ``originate`` command that places an API call, or None when a value
+    is not what it must be (nothing is sent then).
+
+    Only validated ids and digits are interpolated. No URL is: the engine
+    (``outbound_api.lua``) reads the call's URLs and limits from the
+    ``pv_fs_call`` view by ``call_uuid``.
+    """
+    from services.validators import UnsafeValueError, assert_esl_token
+    try:
+        if not _PV_UUID_RE.match(str(call_uuid or "")):
+            raise UnsafeValueError("call_uuid is not a UUID")
+        if not _PV_CALL_SID_RE.match(str(call_sid or "")) or call_sid[2:] != call_uuid.replace("-", ""):
+            raise UnsafeValueError("call_sid does not belong to call_uuid")
+        if not _PV_NUMBER_RE.match(str(caller_id_digits or "")):
+            raise UnsafeValueError("caller id is not digits")
+        if not _PV_NUMBER_RE.match(str(to_digits or "")):
+            raise UnsafeValueError("destination is not digits")
+        customer_id = int(customer_id)
+        ring_timeout = int(ring_timeout)
+        if customer_id < 1 or not 1 <= ring_timeout <= 600:
+            raise UnsafeValueError("customer id or timeout out of range")
+        traffic_grade = assert_esl_token(traffic_grade or "standard", "traffic_grade")
+    except (UnsafeValueError, TypeError, ValueError) as exc:
+        logger.error("Refusing to originate a Programmable Voice call: %s", exc)
+        return None
+
+    variables = ",".join([
+        f"origination_uuid={call_uuid}",
+        "pv_origin=rest",
+        f"pv_call_sid={call_sid}",
+        f"pv_customer_id={customer_id}",
+        f"origination_caller_id_number={caller_id_digits}",
+        f"originate_timeout={ring_timeout}",
+        "ignore_early_media=true",
+        f"customer_id={customer_id}",
+        "product_type=api",
+        "direction=outbound",
+        f"traffic_grade={traffic_grade}",
+        "sip_h_X-Carrier=primary",
+        # Media settings of this leg only (the engine plays and records on
+        # it); they cannot be given to a leg that is already answered.
+        "rtp_timer_name=soft",
+        "jitterbuffer_msec=60:200",
+    ])
+    if os.getenv("TEST_MODE") == "true":
+        return f"originate {{{variables}}}loopback/{to_digits}/default &lua(outbound_api.lua)"
+    sbc_proxy = os.getenv("SBC_PROXY_IP", "127.0.0.1")
+    if not _HOST_TOKEN_RE.match(sbc_proxy):
+        logger.error("Refusing to originate: SBC_PROXY_IP is not a host/IP")
+        return None
+    return (
+        f"originate {{{variables}}}sofia/external/{to_digits}@{sbc_proxy}:5060 "
+        f"&lua(outbound_api.lua)"
+    )
+
+
+async def submit_originate(command: str) -> Tuple[str, Optional["asyncio.Future"]]:
+    """Hand an originate command to FreeSWITCH without waiting for the answer
+    (``ESLClient.bgapi_submit``)."""
+    return await get_esl_client().bgapi_submit(command)
+
+
+async def _control(command: str) -> Optional[bool]:
+    """Run a live-call command. True: done. False: FreeSWITCH refused it (no
+    such channel). None: FreeSWITCH could not be asked."""
+    response = await get_esl_client().api(command)
+    if response is None:
+        return None
+    return "+OK" in response
+
+
+async def kill_channel(call_uuid: str, cause: str = "NORMAL_CLEARING") -> Optional[bool]:
+    if not _control_args_ok(call_uuid, cause=(cause, _CAUSE_RE)):
+        return False
+    return await _control(f"uuid_kill {call_uuid} {cause}")
+
+
+async def reenter_call(call_uuid: str) -> Optional[bool]:
+    """Send a live call back into the Programmable Voice engine, which then
+    takes its waiting command (``pv_take_command``)."""
+    if not _control_args_ok(call_uuid):
+        return False
+    return await _control(
+        f"uuid_transfer {call_uuid} {PV_REENTER_EXTENSION} XML {PV_CONTROL_CONTEXT}")
+
+
+async def send_digits(call_uuid: str, digits: str) -> Optional[bool]:
+    if not _control_args_ok(call_uuid, digits=(digits, _DTMF_RE)):
+        return False
+    return await _control(f"uuid_send_dtmf {call_uuid} {digits}")
+
+
+async def channel_exists(call_uuid: str) -> Optional[bool]:
+    """Whether FreeSWITCH has a channel with this UUID; None when it could not
+    be asked."""
+    if not _control_args_ok(call_uuid):
+        return False
+    response = await get_esl_client().api(f"uuid_exists {call_uuid}")
+    if response is None:
+        return None
+    answer = response.strip().lower()
+    if answer == "true":
+        return True
+    if answer == "false":
+        return False
+    return None

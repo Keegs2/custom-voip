@@ -20,6 +20,43 @@ HMAC-SHA256 (`X-Revup-Signature`, `lib/hmac_sha256.lua`).
 `/media/spool` volume; `handlers/ucaas.lua` POSTs deposit metadata to the API via
 `lib/vm_notify.lua`.
 
+## Programmable Voice foundation (2026-12-09) — `docs/PV_ENGINE.md` is the reference
+
+`handlers/api_voice.lua` was reworked in place. Where a section below (written
+for earlier phases) disagrees with `docs/PV_ENGINE.md`, the latter is right.
+
+| File | Purpose |
+|---|---|
+| `handlers/api_voice.lua` | The engine. Returns `function(entry)`; `entry.mode` = `inbound` (from `inbound_router.lua`, with the `pv_fs_number` row), `rest` (from `outbound_api.lua`, with the `pv_fs_call` row), `reenter` (from `pv_reenter.lua`). Limits fail closed, fetch before answer, every URL checked and pinned, every fetch signed, events, no status callback |
+| `outbound_api.lua` | The leg of an API-placed call: reads `pv_fs_call` by the channel UUID and calls the engine. No Redis, no bridge, no `TEST_MODE` branch |
+| `pv_reenter.lua` | Live command (dialplan `pv_control` / `pv_reenter`) |
+| `pv_leg.lua` | `execute_on_ring` / `execute_on_answer` hook: `call.ringing`, `call.answered`, answer time |
+| `pv_rec_upload.lua` | Recording uploader (`luarun … <id>`) and sweeper (start-up script) |
+| `lib/pv_net.lua` | URL rule, resolve + pin, curl with its configuration on standard input |
+| `lib/pv_sign.lua` | `X-Revup-Signature` + `X-Crag-Signature` (vectors: `tests/fixtures/pv_signature_vectors.json`) |
+| `lib/pv_event.lua` | `CUSTOM pv::event` |
+| `lib/pv_rec.lua` | tmpfs recording spool, queue, upload, delete after acknowledgement |
+| `lib/json.lua` | now also `encode` |
+| `lib/outbound_policy.lua` | `is_emergency`; `check_destination` refuses N11 / 933 / 988 in every spelling (`emergency_number`) |
+| `lib/sanitize.lua` | `dtmf_string` |
+| `lib/db_client.lua` | `lookup_pv_number`, `lookup_pv_call`, `pv_take_command`, `pv_signing_secrets`, `pv_max_call_seconds`, `pv_max_inbound_seconds` (all `(value, answered)`); `lookup_api_did` removed |
+
+Deleted: `lib/rec_notify.lua`.
+
+Rules for this engine:
+- No URL and no secret in a channel variable. Re-entry state is the `pv_*`
+  variables (ids and numbers).
+- Nothing from a customer reaches `session:execute`, a dial string or an API
+  command without `lib/sanitize`; a `<Play>` URL never reaches FreeSWITCH at
+  all (only the downloaded local file does).
+- A new outbound path must call `outbound_policy.check_destination` and must
+  check `pv_max_call_seconds` and the concurrency counter before it rings.
+- After every blocking application check `session_ready()`; when the session
+  is not ready and not hung up (`taken_over()`), a live command owns the
+  channel: do nothing more.
+- Specs: `tests/lua/spec/pv_{sign,net,lib,engine}_spec.lua`, harness
+  `tests/lua/pv_harness.lua`.
+
 ## Critical: mod_lua Module Loading Workaround
 
 > **2026-12 remediation — new modules and scripts** (all loaded with `loadfile()`):
@@ -102,7 +139,7 @@ inbound_router.lua (THIN DISPATCHER) executes:
      prefix check, and velocity limiting were REMOVED in RCF-V1; old code
      is in git history, re-adding needs a synchronous Redis client):
      a. RCF: PostgreSQL (rcf_numbers JOIN customers)
-     b. API DID: PostgreSQL (api_dids JOIN customers)
+     b. Programmable Voice number: PostgreSQL view pv_fs_number
      c. Trunk DID: PostgreSQL (trunk_dids JOIN sip_trunks JOIN customers)
      d. UCaaS extension: PostgreSQL (extensions.assigned_did)  ← restored
   5. If no match -> UNALLOCATED_NUMBER (SIP 404)
@@ -110,7 +147,7 @@ inbound_router.lua (THIN DISPATCHER) executes:
   7. Build a routing context (ctx) and dispatch to the matching handler:
      |
      |-- "rcf"   -> handlers/rcf.lua    (4-attempt SBC/carrier failover bridge)
-     |-- "api"   -> handlers/api_voice.lua (TwiML engine; answer + execute)
+     |-- "api"   -> handlers/api_voice.lua (Programmable Voice engine; see docs/PV_ENGINE.md)
      |-- "trunk" -> handlers/trunk.lua  (bridge to customer PBX via Kamailio)
      |-- "ucaas" -> handlers/ucaas.lua  (DID -> extension -> voicemail fallback)
 ```
@@ -240,144 +277,17 @@ extensions were removed alongside the script. The live handler is `outbound_api.
 
 ### outbound_api.lua
 
-**LIVE — ESL-originate outbound API handler.** This is the ONLY outbound-API
-path. `docker/api/src/services/esl_client.py` originates the call as
-`originate {outbound_api=true,destination_number=...,webhook_url=...}loopback/<dest>/default
-&lua(outbound_api.lua)` — i.e. `outbound_api.lua` is applied **directly to the
-originated A-leg as a dialplan application** (the `&lua(...)` originate form), NOT
-matched by a `public.xml` extension. Simpler than the deleted api_outbound.lua: no
-tier-aware CPS.
+The leg of a call placed through the API (`bgapi originate {origination_uuid=…,pv_origin=rest,pv_call_sid=…,pv_customer_id=…}sofia/external/<to>@<sbc> &lua(outbound_api.lua)`).
+Reads `pv_fs_call` by the channel's own UUID and calls the engine with
+`mode = "rest"`; a leg with no row is hung up. See `docs/PV_ENGINE.md` §2.
 
-Loads its local modules (`redis_client`, `db_client`, `e164`) via the proven
-`load_module()`/`loadfile()` pattern (NOT `require()` — gotcha #10), `redis_client`
-fail-open. Normalizes the destination via `lib/e164.normalize_destination` (the
-former inline copy was reconciled to the shared lib; the only prior divergence —
-the `011` international-prefix → "+" branch — is now aligned).
+### handlers/api_voice.lua
 
-Call flow:
-1. Read customer_id, destination, webhook_url, callback_url from channel variables (set by ESL originate)
-2. Normalize destination to E.164 via `lib/e164`
-3. [If Redis] fraud prefix check (fail-open)
-4. [If Redis] velocity check (fail-open)
-5. If webhook_url set: hand off to `handlers/api_voice.lua` (TwiML engine)
-6. If no webhook: bridge via `sofia/external/dest@sbc_proxy_ip:5060` with X-Carrier=primary
-7. Failover with X-Carrier=secondary
-
-### handlers/api_voice.lua  (was voice_webhook.lua)
-
-**TwiML-compatible XML execution engine** for the API Calling / IVR products.
-Renamed from `voice_webhook.lua` in Phase 2; hardened in Phase 3; media plane
-(record/stream) added in Phase 6.
-
-Supports these verbs: Say, Play, Gather, Dial, Hangup, Pause, Redirect, Reject,
-**Record, Stream, Connect** (Phase 6), **Conference, Enqueue, Leave** (Phase 7).
-`<Dial>` accepts `<Number>`, **`<Sip>`, `<Client>`, `<Conference>`, `<Queue>`**
-children (Phase 7).
-
-**Phase 7 — `<Conference>`** (Twilio nests it in `<Dial>`; a top-level
-`<Conference>` is also accepted). Joins the **existing** `mod_conference` (not a
-new module) room **`conf_<customer_id>_<sanitized name>`** — lowercase, every
-non-alnum char → `_`. This `conf_` namespace is the SHARED CONTRACT the API's
-`conference.py` relies on so its ESL control (`conference <room> list|mute|kick`)
-and tenant-scoped listing work on programmatically-created rooms. Joins via
-`session:execute("conference", "conf_<cid>_<name>@<profile>+flags{...}")` using
-the `default` audio profile (or the `video` profile when a `video` attribute is
-set). Attribute map: `muted`→`+flags{mute}`; `startConferenceOnEnter=false`→
-`wait-mod`; `endConferenceOnExit=true`→`endconf|moderator`; `beep`
-(`true|false|onEnter|onExit`)→`conference_enter_sound`/`conference_exit_sound`
-channel vars; `waitUrl`(+`waitMethod`)→`conference_moh_sound` (a real audio URL is
-streamed by mod_shout, else `silence_stream://-1`); `maxParticipants`→
-`conference_max_members`; `record`→`conference_auto_record=<spool wav>` then notify
-the ingest with `kind="conference"` (`lib/rec_notify.lua`). The conference app
-blocks until the member leaves; on teardown it sets `RecordingUrl`/`RecordingSid`.
-
-**Phase 7 — `<Dial><Sip>` / `<Dial><Client>`:**
-- `<Sip>sip:user@host</Sip>` → `{...session-timers,sip_h_X-CID}sofia/external/<uri>`
-  (carrier-facing profile), or `sofia/internal/<uri>` when the URI host is our own
-  platform domain. A bare `user@host` is prefixed with `sip:`. Optional
-  `username`/`password` attributes add `sip_auth_username`/`sip_auth_password`.
-- `<Client>identity</Client>` → `verto.rtc/<id>@customer_<cid>.<domain>`
-  (the softphone's mod_verto endpoint; no `user/` leg — mirrors `handlers/ucaas.lua`).
-- Multiple `<Number>`/`<Sip>`/`<Client>` children ring **sequentially** (joined by
-  `|`: numbers first, then Sip/Client in document order). Simring (`,`) is a
-  one-character change but not enabled by default.
-
-**Phase 7 — `<Enqueue>` / `<Leave>` / `<Dial><Queue>` (mod_fifo call queues):**
-uses **mod_fifo** (already built into the image; chosen over the also-built-but-
-heavier `mod_callcenter`). Queues are dynamic and tenant-scoped
-**`fifo_<customer_id>_<name>`**. `<Enqueue>name` runs `fifo <q> in undef <moh>`
-(caller side; `waitUrl` is hold music, else silence) and BLOCKS until an agent
-dequeues or the caller hangs up; an `action` URL then receives
-`QueueResult`/`QueueSid`/`QueueTime`. `<Dial><Queue>name` runs `fifo <q> out
-nowait` (agent side) to bridge the longest-waiting caller.
-**Documented limitation:** mod_fifo's `in` app blocks, so Twilio's waitUrl-driven
-TwiML and a mid-wait `<Leave>` cannot run during the wait. `<Leave>` reached as a
-top-level verb simply ends the current document; it cannot interrupt an in-progress
-`<Enqueue>`. A non-blocking queue (mod_callcenter wait-loop) or a DTMF abort key
-would be required for full `<Leave>`/waitUrl parity.
-
-**Phase 7 — TTS (`<Say>`):** the default engine is **Piper** (neural, offline, MIT)
-via `mod_tts_commandline` (`TTS_ENGINE=tts_commandline`); `flite` is the fallback
-engine (`TTS_ENGINE=flite`). The engine is PLUGGABLE via `TTS_ENGINE`: the speak app
-is invoked as `<engine>|<voice>|<text>`, so the engine swaps with no code change.
-For non-flite engines (Piper) the requested `voice` is passed through and the
-`scripts/bin/piper_tts.sh` wrapper maps it to a model (one shipped:
-`en_US-lessac-medium`; unknown/`slt`→default); for flite, `voice`/`language` map to
-flite voices (man→rms, woman/alice→slt, vendor names guessed by gender, else
-`TTS_DEFAULT_VOICE`). `<Say>` strips SSML/`<speak>` markup so tags are never read
-literally (NOT a full SSML engine — `<break>`→comma pause, all other tags dropped).
-The default is set in three agreeing places: this handler's `os.getenv("TTS_ENGINE")
-or "tts_commandline"`, `entrypoint.sh`'s export, and the `$${tts_engine}` global.
-Piper renders 22050 Hz WAVs; FS resamples to the call rate. mod_tts_commandline
-shell-quotes `${text}` so there is no injection from customer text. See the Decision
-Log + docker/freeswitch/CLAUDE.md "Piper neural TTS".
-
-**Phase 6 — `<Record>` (standalone recording):** uses CORE FreeSWITCH (no extra
-module) — the `record` app. Writes a WAV to the tenant-scoped shared spool
-`/media/spool/recordings/customer_<id>/<uuid>.wav` (dir env-overridable via
-`RECORDINGS_DIR`). Honors `maxLength`, `timeout` (silence auto-stop), `finishOnKey`,
-`playBeep` (default true), `action` (+`method`), `recordingStatusCallback`. On
-completion it POSTs `{recording_uuid, customer_id, call_uuid, spool_path,
-duration_ms, kind}` to the API `POST /v1/recordings/ingest` via `lib/rec_notify.lua`
-(injection-safe system curl, fail-open; the response's `recording_url`/`storage_key`
-becomes the `RecordingUrl` surfaced in the status/action callbacks; falls back to the
-spool path). `RecordingUrl`/`RecordingSid` are also stashed as channel vars.
-
-**Phase 6 — `<Dial record="...">`:** records the bridged call via
-`record_session`/`stop_record_session` (mixed A+B; `*-dual` → `RECORD_STEREO=true`)
-to the same spool, notifies the ingest with `kind="call"`, and includes
-`RecordingUrl` in the Dial `action` POST. Any value except ``/`false`/`do-not-record`
-enables recording (this resolves the Phase 3 "record lie" warning).
-
-**Phase 6 — `<Stream>` / `<Connect><Stream>`:** forks call audio to a `ws/wss` URL
-via **mod_audio_stream** (`uuid_audio_stream <uuid> start <url> mono 8000`). A
-top-level `<Stream>` is a one-way fork that does NOT block (Twilio `<Start><Stream>`
-semantics) and continues to the next verb; `<Connect><Stream url=.../>` is
-bidirectional and OWNS the call until hangup, then tears the fork down. Guarded:
-if mod_audio_stream is not loaded the verb logs a clear "audio streaming module not
-available" WARNING (never a silent no-op). Sample rate env-overridable via
-`STREAM_SAMPLE_RATE` (default `8000`).
-
-Flow:
-1. Build payload from session variables (caller, destination, customer_id, direction)
-2. **Signed HTTP POST** to the customer's voice_url with call details. Every
-   request carries an `X-Revup-Signature: sha256=<hmac>` header computed by
-   `lib/hmac_sha256.lua` over the URL + sorted params, keyed by the per-customer
-   `customers.webhook_signing_secret`. KAT-verified byte-identical to the
-   Python verifier. HTTPS is enforced (set `WEBHOOK_ALLOW_HTTP=true` to permit
-   `http://` in dev).
-3. **Parse the XML response with `lib/xml.lua`** — a real pure-Lua parser that
-   decodes entities, handles escaped quotes/CDATA and arbitrary nesting, and
-   rejects malformed input loudly (replaces the old fragile/ReDoS-prone regex
-   parser).
-4. Execute verbs sequentially (Say/Play/Gather/Dial/Hangup/Pause/Redirect/Reject;
-   Gather/Redirect may recurse up to depth 10).
-5. POST to the status_callback URL when the call ends.
-
-**Transport:** system `curl` via `io.popen` with injection-safe single-quote
-shell quoting (mod_curl cannot set the custom signature header). Env-tunable:
-`WEBHOOK_HTTP_TIMEOUT` (default 5s), `WEBHOOK_MAX_ATTEMPTS` (3), `WEBHOOK_BACKOFF_MS`
-(200, doubles per retry), `WEBHOOK_ALLOW_HTTP` (dev only).
+The Programmable Voice engine. Everything about it — entry, limits, fetching,
+signing, each instruction, `<Dial>` legs, recordings, events, environment — is
+in `docs/PV_ENGINE.md`. Instructions: Say, Play, Pause, Gather, Dial (Number,
+Client, Sip (off by default), Conference, Queue), Record, Redirect, Reject,
+Hangup, Stream, Connect, Conference, Enqueue, Leave.
 
 ### handlers/rcf.lua
 
@@ -454,7 +364,7 @@ PostgreSQL client with connection pooling.
 | Function | Table(s) | Returns |
 |---|---|---|
 | `lookup_rcf(did)` | rcf_numbers JOIN customers | forward_to, customer_id, pass_caller_id, ring_timeout, traffic_grade, cpm_limit, daily_limit |
-| `lookup_api_did(did)` | api_dids JOIN customers | voice_url, fallback_url, customer_id, traffic_grade, cpm_limit, daily_limit |
+| `lookup_pv_number(did)` | view `pv_fs_number` | `(row, answered)`: did, customer_id, account_sid, enabled, voice_url, voice_method, fallback_url, customer_active, international_enabled, max_concurrent_calls |
 | `lookup_trunk_did(did)` | trunk_dids JOIN sip_trunks JOIN customers | trunk_id, customer_id, max_channels, traffic_grade |
 | `lookup_trunk_by_ip(ip)` | trunk_auth_ips JOIN sip_trunks JOIN customers | trunk_id, customer_id, max_channels, cps_limit, traffic_grade |
 | `get_trunk_endpoint_ips(trunk_id)` | trunk_auth_ips | Array of IP strings (for inbound trunk routing to customer PBX) |
@@ -539,7 +449,6 @@ Trunk max CPS hard cap: 10. Must upgrade to API for higher.
 | `lib/xml.lua` | **Real pure-Lua XML parser** for the TwiML engine (Phase 3). Decodes entities, escaped quotes, CDATA, arbitrary nesting; rejects malformed loudly. Replaced the regex parser (closed the ReDoS risk). |
 | `lib/hmac_sha256.lua` | Pure-Lua HMAC-SHA256 for webhook signing (`X-Revup-Signature`). KAT byte-identical to the API's Python verifier. |
 | `lib/vm_notify.lua` | **Uploads** the voicemail FILE (multipart `-F file=@<path>`) + metadata fields to the API `POST /v1/voicemail/ingest` (system curl via io.popen, injection-safe `shq()` quoting on every token, fail-open). Sends `X-Ingest-Secret: $INGEST_SHARED_SECRET` (SEC-2) when set. Posts the FILE — not just a path — because in prod FS (Media VM) and the API (Services VM) share no volume (PROD-2); `storage_path` is still sent for shared-volume reconciliation in dev. Skipped when `API_HOST` is unset. Env: `VM_NOTIFY_TIMEOUT` (default 5s), `INGEST_SHARED_SECRET`. |
-| `lib/rec_notify.lua` | **Phase 6.** **Uploads** the recording FILE (multipart `-F file=@<path>`) + metadata fields `{recording_uuid, customer_id, call_uuid, spool_path, duration_ms, kind}` to the API `POST /v1/recordings/ingest` (system curl via io.popen, injection-safe `shq()` quoting, fail-open). Sends `X-Ingest-Secret: $INGEST_SHARED_SECRET` (SEC-2) when set. Posts the FILE — not just a path — for cross-VM prod (PROD-2); `spool_path` still sent for dev reconciliation. Reads the JSON response to return the API's `recording_url`/`storage_key` (the serve URL surfaced in callbacks). Skipped when `API_HOST` unset; clean no-op on Docker Desktop where FS→API is unreachable. Env: `REC_NOTIFY_TIMEOUT` (default 5s), `INGEST_SHARED_SECRET`. |
 
 ---
 

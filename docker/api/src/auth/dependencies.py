@@ -10,6 +10,12 @@ Contract: docs/UNIFIED_REMEDIATION_CONTRACTS.md C5.
 * ``get_comms_customer`` — the customer the caller's own unified-comms life
   (softphone, chat, presence, documents) is in: a tenant's customer, or an
   administrator's home customer.
+* ``role: "machine"`` — an API key of the public ``/v2`` API
+  (docs/PV_FOUNDATION_CONTRACT.md K6). It exists only inside the ``/v2``
+  application: the portal's middleware never accepts a key, so no route here
+  is reached with it. Were one to arrive anyway, it is scoped to its customer
+  by ``get_customer_filter`` and refused by ``require_admin`` and by the
+  writer gate (``machine`` is not a writer role).
 * ``require_writer`` — 403 for ``readonly`` (and any unknown role) on mutating
   routes. ``mutations_require_writer`` is the router-level form: it applies the
   same rule to every POST/PUT/PATCH/DELETE of a router except the short,
@@ -142,14 +148,13 @@ async def mutations_require_writer(request: Request) -> None:
     raise _writer_denial(role)
 
 
-async def get_customer_filter(request: Request) -> int | None:
-    """
-    Return the customer_id the current user is scoped to.
-    Admins get None (no filter, can see everything), whether or not they have
-    a home customer: the role decides, never the presence of a customer.
-    Regular users get their customer_id for row-level filtering.
+def customer_scope_of(user: dict) -> int | None:
+    """The customer a caller is scoped to: None for an administrator (no
+    filter, with or without a home customer: the role decides), the caller's
+    own customer for everyone else, including an API key (``role:
+    "machine"``, docs/PV_FOUNDATION_CONTRACT.md K6).
 
-    SECURITY (HIGH-4): fails CLOSED. A non-admin whose JWT has a missing/null
+    SECURITY (HIGH-4): fails CLOSED. A non-admin with a missing/null
     ``customer_id`` is DENIED (403) rather than returning None. Returning None for
     a non-admin is indistinguishable from the admin "no filter" sentinel, so every
     tenant-scoped endpoint (cdrs / customers / bots / lco / toll-free / ...)
@@ -157,7 +162,6 @@ async def get_customer_filter(request: Request) -> int | None:
     always carry a customer_id, so this never rejects a legitimate caller; only a
     malformed/forged non-admin token with no tenant scope is refused.
     """
-    user = await get_current_user(request)
     if user.get("role") == "admin":
         return None
     customer_id = user.get("customer_id")
@@ -167,6 +171,15 @@ async def get_customer_filter(request: Request) -> int | None:
             detail="Token is missing a customer scope",
         )
     return customer_id
+
+
+async def get_customer_filter(request: Request) -> int | None:
+    """
+    Return the customer_id the current user is scoped to
+    (:func:`customer_scope_of`): None for admins, the caller's customer for
+    regular users, for row-level filtering.
+    """
+    return customer_scope_of(await get_current_user(request))
 
 
 async def get_comms_customer(request: Request) -> int | None:

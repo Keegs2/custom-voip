@@ -2,7 +2,7 @@
 <!--
   Dialplan
 
-  Three contexts:
+  Four contexts:
     default   calls from signed-in softphones (mod_verto). Every extension here
               that reaches another party requires the channel variables the
               directory (mod_xml_curl -> API) sets for an authenticated
@@ -11,6 +11,8 @@
     public    SIP from the Kamailio SBC only (both sofia profiles admit the SBC
               address and nothing else): carrier inbound and customer-trunk
               outbound.
+    pv_control  live commands for a Programmable Voice call; entered only by
+              a transfer the API issues over the Event Socket.
     features  transfers; hands the call back to `public`.
 
   Design:
@@ -615,6 +617,35 @@
       </condition>
     </extension>
 
+  </context>
+
+  <!-- ============================================ -->
+  <!-- PV_CONTROL CONTEXT (Programmable Voice)     -->
+  <!-- ============================================ -->
+  <!--
+    Live commands for a Programmable Voice call. The API queues a command and
+    sends `uuid_transfer <uuid> pv_reenter XML pv_control`; scripts/pv_reenter.lua
+    re-enters the engine, which takes the command queued for that channel's own
+    UUID and runs it.
+
+    No SIP profile and no other context routes here: the only way in is a
+    transfer issued over the Event Socket. The engine also refuses a channel
+    that is not a Programmable Voice call (pv_call_sid must match the channel).
+  -->
+  <context name="pv_control">
+    <extension name="pv_reenter">
+      <condition field="destination_number" expression="^pv_reenter$">
+        <action application="lua" data="pv_reenter.lua"/>
+        <!-- The engine always ends the call or hands it on. If it ever returns
+             with the channel still up, end it here. -->
+        <action application="hangup" data="NORMAL_TEMPORARY_FAILURE"/>
+      </condition>
+    </extension>
+    <extension name="pv_control_catchall">
+      <condition field="destination_number" expression=".*">
+        <action application="hangup" data="CALL_REJECTED"/>
+      </condition>
+    </extension>
   </context>
 
   <!-- ============================================ -->

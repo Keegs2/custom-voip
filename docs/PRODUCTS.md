@@ -44,22 +44,40 @@ This guide is the single source of truth for what Shale does. It's written two w
 
 ## Programmable Voice
 
-**In plain English.** Programmable Voice lets you control phone calls with code. When someone calls your number, Shale asks *your* server what to do — say something, play audio, gather digits, connect the call, record it, run a menu — and does it. It's how you build phone apps: appointment reminders, IVRs, click‑to‑call, notifications, surveys.
+**In plain English.** Programmable Voice lets you control phone calls with code. When someone calls your number, the platform asks *your* server what to do (say something, play audio, collect key presses, connect the call, record it, run a menu) and does it. You can also place calls from your own software. It's how you build phone apps: appointment reminders, phone menus, click‑to‑call, notifications, surveys.
+
+> **No emergency calls.** Programmable Voice does not place calls to 911 or any other emergency or service number (933, 988, every N11). They are refused on every path a call can leave. It must not be used to reach emergency services.
 
 **Who it's for.** Developers and product teams who want to add calling to their software.
 
 **What you get.**
-- A familiar, TwiML‑compatible instruction set (~14 verbs): Say, Play, Gather, Dial, Record, Conference, Enqueue, Stream/Connect, and more — so if you've used other CPaaS platforms, you're already fluent.
-- REST call control: start calls, hang up, transfer, send DTMF, redirect a live call to new instructions.
-- Webhooks for every call event, cryptographically signed (`X‑Revup‑Signature`, HMAC‑SHA256) so you can trust they came from us.
-- Real‑time media streaming (fork call audio to your own service over WebSocket) — the on‑ramp for transcription and AI.
-- Call recording to secure object storage with tokenized playback.
+- An XML instruction set: Say, Play, Pause, Gather (key presses), Dial, Record, Redirect, Reject, Hangup, Stream / Connect (one‑way audio to a WebSocket), Conference, Enqueue. The element and parameter names follow the conventions many voice APIs share, but it is **not a drop‑in replacement** for another vendor: only the attributes listed in the docs are honoured, the rest are ignored.
+- A public REST API (`/v2`) with API keys and scopes: place a call, hang up, redirect or send digits to a live call, manage numbers, read recordings and usage.
+- A call resource that tells the whole story: status, talk time, the price of the call, and a timeline of every instruction and every request made to your server.
+- Signed requests to your server (`X‑Crag‑Signature`, timestamped HMAC‑SHA256, with two secrets during a rotation) and status callbacks delivered in order with retries, a delivery log and replay.
+- Idempotency keys, cursor pagination, one error format with stable codes, rate limits that are documented and reported in headers.
+- Spend protection: limits fail closed, and every call is limited to what the balance can pay for.
+- Call recording with short‑lived download links.
 
-**How it works.** You point a number's **voice URL** at your server. When a call comes in, Shale POSTs the call details to your URL; you respond with XML instructions; Shale executes them and calls back for the next step. Outbound is the mirror image: you originate a call via the REST API and drive it the same way.
+**How it works.** You attach a number and give it a **voice URL**. When a call comes in, the platform sends the call details to your URL; you answer with an XML document; the platform runs it and asks again whenever an instruction has an `action`. Outbound is the mirror image: `POST /v2/calls` with a URL, and the document is fetched when the far end answers.
 
-**Getting started.** Get an API‑enabled number, set its webhook URL to your endpoint, and return your first `<Response><Say>Hello</Say></Response>`.
+**Getting started.** In the portal (Programmable Voice): attach a number, create an API key, then follow the quickstart at `/docs/programmable-voice`. The account's hosted "hello" document lets you hear a first call before you have a server.
 
-**For developers.** Verb engine with `<Dial>` children (`<Number>`/`<Sip>`/`<Client>`/`<Conference>`/`<Queue>`), Gather with speech/DTMF, `<Record>` and `<Stream>`/`<Connect><Stream>` (mod_audio_stream), pluggable TTS (Piper/self‑hosted) and STT. REST originate + live in‑call update at `/v1/calls`. Webhooks are HMAC‑signed with a per‑customer secret and verified with an SSRF‑guarded fetch. Idempotency and per‑customer CPS limits apply.
+**Not supported yet.** Speech input, answering‑machine detection, two‑way media streams (audio from your service into the call), SIP dial with credentials (`<Dial><Sip>` is off by default), conference recording, SDKs and a command‑line tool, test credentials, buying numbers through the API, and emergency calls (never: see above).
+
+**For developers.** The reference is the in‑app documentation, which is checked against the code:
+
+| Page | What it covers |
+|---|---|
+| `/docs/programmable-voice` | Quickstart (curl, Node, Python), authentication, differences from other voice APIs, not supported yet |
+| `/docs/programmable-voice/api` | Conventions (errors, request id, pagination, idempotency) and every `/v2` route |
+| `/docs/programmable-voice/instructions` | Every instruction: attributes honoured and ignored |
+| `/docs/programmable-voice/webhooks` | What is sent to your server, signature verification, callback delivery and replay |
+| `/docs/programmable-voice/limits` | Limits, failing closed, pricing |
+| `/docs/programmable-voice/errors` | The errors catalogue (`doc_url` of every API error points here) |
+| `/docs/programmable-voice/reference` | Generated from the API's OpenAPI document (`/api/v2/openapi.json`) |
+
+Key facts: API keys are `crag_live_…` (Bearer, or HTTP Basic with the account SID); the default rate limit is 600 requests a minute per key; `POST /v2/calls` answers 201 at once with the call `queued`; instruction requests have 3 seconds per attempt (two attempts, then the fallback URL); callbacks have 5 seconds per attempt and up to 8 attempts over about a day; each leg is priced on its own (`price`, `billed_seconds` on the call). Signature details: `docs/WEBHOOK_SIGNING.md`. Engine internals: `docs/PV_ENGINE.md`. Sandbox status: this product is not cleared for production yet.
 
 ---
 
@@ -177,7 +195,7 @@ Beyond the products, every Shale account rides on the same platform:
 ### Security & compliance (why you can trust it)
 
 - **STIR/SHAKEN** call authentication (as the carrier of record) to fight spoofing and keep your calls trusted.
-- **E911** with dispatchable location and Kari's Law notification for outbound‑capable products — a life‑safety requirement we treat as a launch gate.
+- **E911** with dispatchable location and Kari's Law notification for the phone‑system products — a life‑safety requirement we treat as a launch gate. **Programmable Voice does not place emergency calls**: 911 and other emergency numbers are refused there.
 - **Encryption at rest** for voicemail, recordings, and chat using envelope encryption with a customer‑verifiable crypto‑erase.
 - **Strict tenant isolation** — your data is scoped to your account on every endpoint, with a durable admin audit trail.
 - **Fraud controls** — international/premium destination gating, per‑customer concurrency and rate caps.

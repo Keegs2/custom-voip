@@ -230,6 +230,38 @@ Each VM has its own `.env` file at `/opt/revup/.env`. The `.env` is NOT in git �
 
 **RCF customers NEVER see UCaaS features.** Product gates are enforced by the API (403 `product_not_enabled`) and mirrored by the UI route guards.
 
+## Programmable Voice (foundation build, 2026-12-09)
+
+Contract: `docs/PV_FOUNDATION_CONTRACT.md`. Engine: `docs/PV_ENGINE.md`. Live
+checks for the owner: `docs/runbooks/PV_LIVE_TEST_MATRIX.md`. Sandbox only.
+
+- **Emergency calls are not offered.** 911, 933, 988 and every N11 number are
+  refused by the API before anything is placed and again by the engine
+  (`lib/outbound_policy.lua` `is_emergency`). Never add a path that dials them
+  for this product, and never dial them in a test.
+- **Public API** is the separate `/v2` application (API keys, calls, numbers,
+  signing secrets, webhook deliveries, recordings, usage). `/v1` stays the
+  portal's API.
+- **Call path:** inbound numbers resolve through the view `pv_fs_number`; a call
+  the API places is `bgapi originate {origination_uuid=…,pv_origin=rest,…}sofia/external/<to>@<sbc> &lua(outbound_api.lua)`
+  and is read from `pv_fs_call` by its channel UUID. Live commands go through
+  `pv_call_commands` + `uuid_transfer <uuid> pv_reenter XML pv_control`.
+- **Limits fail closed:** concurrent calls per customer (mod_hash
+  `limit hash pv pv_<customer_id>`), maximum duration (`sched_hangup`, from
+  `pv_max_inbound_seconds` / `max_duration_seconds` / `pv_max_call_seconds`),
+  one destination policy for every leg.
+- **Events:** the engine fires `CUSTOM pv::event`; the API stores them and is the
+  only sender of status and recording callbacks (outbox, signed with
+  `X-Crag-Signature` and `X-Revup-Signature`). The CDR remains the authority
+  for completion and billing.
+- **Secrets** (signing secrets, the ingest secret) are never in a channel
+  variable, an event, a log line, a CDR or a command line.
+- **Recordings** live in the FreeSWITCH tmpfs `PV_DIR` until the API confirms
+  it stored them.
+- **Deploy of this build:** database scripts 49 and 50, then recreate the API
+  and the FreeSWITCH container (new tmpfs and variables; no image change for
+  FreeSWITCH). Steps: the runbook's section A.
+
 ## Testing
 
 - **Offline suites:** `make test` (Lua specs + SIP lessons guard + Homer pipeline). Lua

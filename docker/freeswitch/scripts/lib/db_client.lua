@@ -315,37 +315,6 @@ function M.lookup_rcf(did)
     return row
 end
 
--- Lookup API DID
-function M.lookup_api_did(did)
-    -- Validate and sanitize input
-    local clean_did = validate_did(did)
-    if not clean_did then
-        freeswitch.consoleLog("WARN", "Invalid DID format for API lookup: " .. tostring(did) .. "\n")
-        return nil
-    end
-
-    local sql = string.format([[
-        SELECT a.voice_url, a.fallback_url, a.customer_id,
-               c.traffic_grade, c.cpm_limit, c.daily_limit, c.status,
-               c.webhook_signing_secret
-        FROM api_dids a
-        JOIN customers c ON a.customer_id = c.id
-        WHERE a.did = %s AND a.enabled = true AND c.status = 'active'
-        LIMIT 1
-    ]], sql_string(clean_did))
-
-    local cursor, err = execute_query(sql)
-    if not cursor then
-        freeswitch.consoleLog("ERR", "API DID lookup failed: " .. tostring(err) .. "\n")
-        return nil
-    end
-
-    local row = cursor:fetch({}, "a")
-    cursor:close()
-
-    return row
-end
-
 -- Lookup trunk by IP
 function M.lookup_trunk_by_ip(ip)
     -- Validate and sanitize input
@@ -1198,6 +1167,132 @@ function M.customer_may_present(customer_id, did)
         LIMIT 1
     ]], clean_cust, forms, clean_cust, forms), "caller ID ownership")
     return row ~= nil, ok
+end
+
+-- ---------------------------------------------------------------------------
+-- Programmable Voice (contract K2): the views and functions the API owns and
+-- grants to the freeswitch role. Same convention as Build-a-Bot above: every
+-- function returns (value, answered); answered=false means the database could
+-- not be asked and the caller must fail closed.
+-- ---------------------------------------------------------------------------
+
+local function pg_bool(v)
+    return v == true or v == "t" or v == "true" or v == "1"
+end
+
+local function valid_uuid(value)
+    if type(value) ~= "string" then return nil end
+    local u = value:lower()
+    if not u:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") then
+        return nil
+    end
+    return u
+end
+
+local function positive_id(value)
+    local n = tonumber(value)
+    if not n or n < 1 or n ~= math.floor(n) then return nil end
+    return string.format("%d", n)
+end
+
+local function pv_flags(row)
+    row.customer_id = tonumber(row.customer_id)
+    row.customer_active = pg_bool(row.customer_active)
+    row.international_enabled = pg_bool(row.international_enabled)
+    row.max_concurrent_calls = tonumber(row.max_concurrent_calls)
+    return row
+end
+
+-- An inbound Programmable Voice number (pv_fs_number), enabled or not.
+function M.lookup_pv_number(did)
+    local forms = did_forms(did)
+    if not forms then return nil, false end
+    local row, answered = one_row(string.format([[
+        SELECT did, customer_id, account_sid, enabled, voice_url, voice_method, fallback_url,
+               customer_active, international_enabled, max_concurrent_calls
+        FROM pv_fs_number WHERE did IN %s LIMIT 1
+    ]], forms), "pv_fs_number")
+    if row then
+        row.enabled = pg_bool(row.enabled)
+        pv_flags(row)
+    end
+    return row, answered
+end
+
+-- A call the API placed and has not finished (pv_fs_call), by channel UUID.
+function M.lookup_pv_call(call_uuid)
+    local u = valid_uuid(call_uuid)
+    if not u then return nil, false end
+    local row, answered = one_row(string.format([[
+        SELECT call_uuid, call_sid, customer_id, account_sid, from_number, to_number,
+               voice_url, voice_method, fallback_url, ring_timeout_seconds, max_duration_seconds,
+               customer_active, international_enabled, max_concurrent_calls
+        FROM pv_fs_call WHERE call_uuid = '%s'::uuid LIMIT 1
+    ]], u), "pv_fs_call")
+    if row then
+        pv_flags(row)
+        row.max_duration_seconds = tonumber(row.max_duration_seconds)
+    end
+    return row, answered
+end
+
+-- Take the oldest command queued for a live call. Row: id, command, args (JSON text).
+function M.pv_take_command(call_uuid)
+    local u = valid_uuid(call_uuid)
+    if not u then return nil, false end
+    return one_row(string.format(
+        "SELECT id, command, args::text AS args FROM pv_take_command('%s'::uuid)", u),
+        "pv_take_command")
+end
+
+-- The customer's unretired webhook signing secrets, newest first (at most two).
+function M.pv_signing_secrets(customer_id)
+    local id = positive_id(customer_id)
+    if not id then return nil, false end
+    local cursor, err = execute_query(string.format([[
+        SELECT secret FROM pv_fs_signing_secret
+        WHERE customer_id = %s ORDER BY created_at DESC LIMIT 2
+    ]], id))
+    if not cursor then
+        freeswitch.consoleLog("ERR", "pv_fs_signing_secret lookup failed: " .. tostring(err) .. "\n")
+        return nil, false
+    end
+    local secrets = {}
+    local row = cursor:fetch({}, "a")
+    while row do
+        if type(row.secret) == "string" and row.secret ~= "" then
+            secrets[#secrets + 1] = row.secret
+        end
+        row = cursor:fetch({}, "a")
+    end
+    cursor:close()
+    return secrets, true
+end
+
+local function pv_seconds(sql, label)
+    local row, answered = one_row(sql, label)
+    if not answered or not row then return nil, false end
+    local n = tonumber(row.seconds)
+    if not n then return nil, false end
+    return math.floor(n), true
+end
+
+-- Whole seconds the customer's balance buys to `destination` (E.164). 0 = none.
+function M.pv_max_call_seconds(customer_id, destination)
+    local id = positive_id(customer_id)
+    local dest = validate_did(destination)
+    if not id or not dest then return nil, false end
+    return pv_seconds(string.format(
+        "SELECT pv_max_call_seconds(%s, %s) AS seconds", id, sql_string(dest)),
+        "pv_max_call_seconds")
+end
+
+-- Whole seconds the customer's balance buys on an inbound leg. 0 = none.
+function M.pv_max_inbound_seconds(customer_id)
+    local id = positive_id(customer_id)
+    if not id then return nil, false end
+    return pv_seconds(string.format(
+        "SELECT pv_max_inbound_seconds(%s) AS seconds", id), "pv_max_inbound_seconds")
 end
 
 -- Close connection explicitly (for cleanup)

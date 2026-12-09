@@ -12,12 +12,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Play } from 'lucide-react';
-import { getRecordingPlayback, type RecordingPlayback } from '../../../../api/recordings';
+import type { RecordingPlayback } from '../../../../api/recordings';
 import { Spinner } from '../../../../components/ui/Spinner';
 import { T } from '../../../../styles/theme';
 
 interface RecordingAudioProps {
-  recordingId: number;
+  /** Asks the API for a fresh short-lived stream URL of the recording. */
+  loadPlayback: () => Promise<RecordingPlayback>;
   /** File name offered by the browser's save dialog. */
   downloadName: string;
 }
@@ -36,7 +37,7 @@ const iconButton: React.CSSProperties = {
   flexShrink: 0,
 };
 
-export function RecordingAudio({ recordingId, downloadName }: RecordingAudioProps) {
+export function RecordingAudio({ loadPlayback, downloadName }: RecordingAudioProps) {
   // ALL hooks unconditionally at the top (React #310).
   const [playback, setPlayback] = useState<RecordingPlayback | null>(null);
   const [busy, setBusy] = useState<'play' | 'download' | null>(null);
@@ -55,7 +56,7 @@ export function RecordingAudio({ recordingId, downloadName }: RecordingAudioProp
 
   const mint = useCallback(async (): Promise<RecordingPlayback | null> => {
     try {
-      const next = await getRecordingPlayback(recordingId);
+      const next = await loadPlayback();
       return mountedRef.current ? next : null;
     } catch (err) {
       if (mountedRef.current) {
@@ -63,7 +64,7 @@ export function RecordingAudio({ recordingId, downloadName }: RecordingAudioProp
       }
       return null;
     }
-  }, [recordingId]);
+  }, [loadPlayback]);
 
   const handlePlay = useCallback(async () => {
     setError(null);

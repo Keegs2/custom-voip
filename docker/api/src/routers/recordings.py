@@ -49,6 +49,7 @@ from auth.security import create_typed_token, decode_typed_token, TOKEN_TYPE_REC
 from auth.ingest import ingest_secret_ok, ingest_auth_error
 from services import storage
 from services import envelope_crypto as ec
+from pv import recordings as pv_recordings
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,7 @@ class RecordingIngest(BaseModel):
     call_uuid: Optional[str] = None
     duration_ms: Optional[int] = None
     kind: Optional[str] = "call"
+    channels: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
@@ -380,6 +382,7 @@ async def ingest_recording(request: Request):
                 "call_uuid": form.get("call_uuid"),
                 "duration_ms": form.get("duration_ms"),
                 "kind": form.get("kind"),
+                "channels": form.get("channels"),
             }
             upload = form.get("file")
             if upload is not None and hasattr(upload, "read"):
@@ -403,6 +406,10 @@ async def ingest_recording(request: Request):
             except (TypeError, ValueError):
                 duration_ms = None
         kind = (body.get("kind") or "call").lower()
+        try:
+            channels = int(body["channels"]) if body.get("channels") is not None else None
+        except (TypeError, ValueError):
+            channels = None
 
         if not recording_uuid or customer_id is None:
             logger.warning("Recording ingest: missing recording_uuid or customer_id")
@@ -535,31 +542,40 @@ async def ingest_recording(request: Request):
         # Persist the row. Only reference the envelope columns when we actually
         # encrypted — the legacy INSERT keeps working on databases where the
         # envelope-encryption migration has not (yet) been applied.
-        if encryption_status == "encrypted":
-            row = await db.fetch_one(
-                """INSERT INTO recordings
-                       (customer_id, call_uuid, recording_uuid, object_key, bucket,
+        pool = await db.get_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                if encryption_status == "encrypted":
+                    row = await conn.fetchrow(
+                        """INSERT INTO recordings
+                               (customer_id, call_uuid, recording_uuid, object_key, bucket,
+                                duration_ms, kind, wrapped_dek, iv, kek_provider, kek_key_ref,
+                                enc_algo, encryption_status)
+                           VALUES ($1::int, $2::text, $3::text, $4::text, $5::text,
+                                   $6::int, $7::text, $8::bytea, $9::bytea, $10::text,
+                                   $11::text, $12::text, $13::text)
+                           RETURNING id""",
+                        customer_id, call_uuid, str(recording_uuid), object_key, bucket,
                         duration_ms, kind, wrapped_dek, iv, kek_provider, kek_key_ref,
-                        enc_algo, encryption_status)
-                   VALUES ($1::int, $2::text, $3::text, $4::text, $5::text,
-                           $6::int, $7::text, $8::bytea, $9::bytea, $10::text,
-                           $11::text, $12::text, $13::text)
-                   RETURNING id""",
-                customer_id, call_uuid, str(recording_uuid), object_key, bucket,
-                duration_ms, kind, wrapped_dek, iv, kek_provider, kek_key_ref,
-                enc_algo, encryption_status,
-            )
-        else:
-            row = await db.fetch_one(
-                """INSERT INTO recordings
-                       (customer_id, call_uuid, recording_uuid, object_key, bucket,
-                        duration_ms, kind)
-                   VALUES ($1::int, $2::text, $3::text, $4::text, $5::text,
-                           $6::int, $7::text)
-                   RETURNING id""",
-                customer_id, call_uuid, str(recording_uuid), object_key, bucket,
-                duration_ms, kind,
-            )
+                        enc_algo, encryption_status,
+                    )
+                else:
+                    row = await conn.fetchrow(
+                        """INSERT INTO recordings
+                               (customer_id, call_uuid, recording_uuid, object_key, bucket,
+                                duration_ms, kind)
+                           VALUES ($1::int, $2::text, $3::text, $4::text, $5::text,
+                                   $6::int, $7::text)
+                           RETURNING id""",
+                        customer_id, call_uuid, str(recording_uuid), object_key, bucket,
+                        duration_ms, kind,
+                    )
+                # Programmable Voice: the recording callback is queued with the
+                # row, so a stored recording always has its callback (K7).
+                await pv_recordings.queue_callback(
+                    conn, customer_id=customer_id, call_uuid=call_uuid,
+                    recording_uuid=str(recording_uuid), duration_ms=duration_ms,
+                    channels=channels)
 
         logger.info(
             "Recording ingest: stored id=%s uuid=%s customer=%s kind=%s enc=%s key=%s",
@@ -782,22 +798,11 @@ async def _stream_plaintext(rec: dict, recording_id: int, request: Request,
     return _audio_response(data, request.headers.get("range"), dl_name, media_type=media_type)
 
 
-@router.delete("/{recording_id}")
-async def crypto_erase_recording(
-    recording_id: int,
-    request: Request,
-    user: dict = Depends(get_current_user),
-    customer_filter: Optional[int] = Depends(get_customer_filter),
-):
-    """Crypto-erase a recording (retention / right-to-erasure).
-
-    Destroys the ciphertext object AND the wrapped DEK so the recording is
-    mathematically unrecoverable (NIST SP 800-88 cryptographic erase); the row is
-    kept as a tombstone (``encryption_status='crypto_erased'``, object_key NULL).
-    Tenant-scoped (owner or admin, 404-no-leak) and written to admin_audit_log.
-    """
-    rec = await _verify_recording_access(recording_id, customer_filter)
-
+async def erase_recording(rec: dict, *, actor: dict, ip: Optional[str]) -> None:
+    """Crypto-erase one recording the caller was already authorised for:
+    destroy the object and the wrapped DEK, keep the row as a tombstone, and
+    write the audit rows."""
+    recording_id = rec["id"]
     # 1) Delete the object (ciphertext for encrypted rows; plaintext for legacy).
     bucket, key = rec.get("bucket"), rec.get("object_key")
     if bucket and key and not str(key).startswith("/"):
@@ -823,10 +828,27 @@ async def crypto_erase_recording(
         logger.debug("crypto_erase: envelope columns absent (un-migrated DB) for %s",
                      recording_id, exc_info=True)
 
-    ip = request.client.host if request.client else None
-    await _admin_audit("recording_crypto_erase", actor=user, target_id=recording_id,
+    await _admin_audit("recording_crypto_erase", actor=actor, target_id=recording_id,
                        detail={"was_encrypted": _is_encrypted(rec), "kind": rec.get("kind")},
                        ip=ip)
     _audit_media("crypto_erase", recording_id=recording_id,
-                 customer_id=rec["customer_id"], actor=user, source="ui")
+                 customer_id=rec["customer_id"], actor=actor, source="ui")
+
+
+@router.delete("/{recording_id}")
+async def crypto_erase_recording(
+    recording_id: int,
+    request: Request,
+    user: dict = Depends(get_current_user),
+    customer_filter: Optional[int] = Depends(get_customer_filter),
+):
+    """Crypto-erase a recording (retention / right-to-erasure).
+
+    Destroys the ciphertext object AND the wrapped DEK so the recording is
+    mathematically unrecoverable (NIST SP 800-88 cryptographic erase); the row is
+    kept as a tombstone (``encryption_status='crypto_erased'``, object_key NULL).
+    Tenant-scoped (owner or admin, 404-no-leak) and written to admin_audit_log.
+    """
+    rec = await _verify_recording_access(recording_id, customer_filter)
+    await erase_recording(rec, actor=user, ip=request.client.host if request.client else None)
     return {"status": "crypto_erased", "recording_id": recording_id}

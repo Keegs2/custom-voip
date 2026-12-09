@@ -128,7 +128,8 @@ from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
 /rcf                      RcfPage                  RequireProduct(rcfEntitled)
 /trunks                   TrunksPage               RequireProduct(trunksEntitled)
 /api-dids                 → /programmable-voice
-/programmable-voice       ProgrammableVoicePage    RequireProduct(programmableVoiceEntitled)
+/programmable-voice/*     ProgrammableVoicePage    RequireProduct(programmableVoiceEntitled) — product home (§19);
+                          its own nested routes: (index) | numbers | calls | calls/:callSid | recordings | developers
 /call-quality             CallQualityPage          RequireProduct(callQualityEntitled)
 /billing                  PaymentsPage             RequireProduct(billingEntitled)
 /bots, /bots/new, /bots/:id/edit, /bots/:id,
@@ -283,7 +284,7 @@ tokens are:
 ### `src/api/client.ts` — `apiRequest<T>()`
 
 ```typescript
-apiRequest<T>(method, path, body?): Promise<T>
+apiRequest<T>(method, path, body?, extraHeaders?): Promise<T>
 ```
 
 - **Base URL:** `/api` — relative, proxied by nginx (and by Vite in dev).
@@ -291,7 +292,10 @@ apiRequest<T>(method, path, body?): Promise<T>
   `AUTH_TOKEN_KEY`, `getAuthToken()`, `handleUnauthorized()`.
 - **204** returns `undefined as T`.
 - **Errors:** throws `ApiError` (`status`, `message` extracted from FastAPI's
-  `detail`, `raw`). Callers branch on `err instanceof ApiError && err.status`.
+  `detail` or from the `/v2` envelope `{"error": {"message"}}`, `raw`).
+  Callers branch on `err instanceof ApiError && err.status`.
+- **`extraHeaders`** is for per-request headers such as the `/v2`
+  `Idempotency-Key` (`src/api/pv.ts`).
 
 ### Write verbs follow the API, not habit
 
@@ -312,7 +316,8 @@ normalise to `{ items, total }`.
 | `auth.ts` | login, me, the administrator user routes (`listUsers(customerId?)`, `getUser`, `createUser`, `updateUser`, `deleteUser`) with **`userRouteError()`** for their error shape (§18), **`getWsTicket`** |
 | `customers.ts` | CRUD (`PUT` update) |
 | `tiers.ts` | tier CRUD + per-customer tiers: `getCustomerTier` → `{ trunk_tier, api_tier }`, `assignCustomerTier(id, 'trunk'\|'api', tierId)`, `removeCustomerTier(id, type)` |
-| `rcf.ts`, `trunks.ts`, `apiDids.ts` | product CRUD (trunks: IPs, DIDs, delete) |
+| `rcf.ts`, `trunks.ts`, `apiDids.ts` | product CRUD (trunks: IPs, DIDs, delete). `apiDids.ts` is the legacy `/api-dids` client, used only by the admin customer page and the Call Flow Builder |
+| `pv.ts` | Programmable Voice (§19): every route of the public `/v2` API, each response read field by field into `types/pv.ts`; `pvErrorCode()` / `pvRequestId()` read the error envelope |
 | `didInventory.ts` | inventory, `requestDid(did, productType, notes?)` — a requested number is `reserved` ("Pending approval") until an admin assigns it; `requestDidRelease(did)` — a customer's release REQUEST (the number keeps working, shows "Release requested"); `unassignDid` is admin-only |
 | `cdrs.ts`, `lco.ts`, `rates.ts`, `carriers.ts`, `sbc.ts`, `homer.ts`, `tollFree.ts`, `onboarding.ts` | admin / reporting |
 | `bots.ts` | Build-a-Bot (§16): every `/bots` route of the contract, normalising each response |
@@ -426,8 +431,8 @@ presentational components live in a folder of the same name
   activity, and number management: request a number (→ "Pending approval"),
   release one.
 - **`TrunksPage`** (`/trunks`) — trunks, auth IPs, DIDs, stats.
-- **`ProgrammableVoicePage`** (`/programmable-voice`) — API numbers, voice URL /
-  status callback, webhook signing secret.
+- **`ProgrammableVoicePage`** (`/programmable-voice`) — the product home (§19):
+  overview, numbers, calls with the call page, recordings, developers.
 - **`PaymentsPage`** (`/billing`) — "Demo — simulated payments". Balance,
   ledger, invoices and usage for everyone; add-funds, cards, auto-recharge and
   the machine-payment simulators only when `GET /payments/status` says
@@ -529,6 +534,7 @@ All types live in `src/types/`. They map 1:1 to FastAPI Pydantic schemas.
 | `softphone.ts` | `ActiveCall`, `CallState`, `SoftphoneConnectionState`, `WebRTCCredentials`, `Extension`, `PresenceStatus` |
 | `chat.ts` | `Conversation`, `Message`, `Attachment`, `ChatEvent`, `CHAT_WINDOW_EVENTS` (the thread's live-update events) |
 | `recording.ts`, `conference.ts`, `voicemail.ts`, `calendar.ts`, `payments.ts`, `lco.ts`, `tollFree.ts`, `bots.ts`, `queue.ts`, `liveCall.ts`, `mediaStream.ts`, `callFlow.ts` | One file per product surface |
+| `pv.ts` | Programmable Voice as the portal holds it (camelCase, read from `/v2` by `api/pv.ts`): `PvAccount`, `PvCall`, `PvCallEvent`, `PvNumber`, `PvApiKey`, `PvSigningSecret`, `PvDelivery`, `PvRecording`, `PvUsage` |
 | `didInventory.ts` | `DidStatus`, `DidInventoryItem`, `DidStats`, `DidAssignRequest`, `DidInventoryListParams`, `DidInventoryListResponse`, `DidAvailableParams` |
 | `onboarding.ts` | `OnboardingStatus`, `OnboardingRequest`, `DIDConfigEntry`, `OnboardingSubmitPayload`, `ApprovePayload`, `ApproveResponse` |
 
@@ -951,3 +957,73 @@ user form with the customer already chosen.
   them after any change.
 - The former user "360" view was removed: it read `GET /search/user/{id}/360`,
   which the API does not have.
+
+---
+
+## 19. Programmable Voice (`/programmable-voice`)
+
+Contract: `docs/PV_FOUNDATION_CONTRACT.md` (K10 = this UI; K1 ids, K3 timeline
+events, K6 the `/v2` routes, K7 deliveries). The product home a developer
+serves themselves from. The call page is the centre of it: everything about
+one call on one screen, live while the call is.
+
+- **Gate:** `programmableVoiceEntitled` (account type `api` / `hybrid`, admins
+  exempt) on the route and the Products nav row. Write controls need
+  `canWrite(effectiveUser)` (`usePvScope().mayWrite`).
+- **The page talks only to the public `/v2` API** with the normal session
+  (`src/api/pv.ts`; the browser asks for `/api/v2/...`). Shapes live only in
+  `src/types/pv.ts`; every response is read field by field, so a missing field
+  shows as "not available". Errors are the `/v2` envelope; `errors.ts` turns a
+  code into a sentence and every error box shows the request id.
+- **Whose data (`scope.ts`):** a customer's user sends no customer (the API
+  scopes the session). A platform administrator picks a customer in the header
+  (`?customer=<id>`, carried by every link through `usePvLink()`) and each
+  request sends `?customer_id=`; until one is picked the page says so. "View
+  as Customer" uses the previewed customer and also sends `?customer_id=`,
+  because the session is still the administrator's. Query keys start
+  `['pv', <user id>, <customer>]`; the nested `<Routes>` is keyed by customer.
+- **Routes** (nested inside the page, tabs are links): `(index)` Overview,
+  `numbers`, `calls`, `calls/:callSid` (the call page), `recordings`,
+  `developers`.
+- **Files:** `pages/ProgrammableVoicePage.tsx` + `pages/programmable-voice/`:
+  `scope.ts`, `hooks.ts` (queries, polling, `useIdempotencyKeys`),
+  `timeline.ts` (pure: events + deliveries → plain-worded steps), `labels.ts`
+  (the one place API values become words), `format.ts`, `errors.ts`,
+  `recipes.ts` (the signature samples), `shownOnce.ts`, and `components/`
+  (`Frame`, `OverviewTab`, `FirstCallPanel`, `NumbersTab`, `NumberModal`,
+  `CallsTab`, `CallsTable`, `CallPage`, `CallTimeline`, `CallActions`,
+  `CallSide`, `RecordingsTab`, `RecordingPlayer`, `DevelopersTab`,
+  `ApiKeysPanel`, `SigningSecretsPanel`, `DeliveriesTable`,
+  `DeliveryDetailModal`, `bits`). Styles: `src/styles/pv.css` (`pv-*`, on the
+  daylight `dl-*` console; tokens only; container queries on the shell).
+- **Secrets never leave component state.** A new API key (`POST /v2/keys`) and
+  a new signing secret (`POST /v2/signing-secrets`) are created with plain
+  awaited calls, NOT `useMutation`, and shown once (`ShownOnce` +
+  `useShownOnce`): never in a query or mutation cache, the URL, storage, a
+  toast or a log. The first close before copying only warns.
+- **Polling** (`hooks.ts`): a call, its events, deliveries, recordings and
+  legs repeat every 2 s while the call is live, every 5 s for three minutes
+  after it ends (the price, the last events and the callbacks follow the
+  hang-up), then stop; deliveries keep going every 15 s while one is pending.
+  Lists follow only while a live call is on screen.
+- **Idempotency:** every POST sends an `Idempotency-Key`, except the two that
+  return a secret (new key, new signing secret): the API does not keep those
+  answers and refuses a repeat with 409 `response_not_stored`. A form keeps its key
+  only while a request got no answer at all (`useIdempotencyKeys`), so a retry
+  after a network failure cannot act twice, and a corrected form is a new
+  request.
+- **Timeline** (`timeline.ts`): one step per event; `verb.done` is folded into
+  its `verb`; each callback delivery is a step with its result (the API's bare
+  `callback` events are left out when the deliveries were read). "Detail"
+  shows the protocol fields and the event as recorded; a callback opens its
+  delivery (request, answer, every attempt, "Send again").
+- **Copy rules:** plain words first (`labels.ts`), protocol values one click
+  away. Never promise what the product does not do: emergency calls are "not
+  offered"; a price is "worked out when the call ends".
+- **Signature recipe** (`recipes.ts`): both samples were run against every
+  case of `tests/fixtures/pv_signature_vectors.json`; change them only with
+  that file.
+- **Live Calls** (`/live-calls`, UCaaS) keeps hang-up, transfer and DTMF
+  (`{action, target?, digits?}`); redirecting a call to new instructions
+  lives on the Programmable Voice call page.
+
