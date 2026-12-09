@@ -70,30 +70,19 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
     <button
       type="button"
       onClick={onSelect}
+      // Colours, padding and the hover / selected states are the
+      // `.chat-conv-row` rules (styles/unified-extras.css; the softphone's
+      // phone restyles the hover in styles/softphone.css).
+      className="chat-conv-row"
+      data-selected={isSelected}
+      aria-current={isSelected ? 'true' : undefined}
       style={{
         display: 'flex',
         alignItems: 'center',
         gap: 10,
-        padding: '8px 14px',
-        borderRadius: 8,
-        background: isSelected
-          ? 'linear-gradient(135deg, color-mix(in srgb, var(--t-accent) 16%, transparent) 0%, color-mix(in srgb, var(--t-accent) 8%, transparent) 100%)'
-          : 'transparent',
-        border: 'none',
         cursor: 'pointer',
         textAlign: 'left',
         width: '100%',
-        transition: 'background 0.12s, color 0.12s',
-      }}
-      onMouseEnter={(e) => {
-        if (!isSelected) {
-          e.currentTarget.style.background = 'var(--t-hover)';
-        }
-      }}
-      onMouseLeave={(e) => {
-        if (!isSelected) {
-          e.currentTarget.style.background = 'transparent';
-        }
       }}
     >
       {/* Avatar with optional group icon overlay */}
@@ -167,7 +156,7 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
             style={{
               fontSize: '0.825rem',
               fontWeight: (isSelected || unread > 0) ? 700 : 500,
-              color: isSelected ? 'var(--t-text)' : (unread > 0 ? 'var(--t-text-dim)' : 'var(--t-text-faint)'),
+              color: isSelected || unread > 0 ? 'var(--t-text)' : 'var(--t-text-soft)',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -194,7 +183,7 @@ function ConvRow({ conversation, isSelected, currentUserId, onSelect }: ConvRowP
           <span
             style={{
               fontSize: '0.775rem',
-              color: unread > 0 ? 'var(--t-text-dim)' : '#3d4f63',
+              color: unread > 0 ? 'var(--t-text-soft)' : 'var(--t-text-faint)',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -302,23 +291,7 @@ export function ConversationList({
             onClick={onNewChat}
             title="New conversation"
             aria-label="New conversation"
-            style={{
-              background: 'color-mix(in srgb, var(--t-accent) 12%, transparent)',
-              border: '1px solid color-mix(in srgb, var(--t-accent) 25%, transparent)',
-              borderRadius: 7,
-              cursor: 'pointer',
-              color: 'var(--t-accent-text)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: '5px 9px',
-              fontSize: '0.72rem',
-              fontWeight: 600,
-              transition: 'background 0.15s',
-              flexShrink: 0,
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--t-accent) 20%, transparent)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--t-accent) 12%, transparent)'; }}
+            className="chat-new-btn"
           >
             <Plus size={13} strokeWidth={2} />
             New
@@ -326,20 +299,7 @@ export function ConversationList({
         </div>
 
         {/* Search input */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            background: searchFocused ? 'var(--t-pressed)' : 'var(--t-hover)',
-            border: searchFocused
-              ? '1px solid color-mix(in srgb, var(--t-accent) 30%, transparent)'
-              : '1px solid var(--t-line-soft)',
-            borderRadius: 9,
-            padding: '7px 11px',
-            transition: 'border-color 0.15s, background 0.15s',
-          }}
-        >
+        <div className="chat-search" data-focused={searchFocused}>
           <Search
             size={13}
             strokeWidth={2}

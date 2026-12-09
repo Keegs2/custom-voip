@@ -7,6 +7,7 @@
 import { createContext, useContext } from 'react';
 import type {
   ActiveCall,
+  PhoneLineState,
   PresenceStatus,
   SoftphoneConnectionState,
   WebRTCCredentials,
@@ -26,6 +27,8 @@ export interface SoftphoneContextValue {
   isExpanded: boolean;
   /** WebRTC credentials for the current user (null = no extension) */
   credentials: WebRTCCredentials | null;
+  /** Why there are (no) credentials: `none` = a chat-only user (no extension). */
+  phoneLine: PhoneLineState;
   /** Unread voicemail count for badge display */
   unreadVoicemailCount: number;
   /** Audio input devices available */

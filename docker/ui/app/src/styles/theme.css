@@ -245,6 +245,23 @@
   --t-sb-banner-field-halo: rgba(217, 119, 6, 0.22);
   --t-sb-banner-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23b45309' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l3 3 3-3'/%3E%3C/svg%3E");
   --t-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%231d63dd' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l3 3 3-3'/%3E%3C/svg%3E");
+
+  /* ── Softphone hub (styles/softphone.css): the floating phone ── */
+  --t-phone-bezel: linear-gradient(155deg, #ffffff 0%, #eaeff7 44%, #d3ddec 100%); /* shorthand: the device body */
+  --t-phone-edge: #c1cddf;                     /* the body's outer hairline */
+  --t-phone-screen:
+    radial-gradient(520px 240px at 50% -12%, rgba(47, 125, 246, 0.07), transparent 70%),
+    linear-gradient(180deg, #ffffff 0%, #f6f8fc 100%); /* shorthand: the screen */
+  --t-phone-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(14, 23, 38, 0.06),
+    0 2px 6px rgba(14, 23, 38, 0.08),
+    0 30px 64px -20px rgba(14, 23, 38, 0.4),
+    0 20px 48px -24px rgba(29, 99, 221, 0.38); /* shadow: the device's depth */
+  --t-phone-lift:
+    0 0 0 1px rgba(47, 125, 246, 0.3),
+    0 8px 20px -8px rgba(29, 99, 221, 0.42);   /* shadow: hover / focus lift */
+  --t-phone-bar: rgba(255, 255, 255, 0.86);    /* tab bar + status header wash */
 }
 
 /* ─── DARK (and the landing page, whatever the theme) ─────────────────── */
@@ -452,6 +469,24 @@
   --t-sb-banner-field-halo: rgba(245, 158, 11, 0.25);
   --t-sb-banner-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23f59e0b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l3 3 3-3'/%3E%3C/svg%3E");
   --t-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%234f92ff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l3 3 3-3'/%3E%3C/svg%3E");
+
+  /* ── Softphone hub (styles/softphone.css): the floating phone ── */
+  --t-phone-bezel: linear-gradient(155deg, #2a3854 0%, #131b2d 40%, #05080f 100%);
+  --t-phone-edge: rgba(151, 168, 198, 0.32);
+  --t-phone-screen:
+    radial-gradient(520px 260px at 50% -10%, rgba(47, 125, 246, 0.17), transparent 70%),
+    linear-gradient(180deg, #0d1525 0%, #080d18 100%);
+  --t-phone-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 2px 8px rgba(0, 0, 0, 0.5),
+    0 34px 72px -18px rgba(0, 0, 0, 0.88),
+    0 0 64px -14px rgba(47, 125, 246, 0.42);
+  --t-phone-lift:
+    0 0 0 1px rgba(79, 146, 255, 0.46),
+    0 8px 22px -8px rgba(47, 125, 246, 0.62),
+    0 0 20px -6px rgba(79, 146, 255, 0.4);
+  --t-phone-bar: rgba(10, 16, 28, 0.82);
 }
 
 /* ─── Theme switch: one cross-fade, no per-element races ─────────────────

@@ -18,6 +18,16 @@ export type SoftphoneConnectionState =
   | 'registered'
   | 'error';
 
+/**
+ * Whether the signed-in user has a phone line (an extension):
+ *   - `pending`      not known yet (or the softphone is inert)
+ *   - `ready`        an extension with credentials
+ *   - `none`         unified communications without an extension: a chat-only
+ *                    user (the API's 404)
+ *   - `unavailable`  the credentials request was refused or failed
+ */
+export type PhoneLineState = 'pending' | 'ready' | 'none' | 'unavailable';
+
 export interface ActiveCall {
   id: string;
   direction: CallDirection;

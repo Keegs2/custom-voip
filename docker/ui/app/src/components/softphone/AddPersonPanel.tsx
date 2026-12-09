@@ -1,35 +1,13 @@
 import { useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserPlus } from 'lucide-react';
-import { getDirectory } from '../../api/extensions';
+import { useQueryClient } from '@tanstack/react-query';
+import { ChevronLeft, UserPlus } from 'lucide-react';
 import { cancelAddPerson } from '../../api/softphoneCalls';
 import { useAuth } from '../../contexts/useAuth';
 import { useToast } from '../ui/Toast';
-import type { Extension, PresenceStatus } from '../../types/softphone';
-import { PresenceIndicator } from './PresenceIndicator';
+import type { PresenceStatus } from '../../types/softphone';
+import { Avatar } from './HubParts';
 import { callConferenceKey, inviteToCall, useAddPersonStore } from './callConference';
-
-/** People you can reach now first, offline last (same order as Contacts). */
-const PRESENCE_RANK: Record<PresenceStatus, number> = {
-  available: 0,
-  busy: 1,
-  away: 2,
-  dnd: 3,
-  offline: 4,
-};
-
-function presenceOf(ext: Extension): PresenceStatus {
-  const status = ext.presence_status ?? 'offline';
-  return status in PRESENCE_RANK ? status : 'offline';
-}
-
-function byPresenceThenName(a: Extension, b: Extension): number {
-  return (
-    PRESENCE_RANK[presenceOf(a)] - PRESENCE_RANK[presenceOf(b)] ||
-    (a.display_name ?? '').localeCompare(b.display_name ?? '', undefined, { sensitivity: 'base', numeric: true }) ||
-    a.extension.localeCompare(b.extension, undefined, { numeric: true })
-  );
-}
+import { byPresenceThenName, presenceOf, useDirectory } from './hubData';
 
 /** What the server accepts as a person to add: an extension number. */
 const EXTENSION_PATTERN = /^\d{2,6}$/;
@@ -59,12 +37,7 @@ export function AddPersonPanel({ callId, ownExtension, onCall, onClose }: AddPer
   const [cancelling, setCancelling] = useState(false);
   const customerId = user?.customer_id ?? undefined;
 
-  const { data: extensions, isPending, isError } = useQuery({
-    queryKey: ['softphone', 'directory', customerId ?? null],
-    queryFn: () => getDirectory(customerId),
-    refetchInterval: 10_000,
-    staleTime: 0,
-  });
+  const { data: extensions, isPending, isError } = useDirectory(customerId);
 
   const q = query.trim().toLowerCase();
   const candidates = useMemo(
@@ -119,45 +92,13 @@ export function AddPersonPanel({ callId, ownExtension, onCall, onClose }: AddPer
   /* ─── Somebody's phone is ringing ─── */
   if (pending && pending.callId === callId) {
     return (
-      <div
-        role="status"
-        style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '8px 0' }}
-      >
-        <div
-          style={{
-            width: 22,
-            height: 22,
-            border: '2px solid var(--t-line)',
-            borderTopColor: 'var(--t-accent-line)',
-            borderRadius: '50%',
-            animation: 'spin 0.8s linear infinite',
-          }}
-        />
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--t-text)' }}>
-            Calling {pending.label}…
-          </div>
-          <div style={{ fontSize: '0.7rem', color: 'var(--t-text-dim)', marginTop: 2 }}>
-            Your call continues. They join when they answer.
-          </div>
+      <div role="status" className="sp-pending">
+        <div className="sp-spinner" />
+        <div>
+          <strong>Calling {pending.label}…</strong>
+          <div className="sp-note">Your call continues. They join when they answer.</div>
         </div>
-        <button
-          type="button"
-          onClick={() => void cancel()}
-          disabled={cancelling}
-          className="sp-back-btn"
-          style={{
-            background: 'var(--t-hover)',
-            border: '1px solid var(--t-line)',
-            borderRadius: 8,
-            color: 'var(--t-text)',
-            cursor: cancelling ? 'not-allowed' : 'pointer',
-            fontSize: '0.75rem',
-            fontWeight: 600,
-            padding: '6px 14px',
-            opacity: cancelling ? 0.6 : 1,
-          }}
-        >
+        <button type="button" onClick={() => void cancel()} disabled={cancelling} className="sp-btn sp-hl">
           Cancel
         </button>
       </div>
@@ -166,40 +107,26 @@ export function AddPersonPanel({ callId, ownExtension, onCall, onClose }: AddPer
 
   /* ─── Choose a person ─── */
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <button
-        type="button"
-        onClick={onClose}
-        className="sp-back-btn"
-        style={{ background: 'none', border: 'none', color: 'var(--t-text-dim)', cursor: 'pointer', fontSize: '0.75rem', textAlign: 'left', padding: '0 4px' }}
-      >
-        ← Back to controls
+    <div className="sp-call__sub">
+      <button type="button" onClick={onClose} className="sp-back-btn sp-hl">
+        <ChevronLeft size={15} aria-hidden="true" />
+        Back to controls
       </button>
 
       <input
         type="search"
+        className="sp-input sp-input--plain"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Name or extension"
         aria-label="Find a person to add"
         autoFocus
-        style={{
-          width: '100%',
-          background: 'var(--t-hover)',
-          border: '1px solid var(--t-line)',
-          borderRadius: 8,
-          color: 'var(--t-text)',
-          fontSize: '0.8rem',
-          padding: '7px 10px',
-          outline: 'none',
-          boxSizing: 'border-box',
-        }}
       />
 
-      <div style={{ maxHeight: 200, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <div className="sp-add-list">
         {typedExtension && (
           <PersonRow
-            initial="#"
+            name="#"
             title={`Extension ${typedExtension}`}
             subtitle="Call this extension"
             onAdd={() => void invite(typedExtension, `extension ${typedExtension}`)}
@@ -212,7 +139,7 @@ export function AddPersonPanel({ callId, ownExtension, onCall, onClose }: AddPer
           return (
             <PersonRow
               key={ext.id}
-              initial={(ext.display_name || ext.extension).charAt(0).toUpperCase()}
+              name={ext.display_name || ext.extension}
               presence={status}
               title={ext.display_name || `Ext. ${ext.extension}`}
               subtitle={status === 'offline' ? `Ext. ${ext.extension} · offline` : `Ext. ${ext.extension}`}
@@ -223,7 +150,7 @@ export function AddPersonPanel({ callId, ownExtension, onCall, onClose }: AddPer
           );
         })}
         {!typedExtension && candidates.length === 0 && (
-          <div style={{ textAlign: 'center', color: 'var(--t-text-faint)', fontSize: '0.78rem', padding: 14 }}>
+          <div className="sp-note" style={{ padding: 14 }}>
             {isPending
               ? 'Loading people…'
               : isError && !extensions
@@ -239,7 +166,8 @@ export function AddPersonPanel({ callId, ownExtension, onCall, onClose }: AddPer
 }
 
 interface PersonRowProps {
-  initial: string;
+  /** Drives the avatar's initials and tone. */
+  name: string;
   presence?: PresenceStatus;
   title: string;
   subtitle: string;
@@ -248,66 +176,16 @@ interface PersonRowProps {
   addLabel: string;
 }
 
-function PersonRow({ initial, presence, title, subtitle, dim, onAdd, addLabel }: PersonRowProps) {
+function PersonRow({ name, presence, title, subtitle, dim, onAdd, addLabel }: PersonRowProps) {
   return (
-    <div
-      className="sp-contact-row"
-      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 6px', borderRadius: 8, opacity: dim ? 0.75 : 1 }}
-    >
-      <div style={{ position: 'relative', flexShrink: 0 }}>
-        <div
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: '50%',
-            background: 'linear-gradient(135deg, color-mix(in srgb, var(--t-violet) 25%, transparent) 0%, color-mix(in srgb, var(--t-accent) 20%, transparent) 100%)',
-            border: '1px solid color-mix(in srgb, var(--t-violet) 25%, transparent)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '0.72rem',
-            fontWeight: 700,
-            color: 'var(--t-violet)',
-          }}
-        >
-          {initial}
-        </div>
-        {presence && (
-          <div style={{ position: 'absolute', bottom: 0, right: 0 }}>
-            <PresenceIndicator status={presence} size={9} showLabel />
-          </div>
-        )}
+    <div className="sp-row" data-dim={dim === true}>
+      <Avatar name={name} size="sm" presence={presence} />
+      <div className="sp-row__body">
+        <div className="sp-row__title"><span>{title}</span></div>
+        <div className="sp-row__sub">{subtitle}</div>
       </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--t-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {title}
-        </div>
-        <div style={{ fontSize: '0.68rem', color: 'var(--t-text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {subtitle}
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={onAdd}
-        aria-label={addLabel}
-        className="sp-contact-call-btn"
-        style={{
-          flexShrink: 0,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 4,
-          height: 28,
-          padding: '0 10px',
-          borderRadius: 14,
-          background: 'color-mix(in srgb, var(--t-ok-solid) 10%, transparent)',
-          border: '1px solid color-mix(in srgb, var(--t-ok-solid) 25%, transparent)',
-          color: 'var(--t-ok-fg)',
-          cursor: 'pointer',
-          fontSize: '0.7rem',
-          fontWeight: 600,
-        }}
-      >
-        <UserPlus size={13} />
+      <button type="button" onClick={onAdd} aria-label={addLabel} className="sp-act sp-act--pill sp-hl" data-kind="call">
+        <UserPlus size={13} aria-hidden="true" />
         Add
       </button>
     </div>

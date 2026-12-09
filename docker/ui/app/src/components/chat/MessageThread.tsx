@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Phone,
   Video,
@@ -10,6 +10,7 @@ import {
 import { listMessages } from '../../api/chat';
 import {
   CHAT_WINDOW_EVENTS,
+  type ChatParticipant,
   type ChatMessageDeletedDetail,
   type ChatMessageEditedDetail,
   type Conversation,
@@ -21,8 +22,24 @@ import { MessageBubble } from './MessageBubble';
 import { MessageInput } from './MessageInput';
 import { TypingIndicator } from './TypingIndicator';
 
+/** What a custom thread header is given (the softphone's compact chat). */
+export interface ThreadHeaderInfo {
+  title: string;
+  isGroup: boolean;
+  /** The other person of a direct conversation. */
+  other: ChatParticipant | undefined;
+}
+
 interface MessageThreadProps {
   conversation: Conversation;
+  /**
+   * Replaces the built-in header (the softphone's phone-sized chat draws its
+   * own, with Back and Call). The message list, live updates, typing
+   * indicator and composer are the same either way.
+   */
+  renderHeader?: (info: ThreadHeaderInfo) => ReactNode;
+  /** Tighter gutters and a transparent background, for a narrow container. */
+  compact?: boolean;
 }
 
 /* ─── Helpers ────────────────────────────────────────────── */
@@ -116,7 +133,7 @@ function HeaderAction({
 
 /* ─── Main component ─────────────────────────────────────── */
 
-export function MessageThread({ conversation }: MessageThreadProps) {
+export function MessageThread({ conversation, renderHeader, compact = false }: MessageThreadProps) {
   const { user } = useAuth();
   const { sendMessage, markRead, sendTyping, typingUsers } = useChat();
 
@@ -135,9 +152,12 @@ export function MessageThread({ conversation }: MessageThreadProps) {
   const typingSet = typingUsers.get(conversation.id) ?? new Set<number>();
   const isGroup = conversation.type === 'group';
 
+  const otherParticipant = isGroup
+    ? undefined
+    : conversation.participants.find((p) => p.user_id !== user?.id);
   const conversationTitle = isGroup
     ? (conversation.name ?? 'Group')
-    : conversation.participants.find((p) => p.user_id !== user?.id)?.name ?? 'Conversation';
+    : otherParticipant?.name ?? 'Conversation';
 
   const avatarColor = nameColor(conversationTitle);
   const avatarInitial = conversationTitle.charAt(0).toUpperCase();
@@ -312,10 +332,11 @@ export function MessageThread({ conversation }: MessageThreadProps) {
         flexDirection: 'column',
         height: '100%',
         minHeight: 0,
-        background: 'var(--t-canvas)',
+        background: compact ? 'transparent' : 'var(--t-canvas)',
       }}
     >
       {/* Thread header */}
+      {renderHeader ? renderHeader({ title: conversationTitle, isGroup, other: otherParticipant }) : (
       <div
         style={{
           display: 'flex',
@@ -418,6 +439,7 @@ export function MessageThread({ conversation }: MessageThreadProps) {
           </HeaderAction>
         </div>
       </div>
+      )}
 
       {/* Message list — scrollable */}
       <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -427,7 +449,7 @@ export function MessageThread({ conversation }: MessageThreadProps) {
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '8px 20px 4px',
+            padding: compact ? '6px 12px 4px' : '8px 20px 4px',
             display: 'flex',
             flexDirection: 'column',
             minHeight: 0,

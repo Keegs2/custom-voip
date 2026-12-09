@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import { VertoClient, type StreamChangeHandler, type VertoCredentials } from '../lib/verto';
-import { getWebRTCCredentials } from '../api/webrtc';
+import { getPhoneLine } from '../api/webrtc';
 import { updatePresence } from '../api/presence';
 import { apiRequest } from '../api/client';
 import { getUnreadCount } from '../api/voicemail';
@@ -21,6 +21,7 @@ import {
 import type {
   ActiveCall,
   CallState,
+  PhoneLineState,
   PresenceStatus,
   SoftphoneConnectionState,
   WebRTCCredentials,
@@ -72,6 +73,7 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   const [presence, setPresenceState] = useState<PresenceStatus>('available');
   const [isExpanded, setIsExpanded] = useState(false);
   const [credentials, setCredentials] = useState<WebRTCCredentials | null>(null);
+  const [phoneLine, setPhoneLine] = useState<PhoneLineState>('pending');
   const [unreadVoicemailCount, setUnreadVoicemailCount] = useState(0);
   const [audioInputDevices, setAudioInputDevices] = useState<MediaDeviceInfo[]>([]);
   const [audioOutputDevices, setAudioOutputDevices] = useState<MediaDeviceInfo[]>([]);
@@ -278,15 +280,19 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     const init = async () => {
       setConnectionState('connecting');
 
-      const creds = await getWebRTCCredentials();
+      const line = await getPhoneLine();
       if (cancelled) return;
 
-      if (!creds) {
-        // User has no extension — softphone stays dormant
+      if (line.status !== 'ready') {
+        // No extension (a chat-only user) or no answer: the softphone stays
+        // dormant. `none` lets the widget still offer chat and contacts.
         setConnectionState('disconnected');
         setCredentials(null);
+        setPhoneLine(line.status);
         return;
       }
+      const creds = line.credentials;
+      setPhoneLine('ready');
 
       setCredentials(creds);
       extensionIdRef.current = creds.extension_id;
@@ -300,9 +306,11 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
         // The server refused the login (password rotated / extension
         // removed): fetch the current credentials before the next attempt.
         refreshCredentials: async () => {
-          const fresh = await getWebRTCCredentials();
+          const line = await getPhoneLine();
           if (cancelled) return null;
+          const fresh = line.status === 'ready' ? line.credentials : null;
           setCredentials(fresh);
+          setPhoneLine(line.status);
           extensionIdRef.current = fresh?.extension_id ?? null;
           return fresh ? toVertoCredentials(fresh) : null;
         },
@@ -406,6 +414,7 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
       setLocalVideoStream(null);
       setRemoteVideoStream(null);
       setCredentials(null);
+      setPhoneLine('pending');
       setConnectionState('disconnected');
       extensionIdRef.current = null;
     };
@@ -645,6 +654,7 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     presence,
     isExpanded,
     credentials,
+    phoneLine,
     unreadVoicemailCount,
     audioInputDevices,
     audioOutputDevices,

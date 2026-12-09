@@ -187,3 +187,61 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
+
+/* ── Chat conversation list (components/chat/ConversationList.tsx) ────────
+   Used by the Chat page's left pane and by the softphone's Chat tab; the
+   phone adds its own hover language on top (styles/softphone.css). */
+.chat-conv-row {
+  padding: 8px 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.chat-conv-row:hover {
+  background: var(--t-hover);
+}
+.chat-conv-row:focus-visible {
+  outline: 2px solid var(--t-focus);
+  outline-offset: -2px;
+}
+.chat-conv-row[data-selected='true'],
+.chat-conv-row[data-selected='true']:hover {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--t-accent) 16%, transparent) 0%,
+    color-mix(in srgb, var(--t-accent) 8%, transparent) 100%
+  );
+}
+.chat-new-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--t-accent-border);
+  background: var(--t-accent-tint);
+  color: var(--t-accent-text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.chat-new-btn:hover {
+  background: color-mix(in srgb, var(--t-accent) 20%, transparent);
+}
+.chat-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--t-line-soft);
+  background: var(--t-hover);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.chat-search[data-focused='true'] {
+  border-color: var(--t-accent-border);
+  background: var(--t-pressed);
+}

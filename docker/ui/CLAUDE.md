@@ -378,6 +378,9 @@ live in `useX.ts` (so component files export only components).
 
 - **Inert unless `ucaasEntitled(user, isActualAdmin)`:** no credentials request,
   no socket, no microphone prompt, no presence writes.
+- `phoneLine` (`pending | ready | none | unavailable`) keeps WHY there are no
+  credentials: `none` is the API's 404, a chat-only user (`api/webrtc.ts`
+  `getPhoneLine`).
 - Credentials come from `GET /webrtc/credentials` (`login`, `password` — the
   extension's SIP password, never the voicemail PIN — `ws_url`, `ice_servers`).
   They are never logged; `verto.ts` logs no login, number, name or SDP.
@@ -509,12 +512,48 @@ which is "joined" only for the call id its own Join created), `CalendarPage`,
 instead of a native `<select>` in new code), `FormField`, and the toast files
 (`useToast()` → `{ toast, toastOk, toastErr }`).
 
-### Softphone (`src/components/softphone/`)
+### Softphone hub (`src/components/softphone/`, `styles/softphone.css`)
 
-`SoftphoneWidget` (draggable FAB + panel; renders nothing without the UCaaS
-entitlement unless a call is in progress), `DialPad`, `ActiveCall`,
-`CallHistory`, `ContactList`, `DeviceSelector`, `PresenceIndicator`. The widget
-renders no `<audio>` (§6).
+`SoftphoneWidget` is a launcher pill that opens a phone-style screen for the
+whole unified-communications suite. It renders no `<audio>` (§6).
+
+- **Layout:** status header (name, extension + registration, own presence
+  with a quick switch, Minimize; also the drag handle) → the return-to-call
+  bar when relevant → one screen → the bottom tab bar. Tabs, in order:
+  **Contacts** (where the phone opens), **Chat**, **Pad**, **History**,
+  **Settings**. The phone is about 384 x 690, clamped to the viewport
+  (`widgetGeometry.ts`); the launcher snaps to a side edge.
+- **Calls and tabs:** a call that starts or rings takes the screen by itself
+  (`ActiveCallView`). Choosing a tab during a call "browses": the call
+  continues and `InCallBar` on top returns to it in one tap. This is one piece
+  of state, `browsingCallId`; a new call has another id, so it takes the
+  screen again with no effect. An incoming call (`IncomingCallScreen`) covers
+  everything, tab bar included.
+- **Who sees it:** nothing without the UCaaS entitlement (unless a call is
+  up). `useSoftphone().phoneLine` says why there are no credentials: `none`
+  (the API's 404: a chat-only user) still gets the hub with Contacts, Chat
+  and a "No phone line" state on Pad / History; `unavailable` (403, errors)
+  stays hidden.
+- **Chat tab** (`ChatTab`): the Chat page's own `ConversationList`,
+  `MessageThread` (`renderHeader` + `compact`), bubbles and composer on the
+  same `ChatContext`. Never a second chat implementation or socket. Message
+  from a contact row reopens the direct conversation or creates one.
+- **Badges:** chat unread (`useChat().totalUnread`), voicemail
+  (`unreadVoicemailCount`), missed calls not looked at yet (`hubData.ts`:
+  the shared `useCallHistory` query + a per-user "seen" time in
+  localStorage). Shortcuts (`HubShortcuts`) link only to pages the account
+  is entitled to (the `entitlements.ts` predicates).
+- **Files:** `PhoneHeader`, `PhoneTabBar` (WAI-ARIA tablist, arrow keys),
+  `CallScreens` (incoming + return bar), `ActiveCall`, `AddPersonPanel`,
+  `ContactList`, `ChatTab`, `DialPad`, `CallHistory`, `SettingsTab`,
+  `DeviceSelector`, `HubParts` (Avatar, EmptyState, HubShortcuts),
+  `PresenceIndicator`, `hubData.ts`, `widgetGeometry.ts`, `callConference.ts`.
+- **Styling:** classes only (`sp-*` in `styles/softphone.css`, device tokens
+  `--t-phone-*`). ONE hover language: add `sp-hl` to every interactive
+  element (`sp-hl--solid` on filled buttons, `sp-row` for list rows): azure
+  tint + border, lifted shadow, focus ring, pressed state; hover sits behind
+  `@media (hover: hover)`. No JS hover state, no inline colours.
+- All of `SoftphoneWidgetInner`'s hooks are above its early returns (§13).
 
 ### Chat (`src/components/chat/`), Conference (`src/components/conference/`)
 
