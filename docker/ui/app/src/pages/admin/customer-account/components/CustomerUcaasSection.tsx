@@ -21,6 +21,7 @@ import { Modal } from '../../../../components/ui/Modal';
 import { T } from '../../../../styles/theme';
 import { Spinner } from '../../../../components/ui/Spinner';
 import { useToast } from '../../../../components/ui/Toast';
+import { useAuth } from '../../../../contexts/useAuth';
 import { GlassChip } from '../../../../components/glass/GlassCard';
 import { GLASS, hexToRgba } from '../../../../components/glass/glass';
 import {
@@ -318,6 +319,11 @@ interface CustomerUcaasSectionProps {
 export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line)' }: CustomerUcaasSectionProps) {
   const qc = useQueryClient();
   const { toastOk, toastErr } = useToast();
+  const { user: me } = useAuth();
+  // An administrator with a home customer has their softphone there and
+  // nowhere else, so "Use my softphone here" is not offered on another
+  // customer's page.
+  const softphoneIsElsewhere = me?.customer_id != null && me.customer_id !== customerId;
   // PINs returned by the last auto-provision. Memory only: they are shown
   // once and cannot be fetched again (dismissing or leaving the page drops them).
   const [issuedPins, setIssuedPins] = useState<IssuedPin[]>([]);
@@ -359,9 +365,10 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
   });
 
   // Give the signed-in administrator their own softphone extension in this
-  // customer (an administrator belongs to no customer, so auto-provision never
-  // covers them). At most one per administrator: choosing another customer
-  // moves it. The softphone picks the new credential up on the next page load.
+  // customer. Auto-provision covers an administrator only in their home
+  // customer; this is for one with no home customer, or testing in another
+  // customer. At most one per administrator: choosing another customer moves
+  // it. The softphone picks the new credential up on the next page load.
   const staffExtensionMutation = useMutation({
     mutationFn: () =>
       apiRequest<{ extension: string; created: boolean; initial_voicemail_pin?: string }>(
@@ -435,7 +442,7 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
         </div>
 
         {/* The administrator's own softphone extension in this customer */}
-        {!isLoading && !isError && (
+        {!isLoading && !isError && !softphoneIsElsewhere && (
           <Button
             variant="ghost"
             size="xs"
@@ -448,7 +455,8 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
         )}
 
         {/* Auto-provision: creates an extension for every user of this customer
-            who has none. Always offered — the list above only knows about
+            who has none, and for every platform administrator whose home
+            customer this is. Always offered — the list above only knows about
             extensions, not about users who do not have one yet, and the API
             answers "all users already have extensions" when there is nothing
             to do. */}
@@ -458,6 +466,7 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
             size="xs"
             loading={autoProvisionMutation.isPending}
             onClick={() => autoProvisionMutation.mutate()}
+            title="Give an extension to every user of this customer who has none, including platform administrators whose home customer this is"
           >
             Auto-provision Extensions
           </Button>
@@ -534,8 +543,8 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
           }}
         >
           <p style={{ color: GLASS.textMuted, fontSize: '0.82rem', margin: 0, fontStyle: 'italic' }}>
-            No extensions provisioned. Use the auto-provision feature to assign extensions to all
-            users.
+            No extensions provisioned. Auto-provision gives an extension to every user of this
+            customer, and to every platform administrator whose home customer this is.
           </p>
           <div>
             <Button
@@ -581,8 +590,9 @@ export function CustomerUcaasSection({ customerId, accent = 'var(--t-accent-line
       {/* Auto-provision CTA when there are some unassigned rows (not empty overall) */}
       {!isLoading && !isError && extensions.length > 0 && hasUnassigned && (
         <p style={{ fontSize: '0.72rem', color: GLASS.textFaint, margin: '10px 0 0', fontStyle: 'italic' }}>
-          Some extensions are unassigned. Click "Auto-provision Extensions" to assign numbers to
-          all remaining users.
+          Some extensions are unassigned. Click "Auto-provision Extensions" to give an extension to
+          every user of this customer who has none, including platform administrators whose home
+          customer this is.
         </p>
       )}
 

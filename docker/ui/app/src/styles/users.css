@@ -199,6 +199,7 @@
 .usr-tag--ok { border-color: var(--t-ok-border); background: var(--t-ok-bg); color: var(--t-ok-fg); }
 .usr-tag--off { border-color: var(--t-danger-border); background: var(--t-danger-bg); color: var(--t-danger-fg); }
 .usr-you { margin-left: 8px; }
+.usr-home { font-size: 0.78rem; color: var(--t-text-dim); }
 
 /* ─── States ─── */
 .usr-state {

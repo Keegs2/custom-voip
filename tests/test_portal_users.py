@@ -312,8 +312,11 @@ def test_invalid_role(users, value):
 def test_role_and_customer_on_create(users):
     async def go():
         customer = await mk_customer()
-        admin_with_customer = await create(users.headers, role="admin", customer_id=customer)
-        assert code(admin_with_customer) == (422, "customer_not_allowed", "customer_id")
+        # an administrator may have no customer, or an existing one as home
+        home = await create(users.headers, role="admin", customer_id=customer)
+        assert home.status_code == 201, home.text
+        assert (home.json()["role"], home.json()["customer_id"]) == ("admin", customer)
+        assert home.json()["customer_name"].startswith("PU customer")
         for role in ("user", "readonly"):
             assert code(await create(users.headers, role=role)) == (
                 422, "customer_required", "customer_id")
@@ -323,8 +326,10 @@ def test_role_and_customer_on_create(users):
             for missing in (0, -1, 2_000_000_000, 2**31, 2**63):
                 assert code(await create(users.headers, role=role, customer_id=missing)) == (
                     404, "customer_not_found", "customer_id")
-        assert code(await create(users.headers, role="admin", customer_id="abc")) == (
-            422, "customer_not_allowed", "customer_id")
+        # for an administrator anything but null must be an existing customer
+        for junk in ("abc", "7", 1.5, True, [customer], 0, -1, 2_000_000_000, 2**63):
+            assert code(await create(users.headers, role="admin", customer_id=junk)) == (
+                404, "customer_not_found", "customer_id")
     users.run(go())
 
 
@@ -507,21 +512,28 @@ def test_role_and_customer_are_checked_on_the_resulting_record(users):
         async def put(user_id, **body):
             return await call("PUT", f"/v1/auth/users/{user_id}", headers=users.headers, json=body)
 
-        # user -> admin keeps the customer unless customer_id: null is sent
-        assert code(await put(member, role="admin")) == (422, "customer_not_allowed", "customer_id")
-        assert code(await put(member, role="admin", customer_id=customer)) == (
-            422, "customer_not_allowed", "customer_id")
-        r = await put(member, role="admin", customer_id=None)
+        # user -> admin keeps the customer as the home customer unless
+        # customer_id: null is sent
+        r = await put(member, role="admin")
+        assert r.status_code == 200, r.text
+        assert (r.json()["role"], r.json()["customer_id"]) == ("admin", customer)
+        assert r.json()["customer_name"].startswith("PU customer")
+        r = await put(member, customer_id=None)
         assert r.status_code == 200
         assert (r.json()["role"], r.json()["customer_id"], r.json()["customer_name"]) == (
             "admin", None, None)
+        # an administrator's home customer can be set, and must exist
+        assert code(await put(member, customer_id=2_000_000_000)) == (
+            404, "customer_not_found", "customer_id")
+        assert code(await put(member, customer_id="abc")) == (
+            404, "customer_not_found", "customer_id")
+        r = await put(member, customer_id=customer)
+        assert r.status_code == 200 and r.json()["customer_id"] == customer
 
         # admin -> user needs a customer, and a real one
         assert code(await put(other_admin, role="user")) == (422, "customer_required", "customer_id")
         assert code(await put(other_admin, role="readonly", customer_id=2_000_000_000)) == (
             404, "customer_not_found", "customer_id")
-        assert code(await put(other_admin, customer_id=customer)) == (
-            422, "customer_not_allowed", "customer_id")
         r = await put(other_admin, role="readonly", customer_id=customer)
         assert r.status_code == 200 and r.json()["customer_id"] == customer
 
@@ -542,22 +554,16 @@ def test_role_and_customer_are_checked_on_the_resulting_record(users):
 def test_records_that_already_break_the_rule_must_be_put_right_in_the_same_request(users):
     async def go():
         customer = await mk_customer()
-        attached_admin = await mk_user("admin", customer)
         orphan = await mk_user("user", None)
 
         async def put(user_id, **body):
             return await call("PUT", f"/v1/auth/users/{user_id}", headers=users.headers, json=body)
 
-        assert code(await put(attached_admin, name="Still Attached")) == (
-            422, "customer_not_allowed", "customer_id")
-        r = await put(attached_admin, name="Now Platform", customer_id=None)
-        assert r.status_code == 200 and r.json()["customer_id"] is None
-
         assert code(await put(orphan, status="disabled")) == (
             422, "customer_required", "customer_id")
         r = await put(orphan, status="disabled", customer_id=customer)
         assert r.status_code == 200 and r.json()["status"] == "disabled"
-        # and either can always be deleted
+        # and such a record can always be deleted
         assert (await call("DELETE", f"/v1/auth/users/{await mk_user('user', None)}",
                            headers=users.headers)).status_code == 200
     users.run(go())
@@ -795,9 +801,9 @@ def test_a_refused_request_writes_nothing_and_a_change_is_never_committed_unaudi
         customer = await mk_customer()
         target = await mk_user("user", customer)
         before = await q1("SELECT count(*) AS n FROM admin_audit_log")
-        await create(users.headers, role="admin", customer_id=customer)
+        await create(users.headers, role="admin", customer_id=2_000_000_000)
         await call("PUT", f"/v1/auth/users/{target}", headers=users.headers,
-                   json={"role": "admin"})
+                   json={"customer_id": None})
         await call("DELETE", f"/v1/auth/users/{users.admin}", headers=users.headers)
         assert await q1("SELECT count(*) AS n FROM admin_audit_log") == before
 

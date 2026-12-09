@@ -226,7 +226,8 @@ Module-level `client` variable. All convenience functions check `if not client: 
 FastAPI `Depends` functions:
 - `get_current_user(request)` -- reads `request.state.user` (set by middleware), raises 401 if missing
 - `require_admin(request)` -- calls `get_current_user`, checks `role == "admin"`, raises 403 if not
-- `get_customer_filter(request)` -- returns `customer_id` for row-level filtering (None for admins)
+- `get_customer_filter(request)` -- returns `customer_id` for row-level filtering (None for admins, decided by `role` only: an administrator with a home customer is still unfiltered)
+- `get_comms_customer(request)` -- the customer the caller's own softphone / chat / presence / documents are in: a tenant's customer, an administrator's home customer, or None for an administrator without one. Not an authorisation filter (see `docker/api/CLAUDE.md` → Administrators with a home customer)
 - `require_writer(request)` / `mutations_require_writer(request)` -- 403 for `readonly` on mutations (the second is mounted on every router in `main.py`; `READONLY_ALLOWED` lists the read-like POSTs a readonly login may call)
 - `require_ucaas` / `require_api_product` / `require_trunk_product` / `require_rcf_product` / `require_voicemail` / `require_bots` -- product gates, 403 `product_not_enabled`, admins exempt. Mounted per router in `main.py`; a new router must be mounted with `_mount(router, prefix, tag, WRITER, <gate>)`
 - `require_bots_switch` -- Build-a-Bot kill switch: 404 unless `BOTS_ENABLED` is exactly `true`
@@ -335,6 +336,10 @@ Contract: `docs/PORTAL_USERS_CONTRACT.md`. Rules and error codes:
   nothing and no audit row.
 - A new field on a user: add it to `UPDATE_FIELDS`, `_USER_SELECT` /
   `_user_out`, the rule, and `tests/test_portal_users.py`.
+- `_check_role_and_customer`: an `admin` may have an existing customer as
+  their home customer (`docs/ADMIN_HOME_CUSTOMER_CONTRACT.md`).
+  `_unlink_foreign_extensions` runs in the update transaction when the
+  customer changes to another customer.
 
 ## Payphone (`routers/payphone.py` + `services/payphone.py`)
 
@@ -445,6 +450,11 @@ await cache.invalidate_trunk_cache(ip_address)
 
 ### Authorization Pattern
 
+"Is an administrator" is `role == "admin"` and nothing else: an administrator
+may have a home customer on the token. Take the scope from the dependencies
+below instead of reading `user["customer_id"]` in a handler
+(`tests/test_admin_home_customer.py` lists the files allowed to).
+
 Three levels of access enforced by FastAPI dependencies:
 
 ```python
@@ -460,6 +470,12 @@ async def admin_endpoint(admin: dict = Depends(require_admin)):
 async def filtered_endpoint(customer_filter: int | None = Depends(get_customer_filter)):
     if customer_filter is not None:
         query += " AND customer_id = $1"
+
+# The caller's own per-customer feature (my chat, my softphone): a tenant's
+# customer, an administrator's home customer, None for an administrator
+# without one
+async def personal_endpoint(customer_id: int | None = Depends(get_comms_customer)):
+    ...
 ```
 
 ### Pydantic V2 Conventions

@@ -61,7 +61,7 @@ CMD: `uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4 --loop uvloop --ht
 | `BOTS_ENABLED` | `false` | Build-a-Bot. Only exactly `true` enables it; off ⇒ every `/bots` route except `GET /bots/status` (and the FreeSWITCH result ingest) answers 404. |
 | `BOTS_TRANSCRIPT_RETENTION_DAYS` | `90` | Build-a-Bot transcripts older than this are deleted (hourly check). |
 | `BOTS_OUTBOUND_CONCURRENCY` | `2` | Operations Worker calls at once per customer. |
-| `BOTS_COLLECTIONS_EMAIL_TO` | _(empty)_ | Comma list for collection emails; empty = every active platform admin (`role='admin'`, no customer). |
+| `BOTS_COLLECTIONS_EMAIL_TO` | _(empty)_ | Comma list for collection emails; empty = every active platform admin (`role='admin'`, with or without a home customer). |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` / `SMTP_STARTTLS` | _(empty)_ / `587` / … / `true` | Email transport for Build-a-Bot collections. `SMTP_HOST` unset ⇒ nothing is sent and collections show `not_configured`. Port 465 = implicit TLS. `SMTP_FROM` falls back to `SMTP_USERNAME`. |
 | `PAYMENTS_DEMO_MODE` | `false` | Simulated payment rails; mutations are admin / `customers.is_demo` only. |
 | `SIPP_SERVICE_URL` | _(empty)_ | SIPp runner base URL; empty ⇒ `GET /sipp/status` → `{configured:false}`, `POST /sipp/run` → 501. |
@@ -141,12 +141,20 @@ login gets 403, no session 401.
   after trimming, no control characters. Password = 6–72 characters and
   nothing else (sandbox decision), but at most 72 bytes, because bcrypt
   (`auth.security.hash_password`) refuses more. Status = `active` | `disabled`.
-- **Role and customer:** `admin` has no customer (`customer_id` null);
-  `user` / `readonly` need an existing customer. On an update the rule is
-  checked on the record as it will be stored, so changing a user to `admin`
-  needs `customer_id: null` in the same request, and a stored record that
-  already breaks the rule must be put right in the request that changes it.
-  In `PUT`, `null` means "not sent" for every field except `customer_id`.
+- **Role and customer:** `admin` has no customer (`customer_id` null) or an
+  existing one, their **home customer** (see "Administrators with a home
+  customer" below); `user` / `readonly` need an existing customer. On an
+  update the rule is checked on the record as it will be stored: changing a
+  user to `admin` keeps their customer as the home customer unless the
+  request sends `customer_id: null`, and a stored record that already breaks
+  the rule must be put right in the request that changes it. In `PUT`, `null`
+  means "not sent" for every field except `customer_id`. For an administrator
+  anything but `null` or an existing customer id is 404 `customer_not_found`.
+- **A customer change unlinks extensions:** when a user's `customer_id`
+  changes to another customer, `extensions.user_id` is cleared on every
+  extension of any other customer, in the same transaction (the audit row
+  gets `extensions_unlinked: n`). Removing an administrator's home customer
+  (`customer_id: null`) keeps their extension.
 - **Guards:** an administrator cannot delete their own account or change its
   role or status (409 `cannot_change_self`); the last active administrator
   (`role = 'admin'`, `status = 'active'`) cannot be deleted, disabled or
@@ -159,7 +167,7 @@ login gets 403, no session 401.
 - **Errors:** `{"detail": {"code", "message"}}`, plus `"field"` when one field
   is at fault. 422 `invalid_email` / `invalid_name` / `weak_password` /
   `invalid_role` / `invalid_status` / `customer_required` /
-  `customer_not_allowed` / `nothing_to_change`; 404 `user_not_found` /
+  `nothing_to_change`; 404 `user_not_found` /
   `customer_not_found`; 409 `email_taken` / `cannot_change_self` /
   `last_admin` / `user_in_use` (other records name the user as their author,
   so the row cannot be deleted: disable it instead). The request models take
@@ -181,6 +189,63 @@ login gets 403, no session 401.
   a disabled or demoted user keeps the access in their token until then.
   `PUT /auth/me` (own password) has its own, older rule.
 - **Tests:** `tests/test_portal_users.py` (real database).
+
+## Administrators with a home customer
+
+Contract: `docs/ADMIN_HOME_CUSTOMER_CONTRACT.md`. A platform administrator MAY
+have a home customer: `role = 'admin'` with `users.customer_id` set. The
+session token and the WebSocket ticket carry it like any user's customer.
+
+- **Power comes from the role, never from the customer.** `require_admin`,
+  `get_customer_filter` (None = every customer), the writer gate and every
+  product gate read `role` only. An administrator with a home customer is
+  unfiltered and gate-exempt even when the home customer has no product.
+  Never write `customer_id is None` (or `customer_id IS NULL` in SQL) to mean
+  "is an administrator", and never treat a customer on the token as "is a
+  tenant".
+- **The home customer is where their own unified-comms life is.** Use
+  `get_comms_customer` (a tenant's customer; an administrator's home customer;
+  None for an administrator without one) for personal, per-customer features:
+  - softphone: `GET /webrtc/credentials` returns the extension linked to them
+    **in the home customer** only;
+  - chat: they are a member of the home customer (conversations, unread
+    count, files and the `/ws/chat` fan-out are scoped to it; nobody outside
+    it can be a participant with them);
+  - presence: their updates are published to the home customer and
+    `/ws/presence` is the home customer's feed;
+  - meetings: `POST /conferences` defaults to the home customer, and
+    `customer_id` in the body still names any other;
+  - documents: the home customer's library;
+  - voicemail: a mailbox of the home customer may name them as its user;
+  - calendar: per user, no customer involved.
+  Lists and detail routes that use `get_customer_filter` (extensions,
+  conferences, presence, voicemail, recordings, …) stay "all customers" for
+  every administrator.
+- **An administrator without a home customer behaves as before:** no presence
+  feed (4003), no document library (400), chat by participant membership in
+  the first participant's customer, a softphone only through
+  `POST /extensions/staff-extension`.
+- **Linking an extension to a user:** `PUT /extensions/{id}` with
+  `{"user_id": n}` (`null` unlinks) and `POST /extensions` with `user_id`,
+  both admin-only for that field. The user must have `users.customer_id` equal
+  to the extension's customer: a user of that customer, or an administrator
+  whose home customer it is (400 otherwise). `POST /extensions/auto-provision`
+  therefore also gives such an administrator an extension.
+  `POST /extensions/staff-extension` (the caller's own extension) is limited
+  to the home customer for an administrator who has one (409 for any other).
+- **Chat events** (`chat:events`, `chat:typing`) carry the CONVERSATION's
+  `customer_id`, and `ChatConnectionManager` delivers an event only to a
+  participant's connections whose ticket is bound to that customer (or to no
+  customer: an administrator without a home). A user who was moved to another
+  customer therefore receives nothing from the old one.
+- **Not a customer's action:** `POST /numbers/{did}/request` is refused (400)
+  to every administrator; they assign with `/assign`.
+- **Tests:** `tests/test_admin_home_customer.py` (real database): the user
+  rules, a sweep of every GET and every mutating route comparing the two
+  kinds of administrator, each comms feature inside the home customer, the
+  tenant boundaries, and a guard that lists the files allowed to read the
+  caller's customer from the token (`TOKEN_CUSTOMER_READERS`: audit a new
+  reader before adding it).
 
 ## Build-a-Bot (`routers/bots.py`, `services/bots/`)
 

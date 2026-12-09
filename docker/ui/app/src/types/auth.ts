@@ -2,6 +2,13 @@ export interface User {
   id: number;
   email: string;
   role: 'admin' | 'user' | 'readonly';
+  /**
+   * The customer a `user` / `readonly` belongs to. For an `admin` it is the
+   * optional HOME customer (where their own softphone, chat and meetings
+   * live); `customer_name`, `account_type` and the product flags describe it.
+   * It never limits an administrator: decide "is an administrator" from the
+   * role (`useAuth().isAdmin`), never from this being null.
+   */
   customer_id: number | null;
   name: string;
   status: string;
@@ -38,7 +45,10 @@ export interface PortalUser {
   email: string;
   name: string;
   role: UserRole;
-  /** null for a platform administrator, who belongs to no customer. */
+  /**
+   * The customer a `user` / `readonly` belongs to. For an `admin` it is the
+   * optional home customer (docs/ADMIN_HOME_CUSTOMER_CONTRACT.md), or null.
+   */
   customer_id: number | null;
   customer_name: string | null;
   account_type: User['account_type'];
@@ -52,11 +62,11 @@ export interface UserCreate {
   name: string;
   password: string;
   role: UserRole;
-  /** null for `admin`; an existing customer for `user` / `readonly`. */
+  /** An existing customer for `user` / `readonly`; for `admin` the home customer, or null for none. */
   customer_id: number | null;
 }
 
-/** Only the fields being changed. `customer_id: null` is meaningful (→ admin). */
+/** Only the fields being changed. `customer_id: null` is meaningful: an administrator with no home customer. */
 export interface UserUpdate {
   email?: string;
   name?: string;

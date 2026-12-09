@@ -1112,15 +1112,20 @@ async def request_number(
             status_code=400,
             detail="User is not associated with a customer account",
         )
+    # A request is a customer's action. A platform administrator assigns
+    # numbers with /assign, whether or not they have a home customer.
+    if user.get("role") == "admin":
+        raise HTTPException(
+            status_code=400,
+            detail="Administrators assign numbers directly instead of requesting them",
+        )
     customer_id = int(customer_id)
 
     # The number is requested FOR a product, so the customer must have that
-    # product (the same predicate as the product's own gate). Admins are not
-    # customers; they assign numbers with /assign.
-    if user.get("role") != "admin":
-        entitlements = await get_customer_entitlements(customer_id)
-        if not _PRODUCT_ENTITLEMENT[body.product_type](entitlements):
-            raise HTTPException(status_code=403, detail=PRODUCT_NOT_ENABLED)
+    # product (the same predicate as the product's own gate).
+    entitlements = await get_customer_entitlements(customer_id)
+    if not _PRODUCT_ENTITLEMENT[body.product_type](entitlements):
+        raise HTTPException(status_code=403, detail=PRODUCT_NOT_ENABLED)
 
     pool = await db.get_pool()
     async with pool.acquire() as conn:

@@ -126,13 +126,12 @@ def build_message(*, sender: str, recipients: list[str], bot_name: str, conversa
 # ---------------------------------------------------------------------------
 async def recipients(conn) -> list[str]:
     """B8: ``BOTS_COLLECTIONS_EMAIL_TO`` when set, else every active platform
-    administrator (role ``admin`` with no customer)."""
+    administrator (role ``admin``, with or without a home customer)."""
     explicit = settings.collections_email_to()
     if explicit:
         return explicit
     rows = await conn.fetch(
-        "SELECT email FROM users WHERE role = 'admin' AND customer_id IS NULL "
-        "AND status = 'active' ORDER BY id")
+        "SELECT email FROM users WHERE role = 'admin' AND status = 'active' ORDER BY id")
     return [r["email"] for r in rows if r["email"]]
 
 

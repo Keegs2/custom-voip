@@ -356,7 +356,8 @@ async def root():
 class PresenceConnectionManager:
     """Manages WebSocket connections for presence pub/sub fanout.
 
-    Each connection is tagged with the customer id bound in its ticket, and an
+    Each connection is tagged with the customer id bound in its ticket (a
+    tenant's customer, or a platform administrator's home customer), and an
     update is sent ONLY to connections of the SAME customer. There is no
     "see everything" connection: a ticket without a customer id is refused
     before it gets here (close code 4003).
@@ -541,9 +542,10 @@ async def presence_websocket(websocket: WebSocket):
 
     Authentication: ``ws://host/ws/presence?ticket=<POST /auth/ws-ticket>``.
 
-    The feed is ALWAYS scoped to the customer bound in the ticket. A ticket
-    with no customer id (a platform admin with no customer) closes 4003 — there
-    is no cross-customer presence feed.
+    The feed is ALWAYS scoped to the customer bound in the ticket: a tenant's
+    customer, or the home customer of a platform administrator who has one. A
+    ticket with no customer id (an administrator without a home customer)
+    closes 4003 — there is no cross-customer presence feed.
 
     After connecting, the server pushes presence change events as JSON:
         {"user_id": 1, "status": "busy", "status_message": "In a meeting", ...}
@@ -581,8 +583,12 @@ class ChatConnectionManager:
     """Manages WebSocket connections for chat message fanout.
 
     A user can have multiple active connections (e.g. multiple browser tabs).
-    Messages are sent to all connections belonging to a participant of the
-    conversation.
+    An event is sent to the connections of the conversation's participants
+    whose ticket is bound to the conversation's customer, the same scope the
+    REST routes apply (``get_comms_customer``). A connection with no customer
+    is a platform administrator without a home customer (any other ticket
+    without one is refused with 4003) and receives every conversation they
+    take part in.
     """
 
     def __init__(self):
@@ -607,13 +613,16 @@ class ChatConnectionManager:
             if not self.connections[user_id]:
                 del self.connections[user_id]
 
-    async def broadcast_to_user(self, user_id: int, data: bytes):
-        """Send raw bytes to all connections of a user."""
+    async def broadcast_to_user(self, user_id: int, customer_id: int | None, data: bytes):
+        """Send raw bytes to the user's connections that may see an event of
+        ``customer_id`` (the conversation's customer)."""
         conns = self.connections.get(user_id)
         if not conns:
             return
         stale: list[WebSocket] = []
-        for ws, _cid in conns:
+        for ws, cid in list(conns):
+            if cid is not None and cid != customer_id:
+                continue
             try:
                 await ws.send_bytes(data)
             except Exception:
@@ -642,12 +651,14 @@ async def _chat_subscriber():
                 try:
                     data = orjson.loads(msg["data"])
 
-                    # Both channels include participant_user_ids for targeting
+                    # Both channels carry the conversation's customer and
+                    # its participant_user_ids for targeting.
                     participant_ids = data.get("participant_user_ids", [])
+                    customer_id = data.get("customer_id")
                     payload = orjson.dumps(data)
 
                     for uid in participant_ids:
-                        await chat_manager.broadcast_to_user(uid, payload)
+                        await chat_manager.broadcast_to_user(uid, customer_id, payload)
 
                 except Exception:
                     logging.getLogger(__name__).debug(
@@ -687,7 +698,9 @@ async def chat_websocket(websocket: WebSocket):
     user_id = int(claims["sub"])
     customer_id = claims.get("customer_id")
 
-    await chat_manager.connect(websocket, user_id, customer_id)
+    await chat_manager.connect(
+        websocket, user_id, int(customer_id) if customer_id is not None else None
+    )
     try:
         # Keep connection alive; client can send pings or text (ignored)
         while True:

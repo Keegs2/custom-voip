@@ -17,7 +17,7 @@ import { ApiError } from '../../../../api/client';
 import { actionFailure, isUserInUse } from '../errors';
 import { fmtDate, fmtRelativeTime } from '../format';
 import { useUser, useUserActions, useUserGuards, useUsers } from '../hooks';
-import { ROLE_CHOICES } from '../labels';
+import { ROLE_CHOICES, customerLabel, homeLabel } from '../labels';
 import { ConfirmModal } from './ConfirmModal';
 import { EditUserModal } from './EditUserModal';
 import { SetPasswordModal } from './SetPasswordModal';
@@ -66,6 +66,8 @@ export function UserDetailView({ userId }: { userId: number }) {
   const active = user.status === 'active';
   const locked = lockedReason !== null;
   const meaning = ROLE_CHOICES.find((choice) => choice.role === user.role)?.meaning;
+  const isPlatformAdmin = user.role === 'admin';
+  const home = homeLabel(user);
 
   function enable(): void {
     setStatus.mutate('active', {
@@ -98,6 +100,7 @@ export function UserDetailView({ userId }: { userId: number }) {
         <div className="usr-identity">
           <h2>{user.name}</h2>
           <RoleTag role={user.role} />
+          {home !== null && <span className="usr-home">· {home}</span>}
           <StatusTag status={user.status} />
           {isSelf && <span className="usr-tag">You</span>}
         </div>
@@ -109,14 +112,18 @@ export function UserDetailView({ userId }: { userId: number }) {
             <dd>{meaning}</dd>
           </div>
           <div>
-            <dt>Customer</dt>
+            <dt>{isPlatformAdmin ? 'Home customer' : 'Customer'}</dt>
             <dd>
               {user.customer_id !== null ? (
-                <Link to={`/admin/customers/${user.customer_id}`} className="usr-link">
-                  {user.customer_name ?? `Customer ${user.customer_id}`}
-                </Link>
+                <>
+                  <Link to={`/admin/customers/${user.customer_id}`} className="usr-link">
+                    {customerLabel(user)}
+                  </Link>
+                  {isPlatformAdmin &&
+                    '. Their softphone, chat and meetings are in this customer’s account. They still see and change every customer.'}
+                </>
               ) : (
-                'None. A platform administrator belongs to no customer.'
+                'None. Choose Edit to give this administrator a softphone, chat and meetings in a customer’s account.'
               )}
             </dd>
           </div>
@@ -146,7 +153,9 @@ export function UserDetailView({ userId }: { userId: number }) {
           <li className="usr-action">
             <div className="usr-action-text">
               <p className="usr-action-title">Details and who they are</p>
-              <p className="usr-action-help">Name, email, the kind of user and the customer they belong to.</p>
+              <p className="usr-action-help">
+                Name, email, the kind of user and their customer (for a platform administrator, the home customer).
+              </p>
             </div>
             <Button variant="ghost" size="sm" onClick={() => setDialog('edit')}>
               Edit
