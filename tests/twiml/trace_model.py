@@ -16,6 +16,13 @@ each execute_* function in voice_webhook.lua. It answers, for a given parsed
 verb tree, the question Phase 3+ care about: "what does the engine DO, and what
 does it fetch / POST back, in what order?"
 
+NOTE (Programmable Voice foundation, 2026-12): the executor was reworked
+(fetch before answer, <Reject> 486/603, barge-in, no status callback from the
+engine, ...). This model and the committed `expected_trace` values still state
+the EARLIER executor semantics; what this suite guards is the PARSER
+(`expected_parse`, run for real). The executor is now tested for real against a
+fake session in tests/lua/spec/pv_engine_spec.lua.
+
 It is an APPROXIMATION of the executor, not the executor itself. Its value is as
 a committed, deterministic baseline: regenerate it before a refactor, regenerate
 after, and diff. If the model and the real engine ever disagree, that is itself a

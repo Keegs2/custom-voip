@@ -150,6 +150,13 @@ function M.dtmf_key(value)
     return value
 end
 
+-- dtmf_string(value) -> keys | nil     Collected DTMF: 0-128 keys (0-9, *, #).
+function M.dtmf_string(value)
+    if type(value) ~= "string" then return nil, "not_a_string" end
+    if #value > 128 or not value:match("^[%d%*#]*$") then return nil, "not_dtmf" end
+    return value
+end
+
 -- hangup_cause(value) -> cause | nil    A FreeSWITCH cause name (A-Z and _).
 function M.hangup_cause(value)
     if type(value) ~= "string" then return nil, "not_a_string" end

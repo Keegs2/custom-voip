@@ -63,6 +63,8 @@ CMD: `uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4 --loop uvloop --ht
 | `BOTS_OUTBOUND_CONCURRENCY` | `2` | Operations Worker calls at once per customer. |
 | `BOTS_COLLECTIONS_EMAIL_TO` | _(empty)_ | Comma list for collection emails; empty = every active platform admin (`role='admin'`, with or without a home customer). |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` / `SMTP_STARTTLS` | _(empty)_ / `587` / … / `true` | Email transport for Build-a-Bot collections. `SMTP_HOST` unset ⇒ nothing is sent and collections show `not_configured`. Port 465 = implicit TLS. `SMTP_FROM` falls back to `SMTP_USERNAME`. |
+| `PV_RATE_LIMIT_PER_MINUTE` | `600` | `/v2` requests a minute per API key or session. Redis down ⇒ every `/v2` request is 503 (fails closed). |
+| `PV_PUBLIC_BASE_URL` | _(empty)_ | Public origin of the API, no trailing slash. Prefixes `RecordingUrl` in recording callbacks and the `/v2` recording media links. |
 | `PAYMENTS_DEMO_MODE` | `false` | Simulated payment rails; mutations are admin / `customers.is_demo` only. |
 | `SIPP_SERVICE_URL` | _(empty)_ | SIPp runner base URL; empty ⇒ `GET /sipp/status` → `{configured:false}`, `POST /sipp/run` → 501. |
 | `PAYPHONE_URL` | _(empty)_ | Base URL of the x402 demo service as this container reaches it (`http://172.28.0.1:8402`). `http(s)://host[:port]` only: a path, query, fragment or credentials makes it "not configured" (logged once, without the value). Empty ⇒ Payphone is off. |
@@ -112,7 +114,8 @@ Redis is used for:
 - Extracts `Bearer` token from `Authorization` header
 - Decodes JWT claims and stores them on `request.state.user`
 - Only a token with `typ: "session"` is a session. Tokens without `typ` and the auxiliary families (`vm_play`, `rec_play`, `cal_state`, `ws`) are rejected as Bearer tokens; each auxiliary family is accepted only by its own endpoint (`auth/security.py`)
-- Exempt paths: `/auth/login`, `/v1/auth/login`, `/health`, `/health/detailed`, `/docs`, `/redoc`, `/openapi.json`, `/`
+- Exempt paths: `/auth/login`, `/v1/auth/login`, `/health`, `/health/detailed`, `/docs`, `/redoc`, `/openapi.json`, `/` (`/openapi.json` is the public `/v2` document, not the portal's routes)
+- `/v2` and `/v2/*` pass through: the public API authenticates itself (API key, HTTP Basic or session; see "Programmable Voice: the public API"). An API key is never a credential on any other path
 - `GET /recordings/{id}/stream` passes without a Bearer header only when `?t=` (a `rec_play` token) is present
 - FreeSWITCH paths exempt: anything starting with `/freeswitch/`, or ending with `/cdrs/ingest` or `/cdrs/ingest/bulk`
 - Public onboarding exempt: `POST /v1/onboarding` and `POST /onboarding` (unauthenticated intake form submission). Only the POST method is exempt — GET/approve/reject still require admin.
@@ -247,6 +250,127 @@ session token and the WebSocket ticket carry it like any user's customer.
   caller's customer from the token (`TOKEN_CUSTOMER_READERS`: audit a new
   reader before adding it).
 
+## Programmable Voice: the public API (`/v2`, `pv/`)
+
+Contract: `docs/PV_FOUNDATION_CONTRACT.md` (K1–K8). `/v2` is a FastAPI
+application of its own (`pv/app.py`), mounted in `main.py`. `/v1` and the
+unprefixed routes stay the portal's API. Sandbox: not cleared for production.
+
+- **Public reference:** `GET /v2/openapi.json` (no credential) lists the `/v2`
+  routes and nothing else, with typed responses and the error envelope on
+  every route. The portal application has `openapi_url=None`; its
+  `/openapi.json` (and so `/docs`, `/redoc`) serves that same public document.
+  `app.openapi()` still describes every portal route, for the test sweeps.
+- **Credentials (`pv/auth.py`, `pv/keys.py`):** `Authorization: Bearer <API
+  key>`, HTTP Basic (account SID : API key), or the portal session token. A
+  key is `crag_live_<prefix 12>_<secret 40>`; `pv_api_keys` holds the prefix
+  and `sha256(secret)` only. The key is returned once by `POST /v2/keys` and is
+  never logged, audited or stored for an idempotent replay. Each request reads
+  the key's row, so revocation and expiry apply to the next request. Every
+  authentication failure is the same 401. `last_used_at` is written at most
+  once a minute per key.
+- **A key never leaves `/v2`:** `JWTAuthMiddleware` passes `/v2` through
+  untouched and accepts only a session token everywhere else, so a key is 401
+  on every portal route (`tests/test_pv_api.py` walks the whole route table).
+  A key resolves to `role: "machine"`; a session token claiming that role is
+  refused. `require_admin` and the writer gate refuse the role as well.
+- **Who a request acts for:** `pv.auth.caller(scope, session_only=)` returns a
+  `Caller(customer_id, is_admin, is_machine, user_id, key_id)`. A tenant or a
+  key is its own customer (a `?customer_id=` they send is ignored); a platform
+  administrator must name one with `?customer_id=` (400 `customer_required`).
+  Take the caller from `require_scope("…")`, `any_caller` or `session_caller`;
+  never read the customer from the token (`customer_scope_of` in
+  `auth/dependencies.py` is the one reader).
+- **Scopes:** `calls:read`, `calls:write`, `numbers:read`, `numbers:write`,
+  `recordings:read`, `webhooks:read`, `webhooks:write`, `usage:read`. A key
+  with none listed has all; a session has all. `/v2/keys` and
+  `/v2/signing-secrets` are session-only (403 `session_required`).
+- **Gates (`pv.auth.gate`, on every route):** the customer must have the API
+  product (403 `product_not_enabled`, administrators exempt); a `readonly`
+  login may not use a mutating method (403 `read_only`) except
+  `POST /v2/recordings/{id}/media-link`.
+- **Conventions (`pv/gateway.py`, one ASGI middleware, so a route added later
+  gets them):** request id (`X-Request-Id`, `req_…`) on every answer;
+  authentication; the request rate limit; body cap 256 KiB; `Idempotency-Key`
+  on POST. Errors are `{"error": {"code", "message", "request_id",
+  "doc_url"}}`; every code is in `pv/errors.py` `CATALOGUE` (other route
+  modules add theirs with `declare()`); an unexpected exception is a 500
+  `internal_error` envelope, never a trace. Lists are `{"data", "next_cursor"}`
+  (`pv/pagination.py`, `?limit=` 1–200, default 50).
+- **Idempotency (`pv/idempotency.py`, table `pv_idempotency`):** unique per
+  `(customer_id, key)`, 24 hours. Same key + same request replays the stored
+  2xx (`Idempotent-Replayed: true`); another request is 409
+  `idempotency_key_reused`; a request still running is 409
+  `request_in_progress`. A 4xx / 429 / 503 releases the key (nothing was
+  done). A 500 keeps it claimed: the request may have had an effect and is
+  never run twice. `POST /v2/keys` and `POST /v2/signing-secrets` are
+  de-duplicated but their response (a secret) is not stored: a repeat is 409
+  `response_not_stored`.
+- **Limits fail closed (`pv/limits.py`):** 600 requests a minute per key or
+  session (`PV_RATE_LIMIT_PER_MINUTE`), calls per second (the API tier) and
+  per minute (`customers.cpm_limit`). Redis down or slow ⇒ 503
+  `limits_unavailable`, for every `/v2` request. Concurrency is counted in
+  `pv_calls` under a per-customer advisory lock (429
+  `concurrency_limit_reached`).
+- **Placing a call (`pv/calls.py` `create_call`):** checks in this order: body →
+  `from` is an enabled number of the customer → destination policy
+  (`pv/policy.py`, the twin of `lib/outbound_policy.lua`: N11 / 933 / 988 →
+  `emergency_not_supported`; premium, non-US NANP and international without
+  the flag → `destination_not_allowed`) → URLs (`pv/urls.py`) → call rate and
+  concurrency → balance (`pv_max_call_seconds` = 0 → 402). It inserts the call
+  `queued` and answers 201 at once. It never talks to FreeSWITCH.
+- **Dispatcher (`pv/dispatcher.py`, every worker):** claims a queued call with
+  one `UPDATE … SKIP LOCKED` (`pv_calls.dispatched_at`) and sends `bgapi
+  originate` without waiting. Only ids and digits are in the command; the
+  engine reads the URLs from the view `pv_fs_call`. A claimed call is never
+  sent again unless FreeSWITCH says the channel does not exist and nothing of
+  the call was ever seen. A call still queued after 60 s is failed. Failure
+  reasons: `switch_unavailable`, `originate_rejected`, `originate_failed`,
+  `invalid_call`, `dispatch_lost`, and `unknown` (the reconciler: non-terminal
+  longer than its maximum duration + 5 minutes).
+- **State machine (`pv.calls.apply_event`, the one writer of
+  `pv_calls.status`):** `queued → initiated → ringing → in-progress →
+  completed | busy | no-answer | failed | canceled`. Monotonic, terminal is
+  final (also a database trigger), events keyed by `event_id`
+  (`pv_call_events`), one call's events serialised by its row lock (an
+  advisory lock while it has no row), early events applied when the call
+  appears. A status change queues the status callback in the same transaction
+  (`pv.delivery.enqueue_status_callback`). `duration_seconds` is talk time.
+- **Events from FreeSWITCH (`pv/events.py`):** `CUSTOM pv::event` (the engine)
+  and, for calls the API placed, the standard channel events
+  (`CHANNEL_CREATE/PROGRESS/ANSWER/HANGUP_COMPLETE`), turned into events with
+  ids derived from the call and the fact so all four workers derive the same.
+- **Commands:** `hangup` = `uuid_kill` (a call still in the queue is cancelled
+  without reaching FreeSWITCH); `redirect` = a `pv_call_commands` row, then
+  `uuid_transfer <uuid> pv_reenter XML pv_control` (the engine takes the row
+  with `pv_take_command`); `send_digits` = `uuid_send_dtmf`. `redirect` and
+  `send_digits` need a call that is `in-progress` (409
+  `call_not_in_progress`); a finished call is 409 `call_not_active`.
+- **Hello document:** `GET /v2/account` returns `hello_url`
+  (`<FS_API_BASE_URL>/v2/hello?account=<AC…>&sig=<hmac>`), a fixed document
+  (`<Say>` + `<Hangup>`) the engine can fetch; `POST /v2/calls` accepts exactly
+  the caller's own. The route checks the signature and nothing else.
+- **Legacy `/v1/calls`** (`routers/calls.py`, deprecated): thin wrappers over
+  `pv.calls` with the same checks. `POST` queues and answers at once
+  (`caller_id` other than `from_did` is refused); `GET` reads `pv_calls` (rows
+  from before it: the old `active_calls` / `cdrs` read); `POST …/update` maps
+  `hangup` / `redirect` / `dtmf` to the same code, and keeps `transfer`.
+- **Schema:** script `49_pv_core.sql` (`customers.account_sid`, `pv_api_keys`,
+  `pv_calls`, `pv_call_events`, `pv_call_commands`, `pv_idempotency`,
+  `api_dids.status_callback_events`, the views `pv_fs_number` / `pv_fs_call` /
+  `pv_fs_command` and `pv_take_command()`: the `freeswitch` role has the views
+  and the function, nothing else) and script `50_pv_delivery.sql`
+  (`pv_signing_secrets`, `pv_fs_signing_secret`, `pv_webhook_outbox`,
+  `pv_webhook_deliveries`, `pv_max_call_seconds`, `pv_max_inbound_seconds`,
+  `pv_rate_call`). Both idempotent.
+- **Delivery and money** (`pv/delivery/`, `pv/signing.py`, `pv/rating.py`,
+  `pv/usage.py`, `pv/recordings.py`, `pv/routes_b.py`): callbacks from an
+  outbox, `X-Crag-Signature`, rating at CDR ingest (one usage entry, ledger key
+  `pv_usage:<call_sid>`, per-call fee included).
+- **Tests:** `tests/test_pv_core.py`, `tests/test_pv_api.py` (real database,
+  fake FreeSWITCH and Redis), `tests/test_pv_delivery*.py`,
+  `tests/test_pv_money.py`.
+
 ## Build-a-Bot (`routers/bots.py`, `services/bots/`)
 
 Contract: `docs/BUILD_A_BOT_CONTRACT.md` (B1–B9). Replaced the retired AI Voice
@@ -371,10 +495,24 @@ dep — it cannot import on Python 3.12. We own the client instead: zero deps.
 - **Command multiplexing:** the single reader loop dispatches command/reply +
   api/response to a FIFO of futures; `originate` uses `bgapi` + `BACKGROUND_JOB`
   correlation so a slow originate never stalls event processing.
-- `originate_call()` -- `bgapi originate` of `sofia/external/dest@proxy` with
-  channel vars for customer_id/product_type/traffic_grade. `X-Carrier` hardcoded
-  to `primary` (Dallas); `traffic_grade` is a channel var only, does NOT select
-  the carrier. In `TEST_MODE=true`, uses `loopback/`.
+- `build_pv_originate()` + `submit_originate()` -- what places an API call
+  (`pv/dispatcher.py`): `bgapi originate` of `sofia/external/<digits>@<sbc>`
+  with ids and digits only (`origination_uuid`, `pv_origin=rest`, `pv_call_sid`,
+  `pv_customer_id`, caller id, `originate_timeout`, `ignore_early_media`,
+  `customer_id`, `product_type=api`, `direction`, `traffic_grade`,
+  `sip_h_X-Carrier=primary`, `rtp_timer_name=soft`, `jitterbuffer_msec=60:200`);
+  no URL. `bgapi_submit()` does not wait for the job and says whether the
+  command was accepted, not sent, rejected or unknown. `TEST_MODE=true` uses
+  `loopback/`.
+- `kill_channel()` / `reenter_call()` / `send_digits()` / `channel_exists()` --
+  live-call commands for `/v2`; they answer True, False (no such channel) or
+  None (FreeSWITCH could not be asked).
+- `add_listener()` -- every event (except BACKGROUND_JOB) with its body; the
+  consumer also subscribes to `CHANNEL_PROGRESS[_MEDIA]`,
+  `CHANNEL_HANGUP_COMPLETE` and `CUSTOM pv::event`.
+- `originate_call()` and `redirect_call_confirmed()` -- the pre-`/v2` forms. No
+  route calls them any more; `tests/test_remediation_unit.py` and
+  `tests/test_esl_consumer.py` still exercise their argument checks.
 - `get_call_status()` -- reads the **event-derived registry first** (authoritative,
   real-time), falling back to `uuid_dump` when the call is untracked.
 - `hangup_call()/transfer_call()/send_dtmf()` -- fire-and-forget `uuid_kill` /
@@ -462,12 +600,31 @@ See "User management" above for the rules and error codes.
 | `PATCH` | `/v1/rcf/{identifier}` | Partial update (alias for PUT) |
 | `DELETE` | `/v1/rcf/{identifier}` | Delete RCF number (by ID or DID) |
 
-### Calls (API Calling)
+### Public API (`/v2`)
+Its own application and reference (`GET /v2/openapi.json`). API key, HTTP Basic or session.
+| Method | Path | Scope |
+|---|---|---|
+| `GET` | `/v2/account` | any |
+| `POST` / `GET` | `/v2/calls` | `calls:write` / `calls:read` |
+| `GET` | `/v2/calls/{call_sid}`, `/v2/calls/{call_sid}/events` | `calls:read` |
+| `POST` | `/v2/calls/{call_sid}/actions` | `calls:write` |
+| `GET` / `POST` | `/v2/numbers` | `numbers:read` / `numbers:write` |
+| `GET` | `/v2/numbers/attachable` | `numbers:read` |
+| `GET` / `PATCH` / `DELETE` | `/v2/numbers/{did}` | `numbers:read` / `numbers:write` |
+| `GET` / `POST` / `DELETE` | `/v2/keys[/{id}]` | session only |
+| `GET` / `POST` / `DELETE` | `/v2/signing-secrets[/{id}]` | session only |
+| `GET` / `POST` | `/v2/webhooks/deliveries[/{id}[/replay]]` | `webhooks:read` / `webhooks:write` |
+| `GET` / `POST` / `DELETE` | `/v2/recordings[/{id}[/media-link]]` | `recordings:read` (delete: session only) |
+| `GET` | `/v2/usage` | `usage:read` |
+| `GET` / `POST` | `/v2/hello` | signature in the URL (the hosted hello document; not in the reference) |
+
+### Calls (legacy, deprecated: wrappers over `/v2`)
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/v1/calls` | Originate outbound call via ESL (CPS-limited) |
-| `GET` | `/v1/calls/{call_id}` | Get call status (active or completed CDR) |
-| `POST` | `/v1/calls/{call_id}/update` | Control live call (hangup, transfer) |
+| `POST` | `/v1/calls` | Queue an outbound call (answers at once) |
+| `GET` | `/v1/calls/{call_id}` | Call status from `pv_calls` |
+| `POST` | `/v1/calls/{call_id}/update` | hangup, redirect, dtmf, transfer |
+| `GET` | `/v1/calls/live` | UCaaS live-call view (not part of the public API) |
 
 ### SIP Trunks
 | Method | Path | Description |

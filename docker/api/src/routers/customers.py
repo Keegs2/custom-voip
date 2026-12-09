@@ -24,6 +24,7 @@ from typing import Optional
 from db import database as db
 from auth.dependencies import require_admin, get_customer_filter, clear_entitlement_cache
 from services.webhook_signing import generate_secret
+from pv import signing as pv_signing
 from services import ledger
 
 router = APIRouter()
@@ -292,55 +293,44 @@ async def get_balance(
 
 @router.get("/{customer_id}/webhook-secret")
 async def get_webhook_secret(customer_id: int, admin: dict = Depends(require_admin)):
-    """Return the customer's webhook signing secret (admin only).
-
-    Used by an operator to share the secret with the customer so they can verify
-    the `X-Revup-Signature` header on programmable-voice webhook callbacks.
-    """
-    result = await db.fetch_one(
-        "SELECT id, webhook_signing_secret FROM customers WHERE id = $1",
-        customer_id,
-    )
-    if not result:
-        raise HTTPException(status_code=404, detail="Customer not found")
-    secret = result["webhook_signing_secret"]
-    if not secret:
-        # Self-heal: a customer predating the migration backfill (should not
-        # happen on a fresh init) — mint and persist one now.
-        secret = generate_secret()
-        await db.execute(
-            "UPDATE customers SET webhook_signing_secret = $1, updated_at = NOW() WHERE id = $2",
-            secret, customer_id,
-        )
+    """The customer's webhook signing secrets (admin only), without the
+    values: a secret is shown once, when it is created. The customer manages
+    them in the portal (``/v2/signing-secrets``)."""
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        if await conn.fetchval("SELECT 1 FROM customers WHERE id = $1::int", customer_id) is None:
+            raise HTTPException(status_code=404, detail="Customer not found")
+        secrets = await pv_signing.list_secrets(conn, customer_id)
     return {
-        "customer_id": result["id"],
-        "webhook_signing_secret": secret,
-        "signature_header": "X-Revup-Signature",
+        "customer_id": customer_id,
+        "signing_secrets": secrets,
+        "signature_headers": [pv_signing.CRAG_SIGNATURE_HEADER,
+                              pv_signing.REVUP_SIGNATURE_HEADER],
     }
 
 
 @router.post("/{customer_id}/webhook-secret/rotate")
 async def rotate_webhook_secret(customer_id: int, admin: dict = Depends(require_admin)):
-    """Rotate (regenerate) the customer's webhook signing secret (admin only).
-
-    Returns the NEW secret. After rotation, callbacks are signed with the new
-    secret immediately — the customer must update their verifier in lockstep.
-    """
-    new_secret = generate_secret()
-    result = await db.fetch_one(
-        """
-        UPDATE customers SET webhook_signing_secret = $1, updated_at = NOW()
-        WHERE id = $2
-        RETURNING id, webhook_signing_secret
-        """,
-        new_secret, customer_id,
-    )
-    if not result:
+    """Add a webhook signing secret for the customer (admin only) and return
+    it, once. The previous secret stays valid until it is retired, so the
+    customer can switch their verifier without a gap. 409 when two secrets are
+    already active."""
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        try:
+            created = await pv_signing.create_secret(conn, customer_id)
+        except pv_signing.SecretRuleError as exc:
+            raise HTTPException(status_code=409,
+                                detail={"code": exc.code, "message": exc.message})
+    if created is None:
         raise HTTPException(status_code=404, detail="Customer not found")
+    secret = created.pop("secret")
     return {
-        "customer_id": result["id"],
-        "webhook_signing_secret": result["webhook_signing_secret"],
-        "signature_header": "X-Revup-Signature",
+        "customer_id": customer_id,
+        "webhook_signing_secret": secret,
+        "signing_secret": created,
+        "signature_headers": [pv_signing.CRAG_SIGNATURE_HEADER,
+                              pv_signing.REVUP_SIGNATURE_HEADER],
         "rotated": True,
     }
 

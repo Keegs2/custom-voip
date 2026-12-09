@@ -276,20 +276,41 @@ def test_inbound_router_has_no_redis_route_logic():
     assert "redis=DISABLED" in src, "inbound_router.lua lost its 'redis=DISABLED' marker"
 
 
-def test_trunk_and_api_outbound_still_load_redis_fail_open():
-    """CLAUDE.md: "trunk_outbound/api_outbound still load redis_client fail-open."
-    Confirms the contrast: the OTHER outbound scripts deliberately keep Redis.
-    (If this changes, the Redis-removal lesson's scope needs revisiting.)
+def test_trunk_outbound_still_loads_redis_fail_open():
+    """CLAUDE.md: "trunk_outbound still loads redis_client fail-open."
+    Confirms the contrast with inbound_router.lua: the trunk outbound script
+    deliberately keeps Redis. (If this changes, the Redis-removal lesson's scope
+    needs revisiting.)"""
+    src = _read(TRUNK_OUTBOUND_LUA)
+    assert 'load_module("redis_client")' in src, (
+        "trunk_outbound.lua no longer loads redis_client — the RCF-V1 lesson said "
+        "trunk outbound retains fail-open Redis"
+    )
 
-    api_outbound.lua was deleted in Phase 9 remediation; the live ESL-originate
-    outbound API handler is now outbound_api.lua, which must keep loading
-    redis_client fail-open via the loadfile() pattern."""
-    for path in (TRUNK_OUTBOUND_LUA, OUTBOUND_API_LUA):
-        src = _read(path)
-        assert 'load_module("redis_client")' in src, (
-            f"{path.name} no longer loads redis_client — the RCF-V1 lesson said "
-            f"trunk/api outbound retain fail-open Redis"
-        )
+
+def test_api_outbound_limits_fail_closed_without_redis():
+    """Programmable Voice foundation (docs/PV_FOUNDATION_CONTRACT.md K4, owner
+    decision 4): the leg of an API-placed call no longer relies on fail-open
+    Redis checks. outbound_api.lua reads the call from pv_fs_call and hands it to
+    the engine, which must keep every protection the Redis checks stood for,
+    failing CLOSED: the destination policy (incl. emergency numbers), the
+    concurrent-call limit and the maximum duration."""
+    entry = _read(OUTBOUND_API_LUA)
+    assert "redis" not in entry.lower(), "outbound_api.lua must not use fail-open Redis checks"
+    assert "lookup_pv_call" in entry, "outbound_api.lua must read the call from pv_fs_call"
+    assert 'mode = "rest"' in entry, "outbound_api.lua must hand the leg to the engine"
+    assert "bridge" not in entry.replace("-- ", ""), "outbound_api.lua must not bridge by itself"
+
+    engine = _read(OUTBOUND_API_LUA.parent / "handlers" / "api_voice.lua")
+    for marker, why in (
+        ("outbound_policy.check_destination", "destination policy on the API-placed leg"),
+        ("emergency_not_supported", "emergency numbers refused"),
+        ("hash pv pv_%d %d !USER_BUSY", "concurrent-call limit (mod_hash)"),
+        ("limits_unavailable", "limits fail closed when they cannot be read"),
+        ("sched_hangup +%d %s ALLOTTED_TIMEOUT", "maximum duration enforced by FreeSWITCH"),
+        ("insufficient_balance", "no time allowance -> refused"),
+    ):
+        assert marker in engine, f"api_voice.lua lost: {why}"
 
 
 # ---------------------------------------------------------------------------

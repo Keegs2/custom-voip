@@ -7,7 +7,7 @@
 -- 3. Lookup DID cascade: RCF -> API -> Trunk -> UCaaS extension (PostgreSQL)
 -- 4. Build a routing context (ctx) and dispatch to the matching handler:
 --      rcf   -> handlers/rcf.lua
---      api   -> handlers/api_voice.lua (TwiML engine, via session:execute lua)
+--      api   -> handlers/api_voice.lua (Programmable Voice engine)
 --      trunk -> handlers/trunk.lua
 --      ucaas -> handlers/ucaas.lua
 --    (Redis fraud/velocity/cache removed in RCF-V1 — see note below)
@@ -281,8 +281,6 @@ local customer_id = nil
 local forward_to = nil
 local traffic_grade = "standard"
 local ring_timeout = 30
-local voice_url = nil
-local fallback_url = nil
 local trunk_id = nil
 local pass_caller_id = true
 
@@ -340,27 +338,20 @@ local function lookup_rcf()
     return nil
 end
 
--- Try API DID lookup
+-- Programmable Voice number (pv_fs_number). The row is returned whether or not
+-- the number is enabled: a disabled number or an inactive account is refused
+-- by the engine (with a `refused` event), never passed on to another product.
 local function lookup_api_did()
-    if not db then return nil end
-
-    local api_did = db.lookup_api_did(normalized_did)
-    if api_did then
-        freeswitch.consoleLog("DEBUG", "[" .. uuid .. "] API DID hit\n")
+    if not (db and db.lookup_pv_number) then return nil end
+    local ok, row = pcall(db.lookup_pv_number, normalized_did)
+    if ok and type(row) == "table" then
+        freeswitch.consoleLog("DEBUG", "[" .. uuid .. "] Programmable Voice number hit\n")
         return {
             product_type = "api",
-            customer_id = tonumber(api_did.customer_id),
-            traffic_grade = api_did.traffic_grade or "standard",
-            cpm_limit = tonumber(api_did.cpm_limit) or 60,
-            daily_limit = tonumber(api_did.daily_limit) or 500,
-            voice_url = api_did.voice_url,
-            fallback_url = api_did.fallback_url,
-            -- Per-customer webhook signing secret (api_dids JOIN customers).
-            -- Empty string / nil means "unsigned" — the engine warns and POSTs unsigned.
-            webhook_signing_secret = api_did.webhook_signing_secret
+            customer_id = tonumber(row.customer_id),
+            pv_number = row,
         }
     end
-
     return nil
 end
 
@@ -509,9 +500,6 @@ forward_to = routing.forward_to
 traffic_grade = routing.traffic_grade or "standard"
 pass_caller_id = routing.pass_caller_id
 ring_timeout = routing.ring_timeout or 30
-voice_url = routing.voice_url
-fallback_url = routing.fallback_url
-local webhook_signing_secret = routing.webhook_signing_secret
 trunk_id = routing.trunk_id
 
 freeswitch.consoleLog("DEBUG", string.format(
@@ -646,51 +634,23 @@ elseif product_type == "rcf" then
     end
 
 elseif product_type == "api" then
-    -- API Calling - Execute webhook-driven voice control via handlers/api_voice.lua
-    -- API product routes via primary carrier (same as all products in 2-carrier model)
-    -- traffic_grade is used as a secondary factor for priority within the same trunk
-    freeswitch.consoleLog("INFO", string.format(
-        "[inbound_router] Routing via carrier_primary (product: api, traffic_grade: %s)\n",
-        traffic_grade
-    ))
-    set_var("carrier_gateway", "carrier_primary")
-
-    if voice_url then
-        set_var("voice_url", voice_url)
-        if fallback_url then
-            set_var("fallback_url", fallback_url)
+    -- Programmable Voice -> handlers/api_voice.lua. The engine answers the call
+    -- itself, and only when an instruction needs media.
+    set_var("lua_routed", "true")
+    local handler = load_handler("api_voice")
+    if handler then
+        local ok, err = pcall(handler, {
+            mode = "inbound",
+            number = routing.pv_number,
+            from = original_caller_number or caller_id_number,
+            to = normalized_did,
+        })
+        if not ok then
+            freeswitch.consoleLog("ERR", "[" .. uuid .. "] api_voice engine error: " .. tostring(err) .. "\n")
+            hangup("NORMAL_TEMPORARY_FAILURE")
         end
-        -- Pass the per-customer webhook signing secret to the TwiML engine so it
-        -- can add X-Revup-Signature to every outbound webhook POST/GET.
-        if webhook_signing_secret and webhook_signing_secret ~= "" then
-            set_var("webhook_signing_secret", webhook_signing_secret)
-        end
-        set_var("direction", "inbound")
-
-        -- Derive status_callback from voice_url base if not explicitly set
-        -- Convention: status callback at /status on the same host
-        local status_base = voice_url:match("^(https?://[^/]+)")
-        if status_base then
-            set_var("status_callback", status_base .. "/status")
-        end
-
-        freeswitch.consoleLog("INFO", string.format(
-            "[%s] API DID: handing off to voice_webhook engine, voice_url=%s\n",
-            uuid, voice_url
-        ))
-
-        -- Answer the call before handing off to the webhook engine
-        pcall(function()
-            session:answer()
-        end)
-
-        -- Execute the webhook engine script (handlers/api_voice.lua — the TwiML
-        -- engine; handles the full TwiML-compatible XML fetch/parse/execute loop)
-        pcall(function()
-            session:execute("lua", "handlers/api_voice.lua")
-        end)
     else
-        freeswitch.consoleLog("ERR", "[" .. uuid .. "] API DID has no voice_url configured — rejecting\n")
+        freeswitch.consoleLog("ERR", "[" .. uuid .. "] api_voice engine unavailable — rejecting\n")
         hangup("NORMAL_TEMPORARY_FAILURE")
     end
 

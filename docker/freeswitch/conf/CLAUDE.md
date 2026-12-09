@@ -56,7 +56,9 @@ Every configurable value follows the same pattern -- set a default, then overrid
 **TTS (Phase 7 — `<Say>` engine):**
 - `tts_engine` / `tts_default_voice` -- exec-set from `TTS_ENGINE`/`TTS_DEFAULT_VOICE`; defaults `tts_commandline` (Piper) / `slt`. NOTE: `handlers/api_voice.lua` reads the **env var** `TTS_ENGINE` directly (os.getenv), not this global — entrypoint.sh exports the same default so they agree. These globals are for parity/visibility. Set `TTS_ENGINE=flite` to fall back to flite. The engine config lives in `autoload_configs/tts_commandline.conf.xml` (`command` → `scripts/bin/piper_tts.sh ${file} ${rate} ${voice} ${text}`; mod_tts_commandline shell-quotes every token, so `${text}` is injection-safe). Piper renders 22050 Hz WAVs; mod_sndfile resamples to the call rate. See docker/freeswitch/CLAUDE.md "Piper neural TTS".
 
-**Recording/voicemail storage (Phase 4 — shared spool):**
+**mod_lua start-up scripts (`lua.conf.xml`):** `startup.lua`, and `pv_rec_upload.lua` (the Programmable Voice recording sweeper, runs for the life of the process).
+
+**Recording/voicemail storage (Phase 4 — shared spool; UCaaS — Programmable Voice recordings use the `PV_DIR` tmpfs instead):**
 - `recordings_dir=/media/spool/recordings` (was `/var/lib/freeswitch/recordings`). `voicemail.conf.xml` `storage-dir=/media/spool/voicemail/`. entrypoint.sh symlinks the in-image `/var/lib/freeswitch/{voicemail,recordings}` onto the spool. The API uploads both to object storage.
 
 **Codecs:**
@@ -251,7 +253,7 @@ Retries: 2 (with 2s delay)
 ```
 
 **Key settings:**
-- `cdr-leg=a` -- Only A-leg CDRs (B-leg is redundant for billing)
+- `log-b-leg=false` -- B-legs are not posted, except a leg that sets `force_process_cdr=true` (the `<Dial>` legs of the Programmable Voice engine, which are billed calls of their own)
 - `log-http-and-disk=true` -- Fallback to disk when HTTP POST fails
 - `log-dir=/var/log/freeswitch/json_cdr` -- Disk fallback path
 - All channel variables included (no filtering) -- API picks what it needs
@@ -261,7 +263,7 @@ Retries: 2 (with 2s delay)
 
 ## Dialplan Structure (`conf/dialplan/public.xml`)
 
-Single file containing three contexts:
+Single file containing four contexts:
 
 ### Context: `default` (registered users + UCaaS local features)
 
@@ -289,13 +291,10 @@ Primary context. Processing order:
 
 2. **Special numbers**: 9196 (echo), 9195 (delay echo), 9198 (tone), 9197 (milliwatt)
 
-   **NOTE — no outbound-API extensions here:** The former `outbound_api` and
-   `api_product_type` extensions (which ran the now-deleted `api_outbound.lua`)
-   were DEAD and were removed in the Phase 9 remediation. ESL-originated API
-   outbound calls do NOT enter the public dialplan via an extension — the API
-   originates `...loopback/<dest>/default &lua(outbound_api.lua)`, applying
-   `outbound_api.lua` directly to the A-leg. See
-   `scripts/CLAUDE.md` → "outbound_api.lua".
+   **NOTE — no outbound-API extensions here:** an API-placed call does not
+   enter the dialplan: the API originates
+   `sofia/external/<to>@<sbc> &lua(outbound_api.lua)` and the script runs on the
+   answered leg (`docs/PV_ENGINE.md` §2).
 
 3. **Trunk outbound from Kamailio**: first condition `${acl(${network_addr} trusted)}` must be `true` (the request came from the SBC), then `sip_h_X-Trunk-ID` regex `^\s*\d+\s*$`. Copies X-Trunk-ID, X-Customer-ID, X-Max-Channels to channel variables. Runs `trunk_outbound.lua`. (The header-debug extension, the legacy `trunk_id`-variable extension and `local_extension_public` were removed.)
 
@@ -308,6 +307,13 @@ Primary context. Processing order:
 9. **Catchall**: Everything unmatched -> 404
 
 (Emergency 911/933 is the FIRST extension of this context, see `emergency.lua`.)
+
+### Context: `pv_control` (Programmable Voice live commands)
+
+One extension, `pv_reenter` -> `pv_reenter.lua`, and a catch-all that hangs up.
+Entered only by `uuid_transfer <uuid> pv_reenter XML pv_control` from the API
+over the Event Socket; no SIP profile and no other context routes here. The
+engine also refuses a channel whose `pv_call_sid` is not its own.
 
 ### Context: `features`
 

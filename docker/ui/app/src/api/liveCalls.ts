@@ -15,7 +15,7 @@ export async function listLiveCalls(): Promise<LiveCallsResponse> {
   };
 }
 
-/** POST /calls/{uuid}/update — in-dialog control (hangup/transfer/redirect/dtmf). */
+/** POST /calls/{uuid}/update — in-dialog control (hangup / transfer / dtmf). Fails with an HTTP error. */
 export async function updateCall(
   uuid: string,
   body: CallUpdateRequest,

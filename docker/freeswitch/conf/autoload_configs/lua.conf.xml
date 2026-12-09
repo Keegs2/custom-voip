@@ -32,6 +32,9 @@
     <!-- Runs once when FreeSWITCH starts -->
     <!-- Used to initialize connections, load config, etc. -->
     <param name="startup-script" value="startup.lua"/>
+    <!-- Uploads Programmable Voice recordings still waiting in the tmpfs queue
+         (lib/pv_rec.lua). Runs for the life of the process, one pass a minute. -->
+    <param name="startup-script" value="pv_rec_upload.lua"/>
 
   </settings>
 

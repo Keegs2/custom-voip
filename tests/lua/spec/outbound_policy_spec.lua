@@ -73,6 +73,23 @@ describe("outbound_policy.check_destination", function()
         assert.is_false(P.check_destination("4115550100", { intl_enabled = true }).ok)
     end)
 
+    it("never allows an emergency or service short code, in any spelling", function()
+        for _, n in ipairs({ "911", "+911", "1911", "+1911", "933", "211", "311", "411", "511",
+                             "611", "711", "811", "988", "+1988" }) do
+            assert.is_true(P.is_emergency(n))
+            for _, opts in ipairs({ {}, { intl_enabled = true }, { intl_enabled = true, allow_non_nanp = true } }) do
+                local d = P.check_destination(n, opts)
+                assert.is_false(d.ok)
+                assert.are.equal("emergency_number", d.reason)
+            end
+        end
+        for _, n in ipairs({ "2125550142", "+12125550142", "9112", "111", "011", "9", "", "91 1", "+442071234567" }) do
+            assert.is_false(P.is_emergency(n))
+        end
+        assert.is_false(P.is_emergency(nil))
+        assert.is_false(P.is_emergency(911))
+    end)
+
     it("is NANP-only unless the caller opts in to non-NANP (and international is on)", function()
         assert.are.equal("not_nanp", P.check_destination("+442071234567", { intl_enabled = true }).reason)
         assert.are.equal("international_not_enabled",

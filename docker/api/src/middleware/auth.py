@@ -2,6 +2,11 @@
 JWT Authentication Middleware.
 Intercepts all requests (except exempt paths), validates the Bearer token,
 and attaches decoded claims to request.state.user for downstream dependencies.
+
+Only a portal SESSION token is a credential here. An API key of the public
+API (docs/PV_FOUNDATION_CONTRACT.md K6) is not a session token and is
+answered 401 on every route this middleware guards: a machine credential
+reaches the ``/v2`` application and nothing else.
 """
 import logging
 import re
@@ -40,6 +45,12 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
 
         # Exempt static paths
         if path in EXEMPT_PATHS:
+            return await call_next(request)
+
+        # The public API is an application of its own, mounted at /v2. It
+        # authenticates every request itself (pv.gateway: API key, HTTP Basic
+        # or the portal session) and answers in its own error envelope.
+        if path == "/v2" or path.startswith("/v2/"):
             return await call_next(request)
 
         # FreeSWITCH mod_xml_curl endpoints carry no JWT. The directory

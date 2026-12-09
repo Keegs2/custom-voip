@@ -11,7 +11,6 @@ local M = {}
 
 -- Build a db_client mock. `cfg` controls the canned responses:
 --   cfg.rcf            : table returned by lookup_rcf (or nil)
---   cfg.api_did        : table returned by lookup_api_did (or nil)
 --   cfg.trunk_did      : table returned by lookup_trunk_did (or nil)
 --   cfg.extension_did  : table returned by lookup_extension_did (or nil)
 --   cfg.endpoint_ips   : array returned by get_trunk_endpoint_ips
@@ -26,9 +25,57 @@ function M.new_db(cfg)
         return cfg.rcf
     end
 
-    function db.lookup_api_did(did)
-        cfg.last_api_did = did
-        return cfg.api_did
+    -- Programmable Voice (contract K2). Every function returns (value, answered).
+    --   cfg.pv_number            : pv_fs_number row (or nil)
+    --   cfg.pv_call              : pv_fs_call row (or nil)
+    --   cfg.pv_commands          : queue of { id=, command=, args=<JSON text> }
+    --   cfg.pv_secrets           : signing secrets, newest first (default none)
+    --   cfg.pv_call_seconds      : number, or function(customer_id, destination)
+    --   cfg.pv_inbound_seconds   : number
+    --   cfg.pv_unavailable       : table of function names that cannot be asked
+    local function pv_down(name)
+        return type(cfg.pv_unavailable) == "table" and cfg.pv_unavailable[name] == true
+    end
+
+    function db.lookup_pv_number(did)
+        cfg.last_pv_did = did
+        if pv_down("lookup_pv_number") then return nil, false end
+        return cfg.pv_number, true
+    end
+
+    function db.lookup_pv_call(call_uuid)
+        cfg.last_pv_call_uuid = call_uuid
+        if pv_down("lookup_pv_call") then return nil, false end
+        return cfg.pv_call, true
+    end
+
+    function db.pv_take_command(call_uuid)
+        cfg.last_command_uuid = call_uuid
+        if pv_down("pv_take_command") then return nil, false end
+        return table.remove(cfg.pv_commands or {}, 1), true
+    end
+
+    function db.pv_signing_secrets(customer_id)
+        cfg.last_secrets_customer = customer_id
+        if pv_down("pv_signing_secrets") then return nil, false end
+        return cfg.pv_secrets or {}, true
+    end
+
+    function db.pv_max_call_seconds(customer_id, destination)
+        cfg.last_call_seconds = { customer_id = customer_id, destination = destination }
+        if pv_down("pv_max_call_seconds") then return nil, false end
+        local v = cfg.pv_call_seconds
+        if type(v) == "function" then v = v(customer_id, destination) end
+        if v == nil then v = 3600 end
+        return v, true
+    end
+
+    function db.pv_max_inbound_seconds(customer_id)
+        cfg.last_inbound_seconds_customer = customer_id
+        if pv_down("pv_max_inbound_seconds") then return nil, false end
+        local v = cfg.pv_inbound_seconds
+        if v == nil then v = 3600 end
+        return v, true
     end
 
     function db.lookup_trunk_did(did)

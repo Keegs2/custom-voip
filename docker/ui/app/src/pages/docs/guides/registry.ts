@@ -8,7 +8,8 @@
  *
  * Pure data (no JSX) so it stays a plain module — icons are lucide *component
  * references*. Full guide CONTENT lives in the per-product modules alongside
- * this file (rcf.tsx, programmableVoice.tsx, …).
+ * this file (rcf.tsx, sipTrunking.tsx, …); Programmable Voice has its own set of
+ * pages in ../programmable-voice/.
  */
 
 import {

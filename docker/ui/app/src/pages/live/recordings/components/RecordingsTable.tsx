@@ -4,6 +4,7 @@
  * (`RecordingAudio`, which mints a short-lived stream token on click).
  */
 
+import { getRecordingPlayback } from '../../../../api/recordings';
 import type { Recording } from '../../../../types/recording';
 import { GlassChip } from '../../../../components/glass/GlassCard';
 import { GLASS } from '../../../../components/glass/glass';
@@ -39,7 +40,7 @@ export function RecordingsTable({ recordings }: { recordings: Recording[] }) {
             <td style={{ ...td, fontFamily: MONO, color: GLASS.textMuted }}>{fmtDurationMs(r.duration_ms)}</td>
             <td style={tdMono} title={id}>{truncId(id)}</td>
             <td style={td}>
-              <RecordingAudio recordingId={r.id} downloadName={`recording-${r.recording_uuid}.wav`} />
+              <RecordingAudio loadPlayback={() => getRecordingPlayback(r.id)} downloadName={`recording-${r.recording_uuid}.wav`} />
             </td>
           </tr>
         );

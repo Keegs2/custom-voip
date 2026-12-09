@@ -27,11 +27,16 @@ tests/lua/
     outbound_policy_spec.lua  -- lib/outbound_policy: destination policy, caller-ID rule
                                  (contract C1), default_outbound decision helper, meeting-room
                                  join decision; plus default_outbound.lua end to end
-    remediation_spec.lua      -- script-level: api_voice.lua driven with canned TwiML (Say /
-                                 Play / Gather / Dial / Sip / Client / Stream, callerId
-                                 ownership, X-Ingest-Secret scope), ucaas.lua (no proxy_media,
+    remediation_spec.lua      -- script-level: ucaas.lua (no proxy_media,
                                  ring-plan targets), lookup_user_did.lua, conference_join.lua,
                                  emergency.lua (SANDBOX_BLOCK_911), A-leg session timer
+    pv_sign_spec.lua          -- lib/pv_sign against tests/fixtures/pv_signature_vectors.json (K5)
+    pv_net_spec.lua           -- lib/pv_net: URL rule, resolve-and-pin, the curl configuration
+    pv_lib_spec.lua           -- lib/json encode, lib/pv_event, lib/pv_rec (queue, claim, expiry)
+    pv_engine_spec.lua        -- handlers/api_voice.lua through inbound_router.lua /
+                                 outbound_api.lua / pv_reenter.lua (contract K9 items 1-15)
+  pv_harness.lua          -- drives the Programmable Voice engine: scripted curl / getent /
+                             stat answers, in-memory files, decoded pv::event list
   busted_shim.lua         -- minimal busted API so specs run under plain `lua`
   run.lua                 -- standalone runner (used when busted isn't installed)
   .busted                 -- config for real busted
@@ -66,9 +71,10 @@ deterministically (all bridge attempts run). The script executes top-to-bottom;
 tests then assert on the recorder (`rec.bridges`, `rec.set_map`, `rec.exports`,
 `rec.hangups`).
 
-`opts.globals` adds or replaces globals for one run. `remediation_spec.lua` uses
-it to swap `io.popen`, so the TwiML engine's `curl` call returns a canned
-document and the command line it built can be inspected (no network involved).
+`opts.globals` adds or replaces globals for one run and `opts.os` replaces
+individual `os` functions. `pv_harness.lua` uses both to give the Programmable
+Voice engine an `io` and `os.remove` / `os.rename` over in-memory files, so its
+`curl` and `getent` calls are answered by the spec (no network, no file system).
 
 A new spec file must be added to the list in `run.lua` (the fallback runner
 does not glob).

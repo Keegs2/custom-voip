@@ -9,6 +9,11 @@ detail, so a non-admin must only ever see their OWN customer's CDRs:
   - get_cdr folds the tenant predicate into the lookup so a cross-tenant uuid 404s
     (indistinguishable from missing — existence is not leaked).
   - rate_cdr is admin-only (manual re-rating is an operator action).
+
+Programmable Voice (docs/PV_FOUNDATION_CONTRACT.md K8): a ``product_type=api``
+leg is rated automatically when its CDR is ingested (``pv.rating``), and the
+customer of such a call sees its price (``services/tenant_redaction.py``).
+``GET /cdrs/unrated`` lists the legs that could not be rated, for an admin.
 The INGEST side (ingest_cdr / bulk) is unchanged: it stays auth-exempt (FreeSWITCH
 has no JWT) and ALWAYS returns 200 to prevent mod_json_cdr retry storms.
 """
@@ -19,6 +24,7 @@ from db import database as db
 from auth.dependencies import get_customer_filter, require_admin
 from auth.ingest import ingest_secret_ok, ingest_auth_error
 from services import tenant_redaction as tr
+from pv import rating as pv_rating
 import logging
 import re
 
@@ -516,7 +522,23 @@ async def _process_cdr_body(body: dict) -> dict:
             sbc_id,                 # $49 sbc_id (str | None)
         )
 
-        if result and "INSERT 0 0" in result:
+        duplicate = bool(result and "INSERT 0 0" in result)
+
+        # Programmable Voice legs are closed and rated here, exactly once. A
+        # repeated CDR goes through the same step, so a leg whose first
+        # attempt failed is rated when the CDR is posted again.
+        if product_type == "api":
+            await _finalize_pv_leg({
+                "uuid": str(call_uuid), "customer_id": int(customer_id),
+                "direction": direction, "caller_id": caller_id,
+                "destination": str(destination), "start_time": start_time,
+                "answer_time": answer_time, "end_time": end_time,
+                "duration_seconds": duration_sec, "billsec": billsec,
+                "hangup_cause": hangup_cause, "sip_code": sip_code,
+                "node": freeswitch_node, "variables": variables,
+            })
+
+        if duplicate:
             logger.info("CDR ingest: duplicate skipped uuid=%s", call_uuid)
             return {"status": "duplicate", "uuid": call_uuid}
 
@@ -531,6 +553,20 @@ async def _process_cdr_body(body: dict) -> dict:
     except Exception:
         logger.exception("CDR ingest: unexpected error processing CDR")
         return {"status": "error", "detail": "internal processing error"}
+
+
+async def _finalize_pv_leg(cdr: dict) -> None:
+    """Close and rate one Programmable Voice leg in one transaction. Never
+    raises: the ingest always answers 200, and a leg left unrated is listed by
+    ``GET /cdrs/unrated``."""
+    try:
+        pool = await db.get_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await pv_rating.finalize_call_from_cdr(conn, cdr)
+    except Exception:
+        logger.exception("CDR ingest: could not finalise Programmable Voice leg uuid=%s",
+                         cdr.get("uuid"))
 
 
 @router.post("/ingest")
@@ -756,7 +792,7 @@ async def query_cdrs(
     # C6 tenant redaction, SQL layer: a tenant query does not even read the
     # rating / routing / infrastructure columns.
     is_tenant = customer_filter is not None
-    columns = tr.tenant_cdr_columns(_CDR_LIST_COLUMNS) if is_tenant else _CDR_LIST_COLUMNS
+    columns = tr.tenant_cdr_select(_CDR_LIST_COLUMNS) if is_tenant else _CDR_LIST_COLUMNS
     query = f"""
         SELECT {", ".join(columns)}
         FROM cdrs
@@ -895,6 +931,36 @@ async def cdr_summary(
     return {"summary": [dict(r) for r in results], "group_by": group_by}
 
 
+@router.get("/unrated")
+async def unrated_pv_cdrs(
+    days: int = Query(default=7, ge=1, le=90),
+    limit: int = Query(default=200, ge=1, le=1000),
+    admin: dict = Depends(require_admin),
+):
+    """Programmable Voice legs that are not rated (admin only): an answered
+    leg whose destination has no rate, or one whose rating step failed. Add
+    the rate, then ``POST /cdrs/{uuid}/rate``. Bounded to the last ``days``."""
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = await db.fetch_all(
+        """
+        SELECT uuid, customer_id, direction, caller_id, destination,
+               start_time, end_time, billable_ms, hangup_cause
+        FROM cdrs
+        WHERE start_time >= $1::timestamptz
+          AND rated_at IS NULL AND product_type = 'api'
+        ORDER BY start_time DESC
+        LIMIT $2::int
+        """,
+        since, limit,
+    )
+    unrated = []
+    for r in rows:
+        cdr = dict(r)
+        cdr["answered_seconds"] = (cdr.pop("billable_ms") or 0) / 1000
+        unrated.append(cdr)
+    return {"unrated": unrated, "count": len(unrated), "days": days}
+
+
 @router.get("/{cdr_uuid}")
 async def get_cdr(
     cdr_uuid: str,
@@ -907,7 +973,7 @@ async def get_cdr(
     CDR existence is never leaked cross-tenant. Admins (NULL filter) see any CDR.
     """
     is_tenant = customer_filter is not None
-    columns = tr.tenant_cdr_columns(_CDR_DETAIL_COLUMNS) if is_tenant else _CDR_DETAIL_COLUMNS
+    columns = tr.tenant_cdr_select(_CDR_DETAIL_COLUMNS) if is_tenant else _CDR_DETAIL_COLUMNS
     result = await db.fetch_one(
         f"""
         SELECT {", ".join(columns)}
@@ -926,7 +992,7 @@ async def get_cdr(
                 "jitter_avg_ms", "packet_loss_pct", "r_factor",
                 "rtp_audio_in_jitter_burst_rate", "rtp_audio_in_jitter_loss_rate",
                 "rtp_audio_in_mean_interval", "rate_per_min", "total_cost",
-                "carrier_cost", "margin"):
+                "carrier_cost", "margin", "price", "price_per_minute"):
         if cdr.get(key) is not None:
             cdr[key] = float(cdr[key])
     return tr.redact_cdr_row(cdr) if is_tenant else cdr

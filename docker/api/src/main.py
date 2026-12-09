@@ -152,10 +152,20 @@ async def lifespan(app: FastAPI):
     bots_worker.start()
     logger.info("Build-a-Bot worker started")
 
+    # Programmable Voice (docs/PV_FOUNDATION_CONTRACT.md): the call-event
+    # consumer and the dispatcher that places queued calls, then the callback
+    # delivery worker. Never blocks startup.
+    from pv import delivery as pv_delivery, worker as pv_worker
+    await pv_worker.start()
+    await pv_delivery.start()
+    logger.info("Programmable Voice workers started")
+
     yield
 
     # Cleanup
     logger.info("Shutting down...")
+    await pv_delivery.stop()
+    await pv_worker.stop()
     await bots_worker.stop()
     await payphone_service.close_client()
     presence_task.cancel()
@@ -183,6 +193,10 @@ app = FastAPI(
     default_response_class=ORJSONResponse,  # 10x faster JSON serialization
     docs_url=None,    # Disabled — served via custom dark-themed route below
     redoc_url=None,   # Disabled — served via custom dark-themed route below
+    # The portal's routes (/v1 and unprefixed, admin routes included) are not
+    # documented publicly. /openapi.json below serves the public API's
+    # document instead; app.openapi() still describes every route for tests.
+    openapi_url=None,
 )
 
 # Docs toggle — set ENABLE_DOCS=false in production to disable Swagger UI / ReDoc
@@ -342,6 +356,19 @@ _mount(payphone.router, "/payphone", "Payphone", WRITER)
 # middleware; the directory authenticates with HTTP Basic = ingest secret).
 # Always returns HTTP 200 so mod_xml_curl never logs a per-call HTTP error.
 app.include_router(freeswitch.router, prefix="/freeswitch", tags=["FreeSWITCH"])
+
+
+# The public API (docs/PV_FOUNDATION_CONTRACT.md K6): its own application,
+# with its own authentication (API keys), conventions and OpenAPI document.
+from pv.app import MOUNT_PATH as PV_MOUNT_PATH, app as pv_app  # noqa: E402
+
+app.mount(PV_MOUNT_PATH, pv_app)
+
+
+@app.get("/openapi.json", include_in_schema=False)
+async def public_openapi():
+    """The public reference: the /v2 routes and nothing else."""
+    return pv_app.openapi()
 
 
 @app.get("/")

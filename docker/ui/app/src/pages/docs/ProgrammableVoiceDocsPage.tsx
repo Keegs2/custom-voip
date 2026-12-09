@@ -1,12 +1,42 @@
 /**
- * Programmable Voice — public product guide (route `/docs/programmable-voice`;
- * `/docs/api` redirects here). Content lives in `guides/programmableVoice.tsx`.
- * Public (outside RequireAuth), inside AppLayout — no top padding.
+ * Programmable Voice documentation (public, inside AppLayout): the guide at
+ * `/docs/programmable-voice` and its pages under it (`api`, `instructions`,
+ * `webhooks`, `limits`, `errors`, `reference`). The page is chosen from the
+ * address, so one route (`docs/programmable-voice/*`) serves them all.
+ *
+ * `/docs/programmable-voice/errors#<code>` is what every `/v2` error links to
+ * (`doc_url`); see `programmable-voice/nav.ts`.
  */
 
-import { ProductGuide } from './components/ProductGuide';
-import { programmableVoiceGuide } from './guides/programmableVoice';
+import type { ReactElement } from 'react';
+import { useLocation } from 'react-router-dom';
+import { PvDocsShell } from './programmable-voice/PvDocsShell';
+import { pvDocsPageFor, type PvDocsPageId } from './programmable-voice/nav';
+import { GuidePage } from './programmable-voice/GuidePage';
+import { ApiPage } from './programmable-voice/ApiPage';
+import { InstructionsPage } from './programmable-voice/InstructionsPage';
+import { WebhooksPage } from './programmable-voice/WebhooksPage';
+import { LimitsPage } from './programmable-voice/LimitsPage';
+import { ErrorsPage } from './programmable-voice/ErrorsPage';
+import { ReferencePage } from './programmable-voice/ReferencePage';
+
+const PAGES: Record<PvDocsPageId, () => ReactElement> = {
+  guide: GuidePage,
+  api: ApiPage,
+  instructions: InstructionsPage,
+  webhooks: WebhooksPage,
+  limits: LimitsPage,
+  errors: ErrorsPage,
+  reference: ReferencePage,
+};
 
 export function ProgrammableVoiceDocsPage() {
-  return <ProductGuide data={programmableVoiceGuide} />;
+  const { pathname } = useLocation();
+  const page = pvDocsPageFor(pathname);
+  const Page = PAGES[page.id];
+  return (
+    <PvDocsShell page={page}>
+      <Page />
+    </PvDocsShell>
+  );
 }

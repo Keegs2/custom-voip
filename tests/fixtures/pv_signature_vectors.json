@@ -1,0 +1,225 @@
+{
+  "scheme": {
+    "X-Crag-Signature": "t=<unix seconds>,v1=<hex>[,v1=<hex>]; each v1 = lower-case hex HMAC-SHA256(secret, \"<t>.\" + payload), one per unretired secret in the order given by `secrets` (newest first). payload = the exact request body bytes for POST (`body`, also given as `body_hex`), and the exact request URL as sent (`url`) for GET. The secret is used as its UTF-8 bytes (it is not hex-decoded). No space after the commas.",
+    "X-Revup-Signature": "Unchanged legacy scheme (docs/WEBHOOK_SIGNING.md), computed with secrets[0] (the newest): base64(HMAC-SHA256(secret, signing_string)). POST: signing_string = url + for each key of `params` sorted bytewise: key + value (decoded values, no separators). GET: signing_string = url as sent.",
+    "notes": "`params` are the decoded form fields of `body` (empty for GET, where the fields travel in `url`). `signed_payload_hex` is the exact byte string fed to the HMAC for X-Crag-Signature. The signer never re-encodes `body` or `url`; it signs the bytes it sends."
+  },
+  "vectors": [
+    {
+      "name": "post_status_callback_one_secret",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "t": 1765238400,
+      "method": "POST",
+      "url": "https://example.com/hooks/status",
+      "params": {
+        "CallSid": "CA0123456789abcdef0123456789abcdef",
+        "AccountSid": "ACexampleaccountsidexample00000000",
+        "From": "+16175550100",
+        "To": "+16175550199",
+        "CallStatus": "completed"
+      },
+      "body": "CallSid=CA0123456789abcdef0123456789abcdef&AccountSid=ACexampleaccountsidexample00000000&From=%2B16175550100&To=%2B16175550199&CallStatus=completed",
+      "body_hex": "43616c6c5369643d43413031323334353637383961626364656630313233343536373839616263646566264163636f756e745369643d41436578616d706c656163636f756e747369646578616d706c6530303030303030302646726f6d3d253242313631373535353031303026546f3d25324231363137353535303139392643616c6c5374617475733d636f6d706c65746564",
+      "signed_payload_hex": "313736353233383430302e43616c6c5369643d43413031323334353637383961626364656630313233343536373839616263646566264163636f756e745369643d41436578616d706c656163636f756e747369646578616d706c6530303030303030302646726f6d3d253242313631373535353031303026546f3d25324231363137353535303139392643616c6c5374617475733d636f6d706c65746564",
+      "expected": {
+        "X-Revup-Signature": "Sm8zlqF+k33rg8yJ6NNZHMy6pfqyhSR1ZZE62+jzP4M=",
+        "X-Crag-Signature": "t=1765238400,v1=697bc30bca25fb6c0ff73adb19d54245001512a7aefb4875713479b264b1ea57"
+      }
+    },
+    {
+      "name": "post_two_secrets_rotation",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0"
+      ],
+      "t": 1765238400,
+      "method": "POST",
+      "url": "https://example.com/hooks/status",
+      "params": {
+        "CallSid": "CA0123456789abcdef0123456789abcdef",
+        "CallStatus": "ringing"
+      },
+      "body": "CallSid=CA0123456789abcdef0123456789abcdef&CallStatus=ringing",
+      "body_hex": "43616c6c5369643d434130313233343536373839616263646566303132333435363738396162636465662643616c6c5374617475733d72696e67696e67",
+      "signed_payload_hex": "313736353233383430302e43616c6c5369643d434130313233343536373839616263646566303132333435363738396162636465662643616c6c5374617475733d72696e67696e67",
+      "expected": {
+        "X-Revup-Signature": "inLsryTTFzs6A7T+9Zrbz839d4OB44YIuFtGtd1whuM=",
+        "X-Crag-Signature": "t=1765238400,v1=b406a9d91c4cd80d1757eb08516e77866e9968d4d46127c9c60d44b3c302b0db,v1=919eec486ad6f95ecc0675747ca50a469033b020d42beff86ee907134e66e8df"
+      }
+    },
+    {
+      "name": "get_with_query",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "t": 1765238401,
+      "method": "GET",
+      "url": "https://example.com/voice?CallSid=CA0123456789abcdef0123456789abcdef&From=%2B16175550100&To=%2B16175550199",
+      "params": {},
+      "body": "",
+      "body_hex": "",
+      "signed_payload_hex": "313736353233383430312e68747470733a2f2f6578616d706c652e636f6d2f766f6963653f43616c6c5369643d434130313233343536373839616263646566303132333435363738396162636465662646726f6d3d253242313631373535353031303026546f3d2532423136313735353530313939",
+      "expected": {
+        "X-Revup-Signature": "nLlfG9FmTOIvsIKsS8HlMV6pX8ZnwCyKXIpRaddCNIM=",
+        "X-Crag-Signature": "t=1765238401,v1=9eb11b07f33fa990fb5bc873b0c9003077dcec02e088b7fb2c6b97b8e4084d91"
+      }
+    },
+    {
+      "name": "get_two_secrets",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0"
+      ],
+      "t": 1765238402,
+      "method": "GET",
+      "url": "https://example.com/voice?CallStatus=in-progress",
+      "params": {},
+      "body": "",
+      "body_hex": "",
+      "signed_payload_hex": "313736353233383430322e68747470733a2f2f6578616d706c652e636f6d2f766f6963653f43616c6c5374617475733d696e2d70726f6772657373",
+      "expected": {
+        "X-Revup-Signature": "XGp134BOZFl/eGeQ4hW2tMKX2R1SiBFWo1IUS2EqyFA=",
+        "X-Crag-Signature": "t=1765238402,v1=acc3c58ad3895853858e99bee40f01243560b66c209fcb34d0acdf2b1274ab96,v1=4c19472142e93a9b1017bda49ccf135e6ccfff13ddf059bd95b277fd0e9c0af8"
+      }
+    },
+    {
+      "name": "post_empty_body",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "t": 1765238403,
+      "method": "POST",
+      "url": "https://example.com/voice",
+      "params": {},
+      "body": "",
+      "body_hex": "",
+      "signed_payload_hex": "313736353233383430332e",
+      "expected": {
+        "X-Revup-Signature": "RClVUJ9V5LOvqGrIH2K2rIwRmwWBOAMgJs4BhnDZFCo=",
+        "X-Crag-Signature": "t=1765238403,v1=92505a4e64766be0c50e06816b817c8989c938d366349e4921aad490019c2941"
+      }
+    },
+    {
+      "name": "post_non_ascii_percent_encoded",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "t": 1765238404,
+      "method": "POST",
+      "url": "https://example.com/gather",
+      "params": {
+        "CallerName": "José Müller 日本",
+        "Digits": "42"
+      },
+      "body": "CallerName=Jos%C3%A9+M%C3%BCller+%E6%97%A5%E6%9C%AC&Digits=42",
+      "body_hex": "43616c6c65724e616d653d4a6f732543332541392b4d2543332542436c6c65722b254536253937254135254536253943254143264469676974733d3432",
+      "signed_payload_hex": "313736353233383430342e43616c6c65724e616d653d4a6f732543332541392b4d2543332542436c6c65722b254536253937254135254536253943254143264469676974733d3432",
+      "expected": {
+        "X-Revup-Signature": "y8HiFMVvheatvOoG69ZzHQoSRbuKIRXt2jRYcCiZ/8w=",
+        "X-Crag-Signature": "t=1765238404,v1=97f33991a22f3597bf0134895b638e4ba1bbe0d33f80d345fa1dc6b7cb1f3d77"
+      }
+    },
+    {
+      "name": "post_non_ascii_raw_utf8_body",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "t": 1765238405,
+      "method": "POST",
+      "url": "https://example.com/gather",
+      "params": {
+        "CallerName": "José Müller 日本"
+      },
+      "body": "CallerName=José Müller 日本",
+      "body_hex": "43616c6c65724e616d653d4a6f73c3a9204dc3bc6c6c657220e697a5e69cac",
+      "signed_payload_hex": "313736353233383430352e43616c6c65724e616d653d4a6f73c3a9204dc3bc6c6c657220e697a5e69cac",
+      "expected": {
+        "X-Revup-Signature": "U2fTrn7yJEp+r9AojPxI+eSJ3LZ9qcy7wU25qVP1QyY=",
+        "X-Crag-Signature": "t=1765238405,v1=427332f15126d768a29e1cfee1d52b02f4074b0f0cab7f98cca3c5cefcf8b6c5"
+      }
+    },
+    {
+      "name": "post_ampersand_equals_in_values",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0"
+      ],
+      "t": 1765238406,
+      "method": "POST",
+      "url": "https://example.com/hooks/status?tenant=a&x=1",
+      "params": {
+        "Note": "a=b&c=d",
+        "Digits": "1*2#",
+        "Empty": ""
+      },
+      "body": "Note=a%3Db%26c%3Dd&Digits=1%2A2%23&Empty=",
+      "body_hex": "4e6f74653d61253344622532366325334464264469676974733d312532413225323326456d7074793d",
+      "signed_payload_hex": "313736353233383430362e4e6f74653d61253344622532366325334464264469676974733d312532413225323326456d7074793d",
+      "expected": {
+        "X-Revup-Signature": "+TX7NyDS0VNQA8Hvyj5OmkABYLpOiSeUX3Xwn9v/mOE=",
+        "X-Crag-Signature": "t=1765238406,v1=c4578f6dac5aa032e35123d57e9b842505250bd9c85c0edf35b30b10d54e1181,v1=fafd5757c7696c315dcbf4d7d1dc3f16687eb51dd399b460fa97ff66d71c6142"
+      }
+    },
+    {
+      "name": "get_ampersand_equals_in_values",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "t": 1765238407,
+      "method": "GET",
+      "url": "https://example.com/voice?Note=a%3Db%26c%3Dd&Empty=",
+      "params": {},
+      "body": "",
+      "body_hex": "",
+      "signed_payload_hex": "313736353233383430372e68747470733a2f2f6578616d706c652e636f6d2f766f6963653f4e6f74653d6125334462253236632533446426456d7074793d",
+      "expected": {
+        "X-Revup-Signature": "LgOEtgu+X14zGYIMl/sEGD4EH9962yn0rXpCYg8WV5I=",
+        "X-Crag-Signature": "t=1765238407,v1=9af10216f8ddf90fe07370a1f8091632753ab9ff4607c3adbd1d0433828f2d43"
+      }
+    },
+    {
+      "name": "post_key_sort_is_bytewise",
+      "secrets": [
+        "3f6c1d0a9b8e7f605142332415069788a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      ],
+      "t": 1765238408,
+      "method": "POST",
+      "url": "https://example.com/voice",
+      "params": {
+        "to": "+16175550199",
+        "To": "+16175550100",
+        "CallSid": "CA0123456789abcdef0123456789abcdef",
+        "Callsid": "x"
+      },
+      "body": "to=%2B16175550199&To=%2B16175550100&CallSid=CA0123456789abcdef0123456789abcdef&Callsid=x",
+      "body_hex": "746f3d253242313631373535353031393926546f3d25324231363137353535303130302643616c6c5369643d434130313233343536373839616263646566303132333435363738396162636465662643616c6c7369643d78",
+      "signed_payload_hex": "313736353233383430382e746f3d253242313631373535353031393926546f3d25324231363137353535303130302643616c6c5369643d434130313233343536373839616263646566303132333435363738396162636465662643616c6c7369643d78",
+      "expected": {
+        "X-Revup-Signature": "0Qd6lCjl9m9Wmwc1D0s9Ib/WnpZuJMAA+in2r39HsyU=",
+        "X-Crag-Signature": "t=1765238408,v1=9443db6135a10dd27105c8f948cbeb10143bcba74c1987bba890deb37e2e919f"
+      }
+    },
+    {
+      "name": "post_short_secret_legacy_known_answer",
+      "secrets": [
+        "testsecret"
+      ],
+      "t": 0,
+      "method": "POST",
+      "url": "https://example.com/voice",
+      "params": {
+        "From": "+15551234",
+        "To": "+15555678"
+      },
+      "body": "From=%2B15551234&To=%2B15555678",
+      "body_hex": "46726f6d3d253242313535353132333426546f3d2532423135353535363738",
+      "signed_payload_hex": "302e46726f6d3d253242313535353132333426546f3d2532423135353535363738",
+      "expected": {
+        "X-Revup-Signature": "+Lu6H/dr1/c+r08GN5S/CmXvska+2DZCcySrWXSSPiI=",
+        "X-Crag-Signature": "t=0,v1=d99b5bf8f75d8960dfd872de90e38c992139be83a5596eb65c601d80b239f8f8"
+      }
+    }
+  ]
+}

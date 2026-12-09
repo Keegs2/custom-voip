@@ -123,7 +123,7 @@ export function App() {
                 unaffected — docs are content only. */}
             <Route path="docs"                        element={<DocsHubPage />} />
             <Route path="docs/rcf"                    element={<RcfDocsPage />} />
-            <Route path="docs/programmable-voice"     element={<ProgrammableVoiceDocsPage />} />
+            <Route path="docs/programmable-voice/*"   element={<ProgrammableVoiceDocsPage />} />
             <Route path="docs/sip-trunking"           element={<SipTrunkingDocsPage />} />
             <Route path="docs/unified-communications" element={<UnifiedCommsDocsPage />} />
             <Route path="docs/build-a-bot"            element={<BuildABotDocsPage />} />
@@ -161,7 +161,7 @@ export function App() {
                   (the target is guarded below). */}
               <Route path="api-dids" element={<Navigate to="/programmable-voice" replace />} />
               <Route element={<RequireProduct entitled={programmableVoiceEntitled}><Outlet /></RequireProduct>}>
-                <Route path="programmable-voice" element={<ProgrammableVoicePage />} />
+                <Route path="programmable-voice/*" element={<ProgrammableVoicePage />} />
               </Route>
 
               {/* Build-a-Bot — guarded by botsEntitled (customers.bots_enabled,

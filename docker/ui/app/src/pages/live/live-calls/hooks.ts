@@ -2,6 +2,7 @@
  * Data + control layer for the Live Calls page. The list query polls active
  * calls; `useCallControl` owns one call's in-dialog control state (input fields,
  * busy flag, last confirmation) and the POST /calls/{uuid}/update action.
+ * Programmable Voice calls are redirected from their own call page.
  *
  * React #310: every hook is called unconditionally at the top of its function.
  */
@@ -10,7 +11,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { listLiveCalls, updateCall } from '../../../api/liveCalls';
 import { ApiError } from '../../../api/client';
-import type { CallAction, CallUpdateResponse, LiveCall } from '../../../types/liveCall';
+import type { CallAction, CallUpdateRequest, CallUpdateResponse, LiveCall } from '../../../types/liveCall';
 import { useToast } from '../../../components/ui/Toast';
 
 export const POLL_MS = 4000;
@@ -47,35 +48,28 @@ export function useLiveCalls(): UseLiveCallsResult {
 export interface UseCallControlResult {
   transferDest: string;
   setTransferDest: (v: string) => void;
-  voiceUrl: string;
-  setVoiceUrl: (v: string) => void;
   digits: string;
   setDigits: (v: string) => void;
   busy: CallAction | null;
   lastResult: CallUpdateResponse | null;
-  act: (action: CallAction, extra?: Record<string, string>) => Promise<void>;
+  act: (action: CallAction, extra?: Pick<CallUpdateRequest, 'target' | 'digits'>) => Promise<void>;
 }
 
 /** All input + busy state + the real update action for one live call's controls. */
 export function useCallControl(call: LiveCall, onActed: () => void): UseCallControlResult {
   const { toastOk, toastErr } = useToast();
   const [transferDest, setTransferDest] = useState('');
-  const [voiceUrl, setVoiceUrl] = useState('');
   const [digits, setDigits] = useState('');
   const [busy, setBusy] = useState<CallAction | null>(null);
   const [lastResult, setLastResult] = useState<CallUpdateResponse | null>(null);
 
-  const act = async (action: CallAction, extra: Record<string, string> = {}): Promise<void> => {
+  const act = async (action: CallAction, extra: Pick<CallUpdateRequest, 'target' | 'digits'> = {}): Promise<void> => {
     setBusy(action);
     setLastResult(null);
     try {
       const res = await updateCall(call.uuid, { action, ...extra });
       setLastResult(res);
-      if (res.ok) {
-        toastOk(res.confirmed ? `${action} confirmed by FreeSWITCH` : `${action} sent (awaiting confirmation)`);
-      } else {
-        toastErr(`${action} was not accepted`);
-      }
+      toastOk(res.confirmed ? `${action} confirmed by FreeSWITCH` : `${action} sent (awaiting confirmation)`);
       onActed();
     } catch (err) {
       toastErr(err instanceof ApiError ? err.message : `Failed to ${action} call`);
@@ -84,7 +78,7 @@ export function useCallControl(call: LiveCall, onActed: () => void): UseCallCont
     }
   };
 
-  return { transferDest, setTransferDest, voiceUrl, setVoiceUrl, digits, setDigits, busy, lastResult, act };
+  return { transferDest, setTransferDest, digits, setDigits, busy, lastResult, act };
 }
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────

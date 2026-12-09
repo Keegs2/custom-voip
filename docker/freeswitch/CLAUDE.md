@@ -30,6 +30,31 @@ FreeSWITCH media server for the RevUp voice platform. This is the **unified** im
   4 TTS defaults, 5 E911 floor (warn-only with `SANDBOX_BLOCK_911=true`), 6 optional media
   hairpin DNAT.
 
+## Programmable Voice foundation (2026-12-09) — read `docs/PV_ENGINE.md` before editing
+
+`docs/PV_ENGINE.md` is the reference for `handlers/api_voice.lua` and replaces
+what the older "Phase 3/6/7" paragraphs below say about webhooks, recording and
+streaming. In short:
+
+- **Compose:** a second tmpfs, `PV_DIR` (default `/dev/shm/pv`, 1 GiB, 0700):
+  recordings waiting for upload (`rec/`), cached `<Play>` media (`media/`) and
+  fetch scratch files (`f/`). Recordings are refused when it is not a tmpfs.
+  New variables: `PV_DIR`, `PV_SIP_DIAL_ENABLED` (default false),
+  `PV_RECORD_MAX_SECONDS` (3600), `PV_REC_UPLOAD_TIMEOUT` (60),
+  `PV_REC_MAX_AGE_HOURS` (24), `FS_NODE_ID`. Removed: `WEBHOOK_HTTP_TIMEOUT`,
+  `WEBHOOK_MAX_ATTEMPTS`, `WEBHOOK_BACKOFF_MS`, `RECORD_DEFAULT_MAXLEN`,
+  `REC_NOTIFY_TIMEOUT`.
+- **No image change.** The engine shells out to `curl`, `getent`, `timeout`,
+  `stat`, `find`, `head` (all in the runtime image). mod_http_cache / mod_httapi
+  stay unloaded: `<Play>` media is downloaded by the engine (so the URL can be
+  checked and pinned) and played from the tmpfs by mod_sndfile / mod_shout.
+- **Config:** dialplan context `pv_control` (live commands); a second mod_lua
+  `startup-script`, `pv_rec_upload.lua` (the recording sweeper).
+- **mod_hash is now on the call path** of Programmable Voice
+  (`limit hash pv pv_<customer_id>`); without it every such call is refused.
+- **mod_json_cdr** still has `log-b-leg=false`; `<Dial>` legs of the engine set
+  `force_process_cdr=true` so their CDR is posted.
+
 ## Build-a-Bot (2026-12-03) — read `docs/BUILD_A_BOT_ENGINE.md` before editing
 
 - **`mod_bab_audio/mod_bab_audio.c`** — this repository's own module (ported from the
@@ -200,10 +225,9 @@ FreeSWITCH runs with `network_mode: host` in docker-compose.media.yml. This is r
 | `VERTO_TLS_CHAIN` | `conf/tls/wss.crt` | mod_verto WSS cert/CA chain. Env-driven global `verto_tls_chain`. |
 | `VM_NOTIFY_TIMEOUT` | `5` | curl `--max-time` (seconds) for the voicemail-deposit notify POST (lib/vm_notify.lua). |
 | `INGEST_SHARED_SECRET` | (required, >= 32 chars, no default) | The FreeSWITCH/API shared secret: HTTP Basic password (user `freeswitch`) of the mod_xml_curl directory fetch, and `X-Ingest-Secret` on recording / voicemail uploads and hosted-flow fetches. Hex / URL-safe characters only. entrypoint.sh refuses to start without it. Must equal the API's value. Never written to a file: `freeswitch.xml` exec-sets the `ingest_shared_secret` global from the environment. |
-| `RECORDINGS_DIR` | `/media/spool/recordings` | Phase 6. Root of tenant-scoped call recordings: `<dir>/customer_<id>/<uuid>.wav`. On the shared `media_spool` volume the API uploads to object storage. |
-| `RECORD_DEFAULT_MAXLEN` | `3600` | Phase 6. Default `<Record>` maxLength (seconds) when the verb omits it. |
-| `REC_NOTIFY_TIMEOUT` | `5` | Phase 6. curl `--max-time` (seconds) for the recordings-ingest notify POST (lib/rec_notify.lua). |
+| `RECORDINGS_DIR` | `/media/spool/recordings` | Root of UCaaS call recordings on the shared `media_spool` volume. Not used by Programmable Voice (see `PV_DIR`). |
 | `STREAM_SAMPLE_RATE` | `8000` | Phase 6. Sample rate passed to `uuid_audio_stream` for `<Stream>`/`<Connect><Stream>` (mod_audio_stream wants numeric `8000`/`16000`). |
+| `PV_DIR`, `PV_SIP_DIAL_ENABLED`, `PV_RECORD_MAX_SECONDS`, `PV_REC_UPLOAD_TIMEOUT`, `PV_REC_MAX_AGE_HOURS`, `FS_NODE_ID` | see `docs/PV_ENGINE.md` §8 | Programmable Voice engine. |
 | `TTS_ENGINE` | `tts_commandline` | Phase 7. `<Say>` TTS engine. **Default = Piper** (neural, offline) via `mod_tts_commandline`. The speak app is `<engine>\|<voice>\|<text>`, so set this to any other speak engine — `flite` (mod_flite is BUILT + loaded as the fallback engine; set `TTS_ENGINE=flite`), or a cloud engine — to swap TTS with NO code change. entrypoint.sh exports this default so env + `$${tts_engine}` agree. |
 | `TTS_DEFAULT_VOICE` | `slt` | Phase 7. Voice token used when `<Say>` omits `voice`. With Piper, `scripts/bin/piper_tts.sh` maps known/unknown tokens (incl. `slt`) to its default model (`en_US-lessac-medium`); with `TTS_ENGINE=flite` it is read as a flite voice (kal/kal16/awb/rms/slt). |
 | `PIPER_DIR` | `/opt/piper` | Phase 7. Piper install root (binary + bundled libonnxruntime/espeak-ng-data). Set in the Dockerfile. |
@@ -253,13 +277,13 @@ Also needs `SYS_NICE` capability for real-time scheduling.
 
 6. **Lua package path**: mod_lua adds script-directory as a searcher, which breaks `require("redis")` because it tries to read the scripts directory as a file. All scripts prepend explicit luarocks paths and use `loadfile()` instead of `require()` for local modules.
 
-7. **Redis code removed from inbound_router.lua (RCF-V1)**: The redis-lua library has connection pooling issues inside mod_lua's threading model. The route cache, fraud prefix check, and velocity limiting were deleted from the script (old code in git history; re-adding needs a synchronous client). Calls route via PostgreSQL only. trunk_outbound/outbound_api still load redis fail-open (via `loadfile()`). NOTE: the tier-aware `api_outbound.lua` was DELETED in the Phase 9 remediation as dead code — the live ESL-originate outbound API handler is `outbound_api.lua` (applied directly to the A-leg by esl_client.py's `&lua(outbound_api.lua)` originate; no dialplan extension).
+7. **Redis code removed from inbound_router.lua (RCF-V1)**: The redis-lua library has connection pooling issues inside mod_lua's threading model. The route cache, fraud prefix check, and velocity limiting were deleted from the script (old code in git history; re-adding needs a synchronous client). Calls route via PostgreSQL only. trunk_outbound still loads redis fail-open (via `loadfile()`). `outbound_api.lua` (the leg of an API-placed call) uses no Redis: its limits are mod_hash and the database, and fail closed (`docs/PV_ENGINE.md`).
 
 8. **Session timer export**: Channel variables must be `export`ed (not just `set`) to propagate to the B-leg. Without this, Bandwidth tears down calls after Session-Expires (30s) because FreeSWITCH doesn't send refresh re-INVITEs.
 
 9. **Gateway syntax deprecated**: All outbound bridges use `sofia/external/dest@proxy` instead of `sofia/gateway/carrier/dest`. The gateway syntax produced corrupted Contact headers (`sip:gw+carrier_primary@...`).
 
-10. **Recording & streaming (Phase 6)**: `<Record>` and `<Dial record>` use CORE FreeSWITCH (`record` / `record_session`) — NO extra module — writing tenant-scoped WAVs to `/media/spool/recordings/customer_<id>/<uuid>.wav` on the shared spool, then POSTing metadata to the API `POST /v1/recordings/ingest` via `lib/rec_notify.lua` (fail-open; on Docker Desktop FS→API is unreachable, which is an expected clean no-op — prod works). `<Stream>`/`<Connect><Stream>` use the BUILT mod_audio_stream (`uuid_audio_stream`); when absent the verb warns loudly (no silent no-op) so `<Record>` is never blocked on streaming. Recording info (`RecordingUrl`/`RecordingSid`) flows into status/action callbacks.
+10. **Recording & streaming**: Programmable Voice recordings (`<Record>`, `<Dial record>`) are written to the `PV_DIR` tmpfs, queued and uploaded to `POST /v1/recordings/ingest` by `pv_rec_upload.lua`, and deleted when the API confirms it stored the audio (`lib/pv_rec.lua`; `docs/PV_ENGINE.md` §6). No path or URL is sent to a customer. `<Stream>` / `<Connect><Stream>` use mod_audio_stream; `<Connect>` ends when the peer does not connect, disconnects or errors.
 
 11. **`<Conference>` verb contract (Phase 7)**: a programmatic `<Conference name="X">` for customer C joins the **existing** mod_conference room **`conf_<C>_<sanitized X>`** (lowercase, every non-alnum char → `_`). This `conf_` namespace is DISTINCT from the UCaaS `*88XX` dialplan rooms (`room_<cid>_<n>`) and is the SHARED CONTRACT the API's `conference.py` uses to drive ESL control (`conference <room> list|mute|kick`) and tenant-scoped listing on programmatically-created rooms. Conferencing is NOT rebuilt — the verb just exposes the already-built mod_conference. The conference app blocks until the member leaves. Twilio nests `<Conference>` in `<Dial>`; a top-level `<Conference>` is also accepted.
 

@@ -1,4 +1,4 @@
--- lib/json.lua — minimal, dependency-free JSON DECODER for mod_lua (unified)
+-- lib/json.lua — minimal, dependency-free JSON decoder and encoder for mod_lua
 --
 -- WHY THIS EXISTS: the image ships luasocket / redis-lua / luasql-postgres but
 -- NO JSON library (mod_json_cdr is a FreeSWITCH C module, not a Lua binding).
@@ -6,9 +6,8 @@
 -- JSONB column, which luasql hands back as TEXT. This module turns that text
 -- into a Lua table.
 --
--- SCOPE: decode only (no encode — nothing in the call path serializes JSON).
--- Adapted from the well-known rxi/json.lua (MIT) decoder, trimmed to the decode
--- half and hardened to NEVER raise into the caller: M.decode returns
+-- SCOPE: the decoder is adapted from the well-known rxi/json.lua (MIT) and
+-- hardened to NEVER raise into the caller: M.decode returns
 -- `value, nil` on success and `nil, errmsg` on any malformed input, so a bad
 -- ring_plan degrades cleanly to the legacy single-bridge path instead of
 -- aborting the call.
@@ -17,6 +16,11 @@
 -- standard escapes), numbers (int/float/exp), true/false/null, nested to any
 -- depth. JSON `null` decodes to Lua `nil` (so absent and null are
 -- indistinguishable — fine for our read-only consumption).
+--
+-- M.encode(value) writes the Programmable Voice event bodies and recording
+-- queue entries: strings, finite numbers, booleans, arrays (a table with
+-- [1]) and objects with string keys in sorted order. It raises on anything
+-- else; callers wrap it in pcall.
 --
 -- Loaded via the load_module()/loadfile() pattern (CLAUDE.md gotcha #10).
 
@@ -253,6 +257,57 @@ function M.decode(str)
         return nil, tostring(res)
     end
     return res, nil
+end
+
+-- ---- encoder ---------------------------------------------------------------
+
+local function encode_string(s)
+    return '"' .. s:gsub('[%c"\\\127]', function(c)
+        if c == '"' then return '\\"' end
+        if c == "\\" then return "\\\\" end
+        if c == "\n" then return "\\n" end
+        if c == "\r" then return "\\r" end
+        if c == "\t" then return "\\t" end
+        return string.format("\\u%04x", c:byte())
+    end) .. '"'
+end
+
+local function encode_value(value, depth)
+    if depth > 16 then error("json: too deep") end
+    local t = type(value)
+    if t == "boolean" then return value and "true" or "false" end
+    if t == "string" then return encode_string(value) end
+    if t == "number" then
+        if value ~= value or value == math.huge or value == -math.huge then
+            error("json: not a finite number")
+        end
+        if value == math.floor(value) and math.abs(value) < 2 ^ 53 then
+            return string.format("%d", value)
+        end
+        return string.format("%.14g", value)
+    end
+    if t ~= "table" then error("json: cannot encode " .. t) end
+    if value[1] ~= nil then
+        local parts = {}
+        for i = 1, #value do parts[i] = encode_value(value[i], depth + 1) end
+        return "[" .. table.concat(parts, ",") .. "]"
+    end
+    local keys = {}
+    for k in pairs(value) do
+        if type(k) ~= "string" then error("json: object key is not a string") end
+        keys[#keys + 1] = k
+    end
+    table.sort(keys)
+    local parts = {}
+    for i, k in ipairs(keys) do
+        parts[i] = encode_string(k) .. ":" .. encode_value(value[k], depth + 1)
+    end
+    return "{" .. table.concat(parts, ",") .. "}"
+end
+
+-- encode(value) -> JSON text. An empty table is written as {}.
+function M.encode(value)
+    return encode_value(value, 0)
 end
 
 return M

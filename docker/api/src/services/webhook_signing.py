@@ -6,8 +6,13 @@ Lua side. Both halves MUST produce byte-for-byte identical signatures.
 
 SHARED SIGNING CONTRACT
 -----------------------
+This is the legacy `X-Revup-Signature` scheme. Programmable Voice sends it next
+to `X-Crag-Signature` (timestamped, one signature per active secret), which is
+defined in `pv/signing.py` (docs/PV_FOUNDATION_CONTRACT.md K5).
+
 Given:
-  - secret  = customer's `webhook_signing_secret` (TEXT in the customers table)
+  - secret  = the customer's newest unretired signing secret
+              (`pv_signing_secrets`; FreeSWITCH reads `pv_fs_signing_secret`)
   - url     = the full webhook URL the request is POSTed to
   - params  = the POST body parameters (key -> value)
 

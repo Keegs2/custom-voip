@@ -86,6 +86,21 @@ function M.check_nanp(ten, intl_enabled)
     return true
 end
 
+-- is_emergency(value) -> boolean
+-- Emergency and service short codes in every spelling a caller or an API
+-- client can give them: N11 (211 ... 911), 933 (the 911 test line) and 988,
+-- bare, with a leading "1" and with a leading "+". These are never dialed by
+-- this module's callers; 911 from a softphone is routed by the dialplan's own
+-- emergency extension before any script asks.
+function M.is_emergency(value)
+    if type(value) ~= "string" then return false end
+    local d = value:match("^%+?(%d+)$")
+    if not d then return false end
+    if #d == 4 and d:sub(1, 1) == "1" then d = d:sub(2) end
+    if #d ~= 3 then return false end
+    return d:match("^[2-9]11$") ~= nil or d == "933" or d == "988"
+end
+
 -- check_destination(value, opts) -> { ok=true, dial=, e164=, nanp= } | { ok=false, reason= }
 --   opts.intl_enabled   : customers.international_calling_enabled (true to allow)
 --   opts.allow_non_nanp : accept a non-NANP E.164 number when intl_enabled
@@ -95,6 +110,7 @@ end
 -- country code + number otherwise); `e164` is the "+"-prefixed form.
 function M.check_destination(value, opts)
     opts = opts or {}
+    if M.is_emergency(value) then return { ok = false, reason = "emergency_number" } end
     local ten = M.to_nanp(value)
     if ten then
         local ok, reason = M.check_nanp(ten, opts.intl_enabled)
