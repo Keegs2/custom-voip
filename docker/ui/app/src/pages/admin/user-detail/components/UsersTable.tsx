@@ -1,0 +1,75 @@
+/**
+ * UsersTable — one row per user: name (the link to the user's page), email,
+ * who they are, customer, status and last sign-in.
+ */
+
+import { Link } from 'react-router-dom';
+import type { PortalUser } from '../../../../types/auth';
+import { useAuth } from '../../../../contexts/useAuth';
+import { fmtRelativeTime } from '../format';
+import { RoleTag, StatusTag } from './states';
+
+interface UsersTableProps {
+  users: PortalUser[];
+  /** Table caption for assistive technology. */
+  caption: string;
+  /** Hidden on a customer's own page, where every row is that customer. */
+  showCustomer?: boolean;
+}
+
+export function UsersTable({ users, caption, showCustomer = true }: UsersTableProps) {
+  const { user: me } = useAuth();
+
+  return (
+    <div className="usr-table-wrap">
+      <table className="usr-table">
+        <caption className="usr-sr">{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Email</th>
+            <th scope="col">Who they are</th>
+            {showCustomer && <th scope="col">Customer</th>}
+            <th scope="col">Status</th>
+            <th scope="col">Last sign-in</th>
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.id}>
+              <td>
+                <Link to={`/admin/customers/users/${u.id}`} className="usr-link">
+                  {u.name}
+                </Link>
+                {me?.id === u.id && <span className="usr-tag usr-you">You</span>}
+              </td>
+              <td className="usr-cell-dim">
+                <span className="usr-cell-clip" style={{ display: 'block' }} title={u.email}>
+                  {u.email}
+                </span>
+              </td>
+              <td className="usr-nowrap">
+                <RoleTag role={u.role} />
+              </td>
+              {showCustomer && (
+                <td className="usr-cell-dim">
+                  {u.customer_id !== null ? (
+                    <Link to={`/admin/customers/${u.customer_id}`} className="usr-link usr-cell-clip" style={{ display: 'block' }}>
+                      {u.customer_name ?? `Customer ${u.customer_id}`}
+                    </Link>
+                  ) : (
+                    'None'
+                  )}
+                </td>
+              )}
+              <td className="usr-nowrap">
+                <StatusTag status={u.status} />
+              </td>
+              <td className="usr-cell-dim usr-nowrap">{fmtRelativeTime(u.last_login)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

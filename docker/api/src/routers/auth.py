@@ -1,10 +1,9 @@
 """Authentication and user management endpoints."""
-from fastapi import APIRouter, HTTPException, Depends, Request
+from fastapi import APIRouter, HTTPException, Depends, Query, Request
 from pydantic import BaseModel, field_validator
 import hashlib
-import re
 import logging
-from typing import Optional
+from typing import Any, Optional
 from datetime import datetime, timezone
 
 from db import database as db
@@ -14,6 +13,7 @@ from auth.security import (
     TOKEN_TYPE_WS,
 )
 from auth.dependencies import get_current_user, require_admin
+from services import user_admin
 
 #: Lifetime of a WebSocket ticket (contract C5).
 WS_TICKET_TTL_SECONDS = 60
@@ -77,22 +77,14 @@ class LoginRequest(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    email: str
-    password: str
-    name: str
-    # NOTE: role defaults to "user" but admins may set "admin" here.
-    # This is intentional — only authenticated admins (require_admin
-    # dependency on the /register endpoint) can create users, so allowing
-    # admin-to-admin creation is by design.
-    role: str = "user"
-    customer_id: Optional[int] = None
-
-    @field_validator("email")
-    @classmethod
-    def validate_email(cls, v: str) -> str:
-        if not re.match(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$", v):
-            raise ValueError("Invalid email address")
-        return v.lower()
+    """Create a user. The fields are checked by ``services.user_admin`` (not
+    by type here) so every refusal has the contract's ``{code, field,
+    message}`` shape."""
+    email: Any = None
+    password: Any = None
+    name: Any = None
+    role: Any = "user"
+    customer_id: Any = None
 
 
 class UpdateMeRequest(BaseModel):
@@ -109,12 +101,23 @@ class UpdateMeRequest(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    email: Optional[str] = None
-    password: Optional[str] = None
-    name: Optional[str] = None
-    role: Optional[str] = None
-    customer_id: Optional[int] = None
-    status: Optional[str] = None
+    """Change a user: any of these fields. ``customer_id: null`` is a value
+    (a platform administrator has no customer); ``null`` in any other field
+    means the field was not sent."""
+    email: Any = None
+    password: Any = None
+    name: Any = None
+    role: Any = None
+    customer_id: Any = None
+    status: Any = None
+
+    def sent(self) -> dict:
+        return {
+            field: getattr(self, field)
+            for field in user_admin.UPDATE_FIELDS
+            if field in self.model_fields_set
+            and (field == "customer_id" or getattr(self, field) is not None)
+        }
 
 
 class UserOut(BaseModel):
@@ -338,93 +341,44 @@ async def ws_ticket(user: dict = Depends(get_current_user)):
     }
 
 
-@router.post("/register")
-async def register_user(body: RegisterRequest, admin: dict = Depends(require_admin)):
-    """Create a new user (admin only)."""
-    # Check for duplicate email
-    existing = await db.fetch_one("SELECT id FROM users WHERE email = $1", body.email)
-    if existing:
-        raise HTTPException(status_code=409, detail="Email already registered")
+# ---------------------------------------------------------------------------
+# User management (platform administrators; docs/PORTAL_USERS_CONTRACT.md)
+# ---------------------------------------------------------------------------
 
-    # Validate role
-    if body.role not in ("admin", "user", "readonly"):
-        raise HTTPException(status_code=400, detail="Invalid role. Must be admin, user, or readonly")
-
-    hashed = hash_password(body.password)
-    row = await db.fetch_one(
-        """INSERT INTO users (email, password_hash, name, role, customer_id)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, email, name, role, customer_id, status, created_at, last_login""",
-        body.email, hashed, body.name, body.role, body.customer_id,
+@router.post("/register", status_code=201)
+async def register_user(body: RegisterRequest, request: Request,
+                        admin: dict = Depends(require_admin)):
+    """Create a user: a platform administrator, or a user / read-only user of
+    one customer."""
+    return await user_admin.create_user(
+        body.model_dump(), actor=admin, ip=_client_address(request)
     )
-    return dict(row)
 
 
 @router.get("/users")
-async def list_users(admin: dict = Depends(require_admin)):
-    """List all users with their associated customer name (admin only)."""
-    rows = await db.fetch_all(
-        """SELECT u.id, u.email, u.name, u.role, u.customer_id, u.status,
-                  u.created_at, u.last_login, c.name AS customer_name,
-                  c.account_type, c.ucaas_enabled
-           FROM users u
-           LEFT JOIN customers c ON u.customer_id = c.id
-           ORDER BY u.created_at DESC"""
-    )
-    results = []
-    for r in rows:
-        d = dict(r)
-        account_type = d.get("account_type")
-        d["has_ucaas"] = (
-            account_type == "ucaas"
-            or (account_type in ("api", "trunk", "hybrid") and d.get("ucaas_enabled"))
-        )
-        results.append(d)
-    return results
+async def list_users(
+    customer_id: Optional[int] = Query(None, ge=1, le=2_147_483_647),
+    admin: dict = Depends(require_admin),
+):
+    """Every user, newest first; ``customer_id`` keeps one customer's users."""
+    return await user_admin.list_users(customer_id)
+
+
+@router.get("/users/{user_id}")
+async def get_user(user_id: int, admin: dict = Depends(require_admin)):
+    return await user_admin.get_user(user_id)
 
 
 @router.put("/users/{user_id}")
-async def update_user(user_id: int, body: UserUpdate, admin: dict = Depends(require_admin)):
-    """Update a user's details (admin only). If password is provided it will be re-hashed."""
-    updates = []
-    values = []
-    idx = 1
-
-    for field, value in body.model_dump(exclude_none=True).items():
-        if field == "password":
-            updates.append(f"password_hash = ${idx}")
-            values.append(hash_password(value))
-        else:
-            if field == "role" and value not in ("admin", "user", "readonly"):
-                raise HTTPException(status_code=400, detail="Invalid role")
-            if field == "status" and value not in ("active", "disabled"):
-                raise HTTPException(status_code=400, detail="Invalid status")
-            updates.append(f"{field} = ${idx}")
-            values.append(value)
-        idx += 1
-
-    if not updates:
-        raise HTTPException(status_code=400, detail="No fields to update")
-
-    values.append(user_id)
-    query = f"""
-        UPDATE users SET {', '.join(updates)}
-        WHERE id = ${idx}
-        RETURNING id, email, name, role, customer_id, status, created_at, last_login
-    """
-    row = await db.fetch_one(query, *values)
-    if not row:
-        raise HTTPException(status_code=404, detail="User not found")
-    return dict(row)
+async def update_user(user_id: int, body: UserUpdate, request: Request,
+                      admin: dict = Depends(require_admin)):
+    """Change a user's email, name, password, role, customer or status."""
+    return await user_admin.update_user(
+        user_id, body.sent(), actor=admin, ip=_client_address(request)
+    )
 
 
 @router.delete("/users/{user_id}")
-async def delete_user(user_id: int, admin: dict = Depends(require_admin)):
-    """Delete a user (admin only). Cannot delete yourself."""
-    if str(user_id) == admin["sub"]:
-        raise HTTPException(status_code=400, detail="Cannot delete your own account")
-
-    result = await db.execute("DELETE FROM users WHERE id = $1", user_id)
-    if result == "DELETE 0":
-        raise HTTPException(status_code=404, detail="User not found")
-    return {"status": "deleted", "user_id": user_id}
+async def delete_user(user_id: int, request: Request,
+                      admin: dict = Depends(require_admin)):
+    return await user_admin.delete_user(user_id, actor=admin, ip=_client_address(request))

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useId, type CSSProperties, type ReactNode } from 'react';
 import { cn } from '../../utils/cn';
 
 interface ModalProps {
@@ -11,7 +11,15 @@ interface ModalProps {
   maxWidth?: string;
 }
 
+// Padding is set inline: the global `*` reset in index.css is unlayered, so it
+// outranks Tailwind's (layered) padding utilities and they have no effect.
+const SECTION_PADDING: CSSProperties = { padding: '16px 20px' };
+const BODY_PADDING: CSSProperties = { padding: 20 };
+const CLOSE_PADDING: CSSProperties = { padding: 4, marginRight: -4 };
+
 export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-w-lg' }: ModalProps) {
+  const titleId = useId();
+
   // Close on Escape key
   useEffect(() => {
     if (!open) return;
@@ -39,6 +47,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
     >
       {/* Backdrop */}
       <div
@@ -63,14 +72,18 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
           className="pointer-events-none absolute top-0 left-[12%] right-[12%] h-px bg-[image:var(--t-keyline)]"
         />
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--t-line)]">
-          <h2 className="text-[1rem] font-bold text-[color:var(--t-text-strong)] tracking-[-0.2px]">
+        <div
+          className="flex items-center justify-between border-b border-[color:var(--t-line)]"
+          style={SECTION_PADDING}
+        >
+          <h2 id={titleId} className="text-[1rem] font-bold text-[color:var(--t-text-strong)] tracking-[-0.2px]">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="text-[color:var(--t-text-dim)] hover:text-[color:var(--t-text)] hover:bg-[color:var(--t-hover)] transition-colors text-xl leading-none p-1 -mr-1 rounded"
+            className="text-[color:var(--t-text-dim)] hover:text-[color:var(--t-text)] hover:bg-[color:var(--t-hover)] transition-colors text-xl leading-none rounded"
+            style={CLOSE_PADDING}
             aria-label="Close modal"
           >
             ✕
@@ -78,13 +91,16 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto" style={BODY_PADDING}>
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-[color:var(--t-line)]">
+          <div
+            className="flex items-center justify-end gap-2 border-t border-[color:var(--t-line)]"
+            style={SECTION_PADDING}
+          >
             {footer}
           </div>
         )}

@@ -129,6 +129,59 @@ JWT claims contain: `sub` (user ID), `email`, `role`, `customer_id`, `typ` (`ses
 - A number may be used by a product only when `did_inventory.status = 'assigned'` for that customer (`services/number_ownership.py`); a customer's own request makes it `reserved`.
 - Customer URLs and anything interpolated into an ESL command are validated at write time and again at use (`services/validators.py`, `services/hosted_flows.py`).
 
+## User management (`routers/auth.py`, `services/user_admin.py`)
+
+Contract: `docs/PORTAL_USERS_CONTRACT.md` (U1, U2). A platform administrator
+creates, lists, changes and deletes logins with `POST /auth/register` and
+`/auth/users[/{id}]`. Every route is `require_admin`: a tenant or `readonly`
+login gets 403, no session 401.
+
+- **Fields:** email = the existing pattern, trimmed and lower-cased, at most
+  254 characters, unique whatever the letter case. Name = 1–100 characters
+  after trimming, no control characters. Password = 6–72 characters and
+  nothing else (sandbox decision), but at most 72 bytes, because bcrypt
+  (`auth.security.hash_password`) refuses more. Status = `active` | `disabled`.
+- **Role and customer:** `admin` has no customer (`customer_id` null);
+  `user` / `readonly` need an existing customer. On an update the rule is
+  checked on the record as it will be stored, so changing a user to `admin`
+  needs `customer_id: null` in the same request, and a stored record that
+  already breaks the rule must be put right in the request that changes it.
+  In `PUT`, `null` means "not sent" for every field except `customer_id`.
+- **Guards:** an administrator cannot delete their own account or change its
+  role or status (409 `cannot_change_self`); the last active administrator
+  (`role = 'admin'`, `status = 'active'`) cannot be deleted, disabled or
+  demoted (409 `last_admin`).
+- **One transaction, one lock:** every write takes
+  `pg_advisory_xact_lock` (one key for all user-management writes) before it
+  reads anything it decides on, then checks, writes and audits in that
+  transaction. Do not move a check outside it: two administrators removing
+  each other at the same time must leave one.
+- **Errors:** `{"detail": {"code", "message"}}`, plus `"field"` when one field
+  is at fault. 422 `invalid_email` / `invalid_name` / `weak_password` /
+  `invalid_role` / `invalid_status` / `customer_required` /
+  `customer_not_allowed` / `nothing_to_change`; 404 `user_not_found` /
+  `customer_not_found`; 409 `email_taken` / `cannot_change_self` /
+  `last_admin` / `user_in_use` (other records name the user as their author,
+  so the row cannot be deleted: disable it instead). The request models take
+  any JSON type so that these, not FastAPI's type errors, are what a caller
+  gets.
+- **User shape:** `{id, email, name, role, customer_id, customer_name,
+  account_type, status, created_at, last_login}`; the list adds
+  `ucaas_enabled` and `has_ucaas`.
+- **Audit:** `user_create` / `user_update` / `user_delete` rows in
+  `admin_audit_log` (`target_type='user'`, `target_id` = the user id), written
+  in the SAME transaction as the change (unlike the best-effort writers: a
+  user change is never committed without its row), then an `ADMIN_AUDIT` log
+  line. An update records the changed field names and, for everything but the
+  password, the old and new value.
+- **Passwords:** the plain password and its hash never reach a response, a log
+  line or an audit row; a password change is recorded as the field name
+  `password` only. Never select `password_hash` in this module.
+- **Not covered here:** a session token stays valid until it expires (8 h), so
+  a disabled or demoted user keeps the access in their token until then.
+  `PUT /auth/me` (own password) has its own, older rule.
+- **Tests:** `tests/test_portal_users.py` (real database).
+
 ## Build-a-Bot (`routers/bots.py`, `services/bots/`)
 
 Contract: `docs/BUILD_A_BOT_CONTRACT.md` (B1–B9). Replaced the retired AI Voice
@@ -315,10 +368,13 @@ All endpoints are mounted at both `/v1/<path>` and `/<path>` (backward compatibi
 | `POST` | `/v1/auth/login` | None | Login, returns JWT |
 | `GET` | `/v1/auth/me` | User | Get current user info |
 | `PUT` | `/v1/auth/me` | User | Update own name/password |
-| `POST` | `/v1/auth/register` | Admin | Create new user |
-| `GET` | `/v1/auth/users` | Admin | List all users |
-| `PUT` | `/v1/auth/users/{user_id}` | Admin | Update any user |
-| `DELETE` | `/v1/auth/users/{user_id}` | Admin | Delete a user |
+| `POST` | `/v1/auth/register` | Admin | Create a user (201) |
+| `GET` | `/v1/auth/users` | Admin | List users, newest first (`?customer_id=`) |
+| `GET` | `/v1/auth/users/{user_id}` | Admin | One user |
+| `PUT` | `/v1/auth/users/{user_id}` | Admin | Change email, name, password, role, customer, status |
+| `DELETE` | `/v1/auth/users/{user_id}` | Admin | Delete a user (`{"deleted": true, "id": n}`) |
+
+See "User management" above for the rules and error codes.
 
 ### Customers
 | Method | Path | Description |

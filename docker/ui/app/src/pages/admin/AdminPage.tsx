@@ -20,7 +20,7 @@ const adminTabs: ShellTab[] = [
   { label: 'Onboarding',      to: '/admin/onboarding'      },
   { label: 'Customers',       to: '/admin/customers'       },
   { label: 'Customer Trunks', to: '/admin/trunks'          },
-  { label: 'User Lookup',     to: '/admin/customers/users' },
+  { label: 'Users',           to: '/admin/customers/users' },
 ];
 
 export function AdminPage() {

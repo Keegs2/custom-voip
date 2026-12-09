@@ -289,7 +289,7 @@ normalise to `{ items, total }`.
 
 | Module | Notes |
 |---|---|
-| `auth.ts` | login, me, users, **`getWsTicket`** |
+| `auth.ts` | login, me, the administrator user routes (`listUsers(customerId?)`, `getUser`, `createUser`, `updateUser`, `deleteUser`) with **`userRouteError()`** for their error shape (§18), **`getWsTicket`** |
 | `customers.ts` | CRUD (`PUT` update) |
 | `tiers.ts` | tier CRUD + per-customer tiers: `getCustomerTier` → `{ trunk_tier, api_tier }`, `assignCustomerTier(id, 'trunk'\|'api', tierId)`, `removeCustomerTier(id, type)` |
 | `rcf.ts`, `trunks.ts`, `apiDids.ts` | product CRUD (trunks: IPs, DIDs, delete) |
@@ -427,7 +427,8 @@ which is "joined" only for the call id its own Join created), `CalendarPage`,
 ### Admin (`RequireAdmin`)
 - **`AdminPage`** shell (`/admin`): onboarding, customers, customer 360
   (`CustomerAccountPage` — per-product sections, `CustomerEditForm` with the
-  trunk and API CPS tiers), customer trunks, user lookup.
+  trunk and API CPS tiers, and that customer's users), customer trunks, and the
+  **Users** tab (§18).
 - **`PlatformManagementPage`** shell (`/admin/platform`): carriers, CDRs, rates,
   tiers, SIPp testing (shows "not configured" from `GET /sipp/status`), DID
   inventory, toll-free, least-cost outbound (`/admin/platform/ai-agents` now
@@ -493,7 +494,7 @@ All types live in `src/types/`. They map 1:1 to FastAPI Pydantic schemas.
 
 | File | Key types |
 |---|---|
-| `auth.ts` | `User`, `LoginResponse`, `UserCreate`, `UserUpdate` |
+| `auth.ts` | `User`, `LoginResponse`, `PortalUser` (a user as the administrator routes return it), `UserRole`, `UserStatus`, `UserCreate`, `UserUpdate`, `UserDeleted` |
 | `customer.ts` | `Customer`, `AccountType`, `CustomerStatus`, `TrafficGrade` |
 | `rcf.ts` | `RcfEntry`, `RcfCreate`, `RcfUpdate` |
 | `trunk.ts` | `Trunk`, `TrunkIp`, `TrunkDid`, `TrunkStats`, `CallPathPackage`, `TrunkCreate` |
@@ -860,3 +861,56 @@ the demo's own page; nothing is imported from `demos/x402/web`.
   notice is always on screen. `stop_paying_after` is a number of extra blocks
   (0 = only the first block), not seconds. Transaction hashes link to
   `https://sepolia.basescan.org/tx/<hash>` (new tab, `rel="noreferrer"`).
+
+---
+
+## 18. Users (`/admin/customers/users`)
+
+Contract: `docs/PORTAL_USERS_CONTRACT.md` (U1 rules, U2 routes and error
+codes). The **Users** tab of Customer Management is the one place for portal
+users; a customer's page lists that customer's users and opens the same Add
+user form with the customer already chosen.
+
+- **Routes:** `/admin/customers/users` (every user: search by name or email,
+  filters for who they are and for the customer, **Add user**) and
+  `/admin/customers/users/:userId` (one user and the actions on the account).
+  Both render `pages/admin/UserDetailPage.tsx` under `RequireAdmin`, so the
+  area is gone in customer view like every admin surface.
+- **Files:** `pages/admin/user-detail/` — `hooks.ts` (queries, guards, dialog
+  focus, copy), `rules.ts` (the U1 checks + `generatePassword()`),
+  `errors.ts` (server error → field), `labels.ts`, and `components/`
+  (`UsersPanel`, `UsersTable`, `UserDetailView`, `CustomerUsersSection`,
+  `AddUserModal`, `EditUserModal`, `SetPasswordModal`, `ConfirmModal`,
+  `PasswordIssued`, `fields.tsx`). Styles: `src/styles/users.css` (`usr-*`,
+  tokens only).
+- **Plain words, never role names.** `labels.ts` is the one place that turns
+  `admin` / `user` / `readonly` into "Platform administrator", "Customer
+  user", "Read-only customer user" and their meanings. Choosing Platform
+  administrator shows a warning; `admin` is always sent with
+  `customer_id: null`, the other two with a customer.
+- **Passwords never leave component state.** Create and set-password are
+  plain awaited calls, NOT `useMutation` (a mutation keeps its variables in
+  the mutation cache). The password is never put in a query, the URL,
+  storage, a toast or a log. After a save it is shown once
+  (`PasswordIssued`) with a copy button; the first attempt to close before it
+  was copied only warns. Rule: 6 to 72 characters (the server's bcrypt limit
+  is 72 bytes, so `checkPassword` counts UTF-8 bytes); Generate makes 20
+  random characters from `crypto.getRandomValues`.
+- **Errors:** `userRouteError()` reads `{"detail": {"code", "field"?,
+  "message"}}`, a plain-string `detail`, or FastAPI's validation list. A
+  field error is shown on its field with the server's sentence and takes the
+  focus; anything else is a form-level alert. 409 `user_in_use` on delete
+  shows the server's sentence and offers Disable instead.
+- **Guards** (`useUserGuards`): on the administrator's own account, and on
+  the last active platform administrator, Disable, Delete and the
+  who-they-are choice are disabled with the reason on screen. The server
+  still enforces both (409 `cannot_change_self` / `last_admin`).
+- **Dialogs** use the shared `Modal` with `useDialogFocus(ref)`: focus moves
+  to the `[data-autofocus]` control, Tab stays inside, and focus returns to
+  the opener on close. `Modal` sets its padding inline (the global `*` reset
+  outranks Tailwind's padding utilities) and names the dialog with
+  `aria-labelledby`.
+- **Query keys** start `['portal-users', …]`; `useRefreshUsers()` invalidates
+  them after any change.
+- The former user "360" view was removed: it read `GET /search/user/{id}/360`,
+  which the API does not have.
