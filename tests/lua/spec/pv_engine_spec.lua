@@ -171,7 +171,9 @@ describe("API-placed leg (pv_fs_call)", function()
             { call = { call_sid = "CA" .. string.rep("0", 32) } },
             { vars = { destination_number = "2125550143" } },
             { vars = { destination_number = false } },
-            { vars = { caller_id_number = "6175550199" } },
+            { vars = { origination_caller_id_number = "6175550199" } },
+            { vars = { origination_caller_id_number = false, ani = "6175550199" } },
+            { vars = { origination_caller_id_number = false, ani = false } },
         }) do
             opts.mode, opts.responses = "rest", { SAY }
             local run = H.run(opts)
@@ -179,6 +181,17 @@ describe("API-placed leg (pv_fs_call)", function()
             assert.are.equal(0, #run.requests)
             assert.are.equal("call_mismatch", one(run, "refused").detail.code)
         end
+    end)
+
+    it("runs a leg whose caller_id_number is the dialed number (answered outbound legs are flipped)", function()
+        -- The harness default is the real shape. The ANI alone is enough too.
+        local run = H.run({ mode = "rest", responses = { SAY } })
+        assert.are.equal(0, #H.events_of(run, "refused"))
+        assert.are.equal(1, #run.requests)
+        local by_ani = H.run({ mode = "rest", responses = { SAY },
+                               vars = { origination_caller_id_number = false } })
+        assert.are.equal(0, #H.events_of(by_ani, "refused"))
+        assert.are.equal(1, #by_ani.requests)
     end)
 
     it("never runs a call to an emergency or service number", function()

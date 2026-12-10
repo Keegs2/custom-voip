@@ -133,7 +133,11 @@ function M.run(opts)
         vars.pv_call_sid = M.CALL_SID
         vars.pv_customer_id = "7"
         vars.destination_number = "2125550142"
-        vars.caller_id_number = "6175550100"
+        -- What FreeSWITCH reports on an answered originated leg (seen on the
+        -- sandbox, 2026-12-10): caller_id_number is the DIALED number.
+        vars.caller_id_number = "2125550142"
+        vars.origination_caller_id_number = "6175550100"
+        vars.ani = "6175550100"
     else
         vars.pv_call_sid = M.CALL_SID
         vars.pv_customer_id = "7"

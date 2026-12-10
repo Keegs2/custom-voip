@@ -1053,6 +1053,10 @@ def test_the_originate_command_carries_ids_and_digits_and_no_url(switch):
         "jitterbuffer_msec=60:200}"
         "sofia/external/6175550199@10.0.0.5:5060 &lua(outbound_api.lua)")
     assert "http" not in command and command.count("{") == 1 and command.count("}") == 1
+    # The carrier sees an ordinary SIP call: the only SIP header the originate
+    # adds is X-Carrier, which the gateway removes before the call leaves.
+    assert command.count("sip_h_") == 1 and "sip_h_X-Carrier=primary" in command
+    assert "sip_ph_" not in command and "sip_rh_" not in command
     for field, value in (
         ("call_uuid", "abc def"), ("call_uuid", uuid.upper()), ("call_sid", new_sid()),
         ("call_sid", "CA1,x=1"), ("customer_id", "7,x=1"), ("customer_id", 0),

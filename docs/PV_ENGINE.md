@@ -71,7 +71,7 @@ is hung up (`CALL_REJECTED`) and nothing is fetched. The engine then checks:
 | `pv_origin` is `rest`; `pv_call_sid` = the row's `call_sid` = `CA` + the channel UUID; `pv_customer_id` = the row's customer | `destination` / `call_mismatch` |
 | customer active | `destination` / `account_not_active` |
 | `to_number` passes `outbound_policy.check_destination` | `destination` / `emergency_not_supported` or `destination_not_allowed` |
-| the channel's `destination_number` is the row's `to_number`, its `caller_id_number` the row's `from_number` | `destination` / `call_mismatch` |
+| the channel's `destination_number` is the row's `to_number`, its `origination_caller_id_number` (else `ani`) the row's `from_number`. Not `caller_id_number`: FreeSWITCH reports the dialed number there on an answered outbound leg | `destination` / `call_mismatch` |
 | `max_duration_seconds` ≥ 1 | `balance` / `insufficient_balance` |
 | `sched_hangup +<seconds> <uuid> ALLOTTED_TIMEOUT` answers `+OK` | `limit` / `limits_unavailable` |
 | concurrency slot (as inbound) | as inbound |
@@ -299,9 +299,10 @@ Not provable without FreeSWITCH and a carrier; each has a check in
    released at hang-up; `execute_on_originate` counts a `<Dial>` leg).
 2. `execute_on_answer_1` / `_2` both run, on an engine answer and on a bridge
    answer; `sched_hangup` ends the call at the limit.
-3. `destination_number` / `caller_id_number` of an originated leg are the
-   dialed and presented numbers (otherwise every API-placed call is refused
-   `call_mismatch`).
+3. Settled on the sandbox, 2026-12-10: on an answered originated leg
+   `destination_number` is the dialed number, `caller_id_number` is ALSO the
+   dialed number (flipped), and the presented number is in
+   `origination_caller_id_number` and `ani`. The engine compares those.
 4. A transfer makes the running script see "not ready, not hung up"
    (`session:getState()`), so a redirect is not hung up by the old script.
 5. `playback_terminators` stops `speak`, `playback` and `sleep` and reports the

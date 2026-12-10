@@ -57,7 +57,11 @@ local ran, err = pcall(engine, {
     call = call,
     claimed_customer_id = get_var("pv_customer_id"),
     dialed = get_var("destination_number"),
-    presented = get_var("caller_id_number"),
+    -- NOT caller_id_number: on an answered outbound leg FreeSWITCH reports the
+    -- dialed number there (the caller id is flipped to the far end). The
+    -- number the leg presents is the one the originate asked for; the
+    -- profile's ANI holds the same value.
+    presented = get_var("origination_caller_id_number") or get_var("ani"),
 })
 if not ran then
     reject("engine error: " .. tostring(err))
