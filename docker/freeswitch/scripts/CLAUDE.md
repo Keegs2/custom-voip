@@ -54,8 +54,29 @@ Rules for this engine:
 - After every blocking application check `session_ready()`; when the session
   is not ready and not hung up (`taken_over()`), a live command owns the
   channel: do nothing more.
-- Specs: `tests/lua/spec/pv_{sign,net,lib,engine}_spec.lua`, harness
+- Specs: `tests/lua/spec/pv_{sign,net,lib,engine,flows}_spec.lua`, harness
   `tests/lua/pv_harness.lua`.
+
+Flows build (2026-12-10, `docs/PV_FLOWS_CONTRACT.md` F5; the engine still does
+not know what a flow is, it only fetches documents from the platform API base):
+- **`<Dial ringAll="true">`** (`dial_ring_all`): numbers only, at most 10, one
+  bridge `{shared}[leg]ep,[leg]ep`. Per leg in `[...]`: `origination_uuid`,
+  `pv_call_sid`, `execute_on_answer_1` (that number's balance bound).
+  Everything else is shared. `ignore_early_media=true` on this bridge only
+  (otherwise the first leg with a carrier 183 wins). Slots: `limit_usage` once,
+  only as many legs as free slots. Per-leg result from `originate_causes`,
+  the answered leg from `last_bridge_to` (then `pv_dial_answered_uuid` from
+  `pv_leg.lua`). A losing leg: `LOSE_RACE`, status `canceled`, zero billed
+  seconds. Do not move a per-leg variable into the shared block, and do not
+  put a new target type into a ring-all bridge without its own checks.
+- **Same origin for the platform API base**: a URL from inside a document is
+  checked with `net.check(url, document_rule())`; a URL the platform stored
+  (voice, fallback, live command) with `net.check(url)`. A new place that
+  takes a URL from a document must pass `document_rule()`.
+- **Two follow-on counters** in `follow()`: 10 for customer servers, 60 for the
+  platform API base.
+- **Failed follow-on fetch on an answered call**: one apology through `speak()`
+  before the hang-up. Not for the first document or a live command.
 
 ## Critical: mod_lua Module Loading Workaround
 

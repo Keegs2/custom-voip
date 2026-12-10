@@ -376,7 +376,8 @@ describe("fetch hygiene", function()
         }) do
             local run = H.run({ dns = { ["internal.example.com"] = { "192.168.10.2" } }, responses = { doc, SAY } })
             assert.are.equal(1, #run.requests)
-            assert.are.equal(0, #H.executes_of(run, "speak"))
+            -- (An answered call hears the engine's one apology: pv_flows_spec.)
+            assert.is_false(contains(table.concat(H.executes_of(run, "speak"), ";"), "Hello"))
             assert.is_true(#H.events_of(run, "refused") >= 1)
             assert.are.equal("url", H.events_of(run, "refused")[1].detail.what)
         end
@@ -856,7 +857,8 @@ describe("<Dial>", function()
         assert.is_true(contains(body, "DialCallSid=CA"))
         assert.are.same({ "tts_commandline|slt|Hello" }, H.executes_of(run, "speak"))
         local dead = H.run({ responses = { '<Response><Dial action="/after">2125550142</Dial><Say>not reached</Say></Response>' } })
-        assert.are.equal(0, #H.executes_of(dead, "speak"))
+        assert.are.same({ "tts_commandline|slt|We're sorry, this call can't be completed right now." },
+            H.executes_of(dead, "speak"))
         assert.are.equal("NORMAL_TEMPORARY_FAILURE", dead.rec.hangups[1])
     end)
 

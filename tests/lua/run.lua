@@ -37,6 +37,8 @@ local specs = {
     "spec/pv_net_spec.lua",
     "spec/pv_lib_spec.lua",
     "spec/pv_engine_spec.lua",
+    "spec/pv_flows_spec.lua",
+    "spec/pv_flows_golden_spec.lua",
     "spec/bab_spec.lua",
     "spec/bab_call_spec.lua",
 }

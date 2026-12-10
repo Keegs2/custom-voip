@@ -7,9 +7,11 @@
 --   lua pv_leg.lua answered    the leg was answered           -> call.answered
 --
 -- The answer time is stored on the leg (pv_answered_ms) and, for a <Dial>
--- leg, on its parent (pv_dial_answered_ms), where the engine reads it for the
--- leg's billed time. Only ids set by the engine are used; nothing here comes
--- from a customer.
+-- leg, on its parent (pv_dial_answered_ms, with the leg's own UUID in
+-- pv_dial_answered_uuid), where the engine reads it for the leg's billed time
+-- and, when several legs rang at once, as a second way to tell which leg
+-- answered. Only ids set by the engine are used; nothing here comes from a
+-- customer.
 
 if not session then return end
 
@@ -49,6 +51,10 @@ if what == "answered" then
     local parent = var("pv_parent_uuid")
     if parent and parent:match("^[%x%-]+$") then
         pcall(function() api:executeString("uuid_setvar " .. parent .. " pv_dial_answered_ms " .. stamp) end)
+        local own = var("uuid")
+        if own and own:match("^[%x%-]+$") then
+            pcall(function() api:executeString("uuid_setvar " .. parent .. " pv_dial_answered_uuid " .. own) end)
+        end
     end
 end
 
