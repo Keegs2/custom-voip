@@ -70,6 +70,10 @@ cascade continues exactly as before. Found: product `bot`, CDR variables `produc
    that route failed (it counts as one failed-route return). Outside hours, or the clock
    unreadable: the bot answers.
 3. The bot answers and conversation segment 1 runs (below).
+   On answer the call script sets `send_silence_when_idle=-1` and pauses 750 ms. The bot's
+   voice replaces the frames the script writes to the caller, and `session:sleep` writes real
+   frames only with that variable set: without it the model talks and the caller hears nothing
+   (found on the first live outbound call, 2026-12-10).
 4. The segment's decision:
    - `route` → the route is executed (below). Answered: done. Failed (`no_answer`, `busy`,
      `failed`): a NEW segment whose context names the route and what happened (at most two
