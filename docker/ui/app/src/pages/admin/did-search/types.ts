@@ -19,12 +19,18 @@ export interface TabDef {
   label: string;
 }
 
-/** Product types selectable when assigning a number. */
+/**
+ * Product types selectable when assigning a number. Keep in step with the
+ * server's list (AssignRequest in routers/number_inventory.py): a product
+ * missing here cannot be given a number from this dialog.
+ */
 export const PRODUCT_TYPES: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'rcf', label: 'Remote Call Forwarding (RCF)' },
   { value: 'api', label: 'API Calling' },
   { value: 'trunk', label: 'SIP Trunk' },
   { value: 'ucaas', label: 'UCaaS' },
+  { value: 'voicemail', label: 'Voicemail' },
+  { value: 'bot', label: 'Build-a-Bot' },
 ];
 
 /** US state two-letter codes for the state filter dropdown. */
