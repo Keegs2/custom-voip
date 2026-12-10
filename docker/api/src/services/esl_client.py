@@ -1108,7 +1108,13 @@ def build_pv_originate(
         "jitterbuffer_msec=60:200",
     ])
     if os.getenv("TEST_MODE") == "true":
-        return f"originate {{{variables}}}loopback/{to_digits}/default &lua(outbound_api.lua)"
+        # outbound_api=true is what the dialplan's api_test_loopback extension
+        # matches. Without it the loopback leg falls through to the softphone
+        # extension, which rejects it (no extension, so no caller ID).
+        return (
+            f"originate {{{variables},outbound_api=true}}loopback/{to_digits}/default "
+            f"&lua(outbound_api.lua)"
+        )
     sbc_proxy = os.getenv("SBC_PROXY_IP", "127.0.0.1")
     if not _HOST_TOKEN_RE.match(sbc_proxy):
         logger.error("Refusing to originate: SBC_PROXY_IP is not a host/IP")

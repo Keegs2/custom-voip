@@ -1053,6 +1053,10 @@ def test_the_originate_command_carries_ids_and_digits_and_no_url(switch):
         "jitterbuffer_msec=60:200}"
         "sofia/external/6175550199@10.0.0.5:5060 &lua(outbound_api.lua)")
     assert "http" not in command and command.count("{") == 1 and command.count("}") == 1
+    # The carrier sees an ordinary SIP call: the only SIP header the originate
+    # adds is X-Carrier, which the gateway removes before the call leaves.
+    assert command.count("sip_h_") == 1 and "sip_h_X-Carrier=primary" in command
+    assert "sip_ph_" not in command and "sip_rh_" not in command
     for field, value in (
         ("call_uuid", "abc def"), ("call_uuid", uuid.upper()), ("call_sid", new_sid()),
         ("call_sid", "CA1,x=1"), ("customer_id", "7,x=1"), ("customer_id", 0),
@@ -1062,6 +1066,22 @@ def test_the_originate_command_carries_ids_and_digits_and_no_url(switch):
         ("traffic_grade", "standard,sip_h_X-Carrier=evil"),
     ):
         assert build_pv_originate(**{**args, field: value}) is None, (field, value)
+
+
+def test_a_test_mode_originate_is_marked_for_the_test_tone_extension(switch, monkeypatch):
+    """With TEST_MODE the call is a loopback leg into the `default` context.
+    Only a leg marked outbound_api=true reaches the test tone; an unmarked one
+    falls through to the softphone extension and is rejected."""
+    from pv import ids
+    from services.esl_client import build_pv_originate
+    monkeypatch.setenv("TEST_MODE", "true")
+    uuid = "0f8fad5b-d9cb-469f-a165-70867728950e"
+    command = build_pv_originate(
+        call_uuid=uuid, call_sid=ids.call_sid_from_uuid(uuid), customer_id=7,
+        caller_id_digits="6175550100", to_digits="6175550199", ring_timeout=30)
+    assert command.endswith(
+        ",outbound_api=true}loopback/6175550199/default &lua(outbound_api.lua)")
+    assert "sofia/" not in command and command.count("{") == 1 and command.count("}") == 1
 
 
 def test_dispatcher_places_a_queued_call_exactly_once(fresh, switch, callbacks):
