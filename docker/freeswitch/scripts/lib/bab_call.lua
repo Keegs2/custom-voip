@@ -39,6 +39,8 @@ local TALK_POLL_MS = 1000
 -- After a hang-up, a key or a deadline: how long the helper gets to hand over
 -- the transcript.
 local RESULT_WAIT_MS = 500
+-- Silence written to the caller after answer and before the bot's first words.
+local ANSWER_PAUSE_MS = 750
 local LOG = "[bab]"
 
 -- The keypad: the input callback (mod_lua finds it by its global name). Only
@@ -568,6 +570,15 @@ function M.run(call, d)
     if not ready(session) then return end
     pcall(function() session:answer() end)
     call.answered = true
+    -- The bot's voice replaces the frames this script writes to the caller
+    -- (mod_bab_audio is a write-replace bug). session:sleep writes real frames
+    -- only with send_silence_when_idle set; without it nothing is written and
+    -- the caller hears nothing while the model talks (first live outbound
+    -- call, 2026-12-10). Set before the first sleep, as the Granite IVR
+    -- engine does; the short pause lets the network's audio path open so the
+    -- greeting's first words are not lost.
+    pcall(function() session:setVariable("send_silence_when_idle", "-1") end)
+    if ready(session) then session:sleep(ANSWER_PAUSE_MS) end
     local seg = { n = (call.segments or 0) + 1, mode = "talk", failed = call.pending_failed }
     call.returns = call.returns or 0
     while ready(session) do
