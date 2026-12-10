@@ -1,0 +1,106 @@
+{
+  "compiler_version": 1,
+  "entry": "h",
+  "nodes": {
+    "c": {
+      "match": "p",
+      "numbers": [
+        "+16175550142",
+        "+1212"
+      ],
+      "other": "menu",
+      "type": "caller"
+    },
+    "closed": {
+      "next": "m",
+      "text": "We're closed. \"Leave\" a message.",
+      "type": "say",
+      "voice": "default"
+    },
+    "end": {
+      "type": "hangup"
+    },
+    "f": {
+      "announce": true,
+      "caller_id": "+16175550100",
+      "numbers": [
+        "+16175550111",
+        "+16175550112"
+      ],
+      "record": true,
+      "ring_all": true,
+      "timeout": 20,
+      "type": "forward",
+      "unanswered": "m"
+    },
+    "h": {
+      "closed": "closed",
+      "open": "c",
+      "type": "hours",
+      "tz": "America/New_York",
+      "windows": [
+        {
+          "days": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "end": 1020,
+          "start": 540
+        },
+        {
+          "days": [
+            5
+          ],
+          "end": 1440,
+          "start": 600
+        }
+      ]
+    },
+    "inv": {
+      "next": "menu",
+      "text": "Sorry, that isn't a choice.",
+      "type": "say",
+      "voice": "male"
+    },
+    "m": {
+      "max_seconds": 90,
+      "next": "end",
+      "prompt": "After the tone.",
+      "type": "message",
+      "voice": "default"
+    },
+    "menu": {
+      "invalid_to": "inv",
+      "keys": {
+        "1": "f",
+        "2": "m",
+        "9": "x"
+      },
+      "prompt": "Press 1 for sales, 2 to leave a message & more.",
+      "repeat": 2,
+      "timeout": 6,
+      "timeout_to": null,
+      "type": "menu",
+      "voice": "female"
+    },
+    "p": {
+      "next": "z",
+      "type": "play",
+      "url": "https://cdn.example.com/vip.mp3"
+    },
+    "x": {
+      "method": "POST",
+      "type": "handoff",
+      "url": "https://app.example.com/voice?step=2&from=flow"
+    },
+    "z": {
+      "next": "menu",
+      "seconds": 2,
+      "type": "pause"
+    }
+  },
+  "plan": 1
+}

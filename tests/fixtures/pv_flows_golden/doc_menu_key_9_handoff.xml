@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Redirect method="POST">https://app.example.com/voice?step=2&amp;from=flow</Redirect>
+</Response>

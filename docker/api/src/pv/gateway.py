@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 #: Routes that carry no credential (relative to the ``/v2`` mount).
 PUBLIC_PATHS = frozenset({"/openapi.json", "/hello"})
 
+#: Routes the call engine fetches, which check their own proof (the ingest
+#: secret, a signature and the account): a flow's instruction documents.
+PUBLIC_PREFIXES = ("/flow-doc/",)
+
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 #: POST routes whose response carries a secret that is shown once. Their
@@ -88,7 +92,7 @@ class Gateway:
                       extra_headers: dict[str, str]) -> None:
         method = scope["method"]
         path = _route_path(scope)
-        if method == "OPTIONS" or path in PUBLIC_PATHS:
+        if method == "OPTIONS" or path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES):
             await self.app(scope, receive, send)
             return
 

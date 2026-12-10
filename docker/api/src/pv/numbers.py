@@ -14,10 +14,12 @@ from fastapi import HTTPException
 from db import database as db
 from pv import calls, policy, urls
 from pv.errors import PVError
+from pv.flows import store as flow_store
 from services import number_ownership
 
 _COLUMNS = """id, did, enabled, voice_url, voice_method, fallback_url, status_callback,
-              status_callback_events, created_at"""
+              status_callback_events, created_at, flow_id,
+              (SELECT f.name FROM pv_flows f WHERE f.flow_id = api_dids.flow_id) AS flow_name"""
 
 #: Body field -> column cast, for the fields a PATCH may change.
 _UPDATABLE = {
@@ -96,21 +98,31 @@ async def _checked_urls(fields: Mapping[str, Any], customer_id: int, is_admin: b
     return out
 
 
-async def attach_number(customer_id: int, is_admin: bool, did: str, *, voice_url: str,
+async def attach_number(customer_id: int, is_admin: bool, did: str, *,
+                        voice_url: Optional[str] = None, flow_id: Optional[str] = None,
                         voice_method: str, fallback_url: Optional[str],
                         status_callback: Optional[str],
-                        status_callback_events: Sequence[str], enabled: bool) -> dict:
+                        status_callback_events: Sequence[str], enabled: bool,
+                        user_id: Optional[int] = None, key_id: Optional[int] = None) -> dict:
+    """Attach a number that answers with the customer's own server
+    (``voice_url``) or with a flow they built (``flow_id``): exactly one."""
+    if (voice_url is None) == (flow_id is None):
+        raise PVError("invalid_request", "Send voice_url or flow_id, one of the two.")
     did = canonical_did(did)
     customer = await db.fetch_one("SELECT status FROM customers WHERE id = $1::int", customer_id)
     if customer is None or customer["status"] != "active":
         raise PVError("account_not_active")
     fields = await _checked_urls(
-        {"voice_url": voice_url, "fallback_url": fallback_url, "status_callback": status_callback},
+        {"fallback_url": fallback_url, "status_callback": status_callback,
+         **({"voice_url": voice_url} if flow_id is None else {})},
         customer_id, is_admin)
 
     pool = await db.get_pool()
     async with pool.acquire() as conn:
         async with conn.transaction():
+            if flow_id is not None:
+                flow = await flow_store.for_number(conn, customer_id, flow_id)
+                fields["voice_url"], voice_method = flow["voice_url"], "POST"
             try:
                 await number_ownership.require_assigned(did, customer_id, is_admin=is_admin,
                                                         conn=conn)
@@ -129,47 +141,89 @@ async def attach_number(customer_id: int, is_admin: bool, did: str, *, voice_url
                     row = await conn.fetchrow(
                         f"""INSERT INTO api_dids
                                 (customer_id, did, voice_url, voice_method, fallback_url,
-                                 status_callback, status_callback_events, enabled)
+                                 status_callback, status_callback_events, enabled, flow_id)
                             VALUES ($1::int, $2::text, $3::text, $4::text, $5::text, $6::text,
-                                    $7::text[], $8::bool)
+                                    $7::text[], $8::bool, $9::text)
                             RETURNING {_COLUMNS}""",
                         customer_id, did, fields["voice_url"], voice_method,
                         fields["fallback_url"], fields["status_callback"],
-                        list(status_callback_events), enabled,
+                        list(status_callback_events), enabled, flow_id,
                     )
             except asyncpg.UniqueViolationError:
                 raise PVError("number_in_use") from None
+            if flow_id is not None:
+                await flow_store.audit_number(conn, "pv_flow_attach", flow_id, customer_id,
+                                              row["did"], user_id, key_id)
     return dict(row)
 
 
 async def update_number(customer_id: int, is_admin: bool, did: str,
-                        changes: Mapping[str, Any]) -> dict:
+                        changes: Mapping[str, Any], *, user_id: Optional[int] = None,
+                        key_id: Optional[int] = None) -> dict:
+    """Change a number's settings. ``flow_id`` makes it run a flow (and
+    replaces its voice URL); ``voice_url`` makes it use the customer's server
+    (and ends its use of a flow)."""
+    if "flow_id" in changes and "voice_url" in changes:
+        raise PVError("invalid_request", "Send voice_url or flow_id, not both.")
+    if "flow_id" in changes and changes["flow_id"] is None:
+        raise PVError("invalid_request",
+                      "flow_id: to stop using a flow, send the voice_url to use instead")
     current = await get_number(customer_id, did)
     fields = await _checked_urls({k: v for k, v in changes.items() if k in _UPDATABLE},
                                  customer_id, is_admin)
-    if not fields:
+    new_flow = changes.get("flow_id")
+    if not fields and new_flow is None:
         raise PVError("invalid_request", "No field to change.")
-    names = list(fields)
-    assignments = ", ".join(f"{n} = ${i + 3}::{_UPDATABLE[n]}" for i, n in enumerate(names))
-    row = await db.fetch_one(
-        f"""UPDATE api_dids SET {assignments}
-             WHERE id = $1::int AND customer_id = $2::int
-             RETURNING {_COLUMNS}""",
-        current["id"], customer_id, *[fields[n] for n in names],
-    )
-    if row is None:
-        raise PVError("number_not_found")
+
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if new_flow is not None:
+                flow = await flow_store.for_number(conn, customer_id, new_flow)
+                fields.update(voice_url=flow["voice_url"], voice_method="POST",
+                              flow_id=flow["flow_id"])
+            elif "voice_url" in fields:
+                fields["flow_id"] = None
+            elif current["flow_id"] is not None:
+                fields.pop("voice_method", None)      # a flow's document is always POSTed for
+            names = list(fields)
+            if not names:
+                raise PVError("invalid_request", "No field to change.")
+            casts = {**_UPDATABLE, "flow_id": "text"}
+            assignments = ", ".join(f"{n} = ${i + 3}::{casts[n]}" for i, n in enumerate(names))
+            row = await conn.fetchrow(
+                f"""UPDATE api_dids SET {assignments}
+                     WHERE id = $1::int AND customer_id = $2::int
+                     RETURNING {_COLUMNS}""",
+                current["id"], customer_id, *[fields[n] for n in names],
+            )
+            if row is None:
+                raise PVError("number_not_found")
+            before, after = current["flow_id"], row["flow_id"]
+            if before != after:
+                if before is not None:
+                    await flow_store.audit_number(conn, "pv_flow_detach", before, customer_id,
+                                                  row["did"], user_id, key_id)
+                if after is not None:
+                    await flow_store.audit_number(conn, "pv_flow_attach", after, customer_id,
+                                                  row["did"], user_id, key_id)
     return dict(row)
 
 
-async def detach_number(customer_id: int, did: str) -> dict:
+async def detach_number(customer_id: int, did: str, *, user_id: Optional[int] = None,
+                        key_id: Optional[int] = None) -> dict:
     """Remove the number from Programmable Voice. It stays assigned to the
     customer; calls to it are no longer answered by this product."""
     current = await get_number(customer_id, did)
-    deleted = await db.fetch_one(
-        "DELETE FROM api_dids WHERE id = $1::int AND customer_id = $2::int RETURNING id",
-        current["id"], customer_id,
-    )
-    if deleted is None:
-        raise PVError("number_not_found")
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            deleted = await conn.fetchrow(
+                "DELETE FROM api_dids WHERE id = $1::int AND customer_id = $2::int "
+                "RETURNING id, flow_id", current["id"], customer_id)
+            if deleted is None:
+                raise PVError("number_not_found")
+            if deleted["flow_id"] is not None:
+                await flow_store.audit_number(conn, "pv_flow_detach", deleted["flow_id"],
+                                              customer_id, current["did"], user_id, key_id)
     return current

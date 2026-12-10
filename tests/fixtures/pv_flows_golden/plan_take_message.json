@@ -1,0 +1,23 @@
+{
+  "compiler_version": 1,
+  "entry": "message",
+  "nodes": {
+    "end": {
+      "type": "hangup"
+    },
+    "goodbye": {
+      "next": "end",
+      "text": "Thank you. Goodbye.",
+      "type": "say",
+      "voice": "default"
+    },
+    "message": {
+      "max_seconds": 120,
+      "next": "goodbye",
+      "prompt": "Thanks for calling. Please leave a message after the tone.",
+      "type": "message",
+      "voice": "default"
+    }
+  },
+  "plan": 1
+}

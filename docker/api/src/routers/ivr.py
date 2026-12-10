@@ -4,6 +4,7 @@ Stores customer-built IVR configurations as JSON trees and serves them
 as TwiML-compatible XML when calls arrive, so customers can build IVRs
 in the UI without running their own webhook server.
 """
+import hmac
 import json
 import logging
 import os
@@ -673,7 +674,9 @@ async def _validate_flow_for_write(flow_config: dict, customer_id: int) -> None:
     """C4 at write time: character/shape rules + caller-ID ownership. 422."""
     try:
         owned = await number_ownership.owned_numbers(customer_id)
-        hosted_flows.validate_flow_config(flow_config, owned)
+        hosted_flows.validate_flow_config(
+            flow_config, owned,
+            international=await hosted_flows.international_enabled(customer_id))
     except hosted_flows.FlowValidationError as e:
         raise HTTPException(status_code=422, detail=f"Invalid flow: {e}")
 
@@ -1001,6 +1004,19 @@ async def get_ivr_branch_xml(
     return Response(content=xml_str, media_type="application/xml")
 
 
+async def _account_matches(customer_id: int, account_sid: Any) -> bool:
+    """True iff ``account_sid`` (the request's ``AccountSid``) is the account
+    SID of ``customer_id``. The engine sends the SID of the customer whose call
+    it is running, so a flow is served only inside its own customer's calls."""
+    if not isinstance(account_sid, str) or not account_sid:
+        return False
+    row = await db.fetch_one(
+        "SELECT account_sid FROM customers WHERE id = $1::int", int(customer_id))
+    expected = (row["account_sid"] if row else None) or ""
+    return bool(expected) and hmac.compare_digest(
+        account_sid.encode("utf-8", "replace"), expected.encode("utf-8"))
+
+
 # ---------------------------------------------------------------------------
 # Webhook endpoint (called by FreeSWITCH / voice platform)
 # ---------------------------------------------------------------------------
@@ -1036,6 +1052,26 @@ async def ivr_webhook(
     if not result["is_active"]:
         raise HTTPException(status_code=404, detail="IVR flow is inactive")
 
+    # Parse form body (Twilio-style POST) or query params
+    digits = None
+    caller = None
+    account_sid = None
+    try:
+        form = await request.form()
+        digits = form.get("Digits")
+        caller = _caller_from_form(form)
+        account_sid = form.get("AccountSid")
+        # Also pick up gather_id from form if not in query string
+        if not gather_id:
+            gather_id = form.get("gather_id")
+    except Exception:
+        pass
+
+    # The request must come from a call of the flow's own customer.
+    if not await _account_matches(result["customer_id"],
+                                  account_sid or request.query_params.get("AccountSid")):
+        raise HTTPException(status_code=404, detail="IVR flow not found")
+
     flow_config = result["flow_config"]
     if isinstance(flow_config, str):
         flow_config = json.loads(flow_config)
@@ -1046,19 +1082,6 @@ async def ivr_webhook(
     # Evaluation context threaded into the render so schedule/condition nodes
     # resolve server-side: the live caller number (From) and "now".
     now = _eval_now(request)
-    caller = None
-
-    # Parse form body (Twilio-style POST) or query params
-    digits = None
-    try:
-        form = await request.form()
-        digits = form.get("Digits")
-        caller = _caller_from_form(form)
-        # Also pick up gather_id from form if not in query string
-        if not gather_id:
-            gather_id = form.get("gather_id")
-    except Exception:
-        pass
 
     # Fall back to query params (e.g. From in the action URL) when absent.
     if caller is None:
@@ -1112,6 +1135,7 @@ async def ivr_webhook_get(
     gather_id: Optional[str] = None,
     Digits: Optional[str] = None,
     From: Optional[str] = None,
+    AccountSid: Optional[str] = None,
 ):
     """GET variant of the webhook for platforms that use GET requests.
 
@@ -1133,6 +1157,8 @@ async def ivr_webhook_get(
         raise HTTPException(status_code=404, detail="IVR flow not found")
     if not result["is_active"]:
         raise HTTPException(status_code=404, detail="IVR flow is inactive")
+    if not await _account_matches(result["customer_id"], AccountSid):
+        raise HTTPException(status_code=404, detail="IVR flow not found")
 
     flow_config = result["flow_config"]
     if isinstance(flow_config, str):

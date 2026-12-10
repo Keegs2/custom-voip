@@ -1,0 +1,29 @@
+{
+  "compiler_version": 1,
+  "entry": "forward",
+  "nodes": {
+    "end": {
+      "type": "hangup"
+    },
+    "forward": {
+      "announce": true,
+      "caller_id": null,
+      "numbers": [
+        "+16175550111"
+      ],
+      "record": false,
+      "ring_all": true,
+      "timeout": 25,
+      "type": "forward",
+      "unanswered": "message"
+    },
+    "message": {
+      "max_seconds": 120,
+      "next": "end",
+      "prompt": "Sorry, nobody can take your call right now. Please leave a message after the tone.",
+      "type": "message",
+      "voice": "default"
+    }
+  },
+  "plan": 1
+}

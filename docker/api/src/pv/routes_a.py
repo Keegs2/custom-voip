@@ -91,9 +91,17 @@ async def create_call(body: CallCreate, c: Caller = require_scope("calls:write")
     is placed in the background; follow it with GET /v2/calls/{call_sid}, its
     events, or status callbacks. A call that cannot be placed ends `failed`
     with a `failure_reason`."""
+    if (body.url is None) == (body.flow_id is None):
+        raise PVError("invalid_request", "Send url or flow_id, one of the two.")
+    if body.flow_draft:
+        if body.flow_id is None:
+            raise PVError("invalid_request", "flow_draft: needs flow_id")
+        if c.is_machine:
+            raise PVError("session_required")       # the builder's test call
     call = await calls.create_call(
         c.customer_id, c.is_admin,
         from_number=body.from_, to=body.to, url=body.url, method=body.method,
+        flow_id=body.flow_id, flow_draft=body.flow_draft,
         fallback_url=body.fallback_url, status_callback=body.status_callback,
         status_callback_events=body.status_callback_events,
         timeout=body.timeout, time_limit=body.time_limit,
@@ -155,7 +163,7 @@ async def list_call_events(call_sid: str, page: Page = Depends(),
     if after is not None and not isinstance(after, int):
         raise PVError("invalid_cursor")
     rows = await calls.list_events(call_sid, c.customer_id, page.limit, after)
-    return paged(rows, page.limit, lambda r: [r["seq"]], lambda r: r)
+    return paged(rows, page.limit, lambda r: [r["seq"]], calls.event_out)
 
 
 @router.post("/calls/{call_sid}/actions", response_model=Call, tags=["Calls"],
@@ -192,10 +200,11 @@ async def list_numbers(page: Page = Depends(), c: Caller = require_scope("number
              summary="Attach a number assigned to the account")
 async def attach_number(body: NumberCreate, c: Caller = require_scope("numbers:write")):
     row = await numbers.attach_number(
-        c.customer_id, c.is_admin, body.did, voice_url=body.voice_url,
+        c.customer_id, c.is_admin, body.did, voice_url=body.voice_url, flow_id=body.flow_id,
         voice_method=body.voice_method, fallback_url=body.fallback_url,
         status_callback=body.status_callback,
         status_callback_events=body.status_callback_events, enabled=body.enabled,
+        user_id=c.user_id, key_id=c.key_id,
     )
     return number_out(row)
 
@@ -216,14 +225,15 @@ async def get_number(did: str, c: Caller = require_scope("numbers:read")):
 async def update_number(did: str, body: NumberUpdate,
                         c: Caller = require_scope("numbers:write")):
     row = await numbers.update_number(c.customer_id, c.is_admin, did,
-                                      body.model_dump(exclude_unset=True))
+                                      body.model_dump(exclude_unset=True),
+                                      user_id=c.user_id, key_id=c.key_id)
     return number_out(row)
 
 
 @router.delete("/numbers/{did}", response_model=NumberDeleted, tags=["Numbers"],
                summary="Detach a number")
 async def detach_number(did: str, c: Caller = require_scope("numbers:write")):
-    row = await numbers.detach_number(c.customer_id, did)
+    row = await numbers.detach_number(c.customer_id, did, user_id=c.user_id, key_id=c.key_id)
     return {"did": row["did"], "deleted": True}
 
 

@@ -57,7 +57,9 @@ _watchers: set[asyncio.Task] = set()
 
 _BUSY_CAUSES = frozenset({"USER_BUSY"})
 _NO_ANSWER_CAUSES = frozenset({"NO_ANSWER", "NO_USER_RESPONSE", "ALLOTTED_TIMEOUT"})
-_CANCEL_CAUSES = frozenset({"ORIGINATOR_CANCEL"})
+#: LOSE_RACE: a leg of a ring-all dial that stopped ringing because another
+#: one answered.
+_CANCEL_CAUSES = frozenset({"ORIGINATOR_CANCEL", "LOSE_RACE"})
 
 
 def status_for_cause(cause: str, answered: bool) -> str:

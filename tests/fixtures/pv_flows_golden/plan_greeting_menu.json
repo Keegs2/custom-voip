@@ -1,0 +1,54 @@
+{
+  "compiler_version": 1,
+  "entry": "greeting",
+  "nodes": {
+    "end": {
+      "type": "hangup"
+    },
+    "forward": {
+      "announce": true,
+      "caller_id": null,
+      "numbers": [
+        "+16175550111"
+      ],
+      "record": false,
+      "ring_all": true,
+      "timeout": 25,
+      "type": "forward",
+      "unanswered": "message"
+    },
+    "goodbye": {
+      "next": "end",
+      "text": "Thank you. Goodbye.",
+      "type": "say",
+      "voice": "default"
+    },
+    "greeting": {
+      "next": "menu",
+      "text": "Thanks for calling.",
+      "type": "say",
+      "voice": "default"
+    },
+    "menu": {
+      "invalid_to": null,
+      "keys": {
+        "1": "forward",
+        "2": "message"
+      },
+      "prompt": "To speak with someone, press 1. To leave a message, press 2.",
+      "repeat": 2,
+      "timeout": 5,
+      "timeout_to": null,
+      "type": "menu",
+      "voice": "default"
+    },
+    "message": {
+      "max_seconds": 120,
+      "next": "goodbye",
+      "prompt": "Please leave a message after the tone.",
+      "type": "message",
+      "voice": "default"
+    }
+  },
+  "plan": 1
+}
