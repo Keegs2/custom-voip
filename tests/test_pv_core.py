@@ -1064,6 +1064,22 @@ def test_the_originate_command_carries_ids_and_digits_and_no_url(switch):
         assert build_pv_originate(**{**args, field: value}) is None, (field, value)
 
 
+def test_a_test_mode_originate_is_marked_for_the_test_tone_extension(switch, monkeypatch):
+    """With TEST_MODE the call is a loopback leg into the `default` context.
+    Only a leg marked outbound_api=true reaches the test tone; an unmarked one
+    falls through to the softphone extension and is rejected."""
+    from pv import ids
+    from services.esl_client import build_pv_originate
+    monkeypatch.setenv("TEST_MODE", "true")
+    uuid = "0f8fad5b-d9cb-469f-a165-70867728950e"
+    command = build_pv_originate(
+        call_uuid=uuid, call_sid=ids.call_sid_from_uuid(uuid), customer_id=7,
+        caller_id_digits="6175550100", to_digits="6175550199", ring_timeout=30)
+    assert command.endswith(
+        ",outbound_api=true}loopback/6175550199/default &lua(outbound_api.lua)")
+    assert "sofia/" not in command and command.count("{") == 1 and command.count("}") == 1
+
+
 def test_dispatcher_places_a_queued_call_exactly_once(fresh, switch, callbacks):
     async def go():
         from pv import dispatcher, ids
