@@ -19,6 +19,10 @@ const BY_CODE: Record<string, string> = {
   response_not_stored: 'This request already went through, and its answer held a secret that is not kept. Check the list; if the secret was lost, create a new one.',
   too_many_secrets: 'There are already two signing secrets. Retire the older one before adding another.',
   last_secret: 'This is the only signing secret. Add a new one before retiring it.',
+  flow_in_use: 'This flow answers one or more of your numbers. Choose something else for those numbers first.',
+  flow_not_published: 'This flow has not been published yet. Open it and publish it, then try again.',
+  flow_not_found: 'This flow no longer exists.',
+  flow_invalid: 'The flow has problems that must be fixed before it can be published.',
 };
 
 export interface PvProblem {

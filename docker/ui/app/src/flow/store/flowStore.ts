@@ -104,8 +104,16 @@ export const useFlowStore = create<FlowState>()(
       selectedId: null,
       graphEpoch: 0,
 
-      onNodesChange: (changes) =>
-        set({ nodes: applyNodeChanges(changes, get().nodes) }),
+      onNodesChange: (changes) => {
+        // The start block ("the call arrives here") is never deleted: a flow
+        // without it cannot be compiled, and nothing on the palette remakes it.
+        const nodes = get().nodes;
+        const kept = changes.filter(
+          (change) => change.type !== 'remove' || nodes.find((n) => n.id === change.id)?.type !== 'entry',
+        );
+        if (kept.length === 0) return;
+        set({ nodes: applyNodeChanges(kept, nodes) });
+      },
 
       onEdgesChange: (changes) =>
         set({ edges: applyEdgeChanges(changes, get().edges) }),
@@ -155,13 +163,15 @@ export const useFlowStore = create<FlowState>()(
           ),
         }),
 
-      removeNode: (id) =>
+      removeNode: (id) => {
+        if (get().nodes.find((n) => n.id === id)?.type === 'entry') return;
         set({
           nodes: get().nodes.filter((n) => n.id !== id),
           // Drop any edges touching the removed node.
           edges: get().edges.filter((e) => e.source !== id && e.target !== id),
           selectedId: get().selectedId === id ? null : get().selectedId,
-        }),
+        });
+      },
 
       connectEdge: (connection) =>
         set({

@@ -1,6 +1,6 @@
 /**
  * Programmable Voice (`/programmable-voice`) — the product home: overview,
- * numbers, calls (with the call page), recordings and developer tools.
+ * numbers, flows, calls (with the call page), recordings and developer tools.
  * Contract: docs/PV_FOUNDATION_CONTRACT.md K10.
  *
  * Everything is read from the public `/v2` API with the portal session
@@ -16,6 +16,7 @@ import { PvFrame } from './programmable-voice/components/Frame';
 import { NumbersTab } from './programmable-voice/components/NumbersTab';
 import { OverviewTab } from './programmable-voice/components/OverviewTab';
 import { RecordingsTab } from './programmable-voice/components/RecordingsTab';
+import { FlowsTab } from './programmable-voice/flows/FlowsTab';
 import { PV_HOME, PvScopeContext, usePvScopeValue } from './programmable-voice/scope';
 
 function NoCustomer({ canPick }: { canPick: boolean }) {
@@ -48,6 +49,8 @@ export function ProgrammableVoicePage() {
           <Routes key={scope.customerId}>
             <Route index element={<OverviewTab />} />
             <Route path="numbers" element={<NumbersTab />} />
+            {/* The builder of one flow (`flows/:flowId`) is a full-screen route of its own in App.tsx. */}
+            <Route path="flows" element={<FlowsTab />} />
             <Route path="calls" element={<CallsTab />} />
             <Route path="calls/:callSid" element={<CallPage />} />
             <Route path="recordings" element={<RecordingsTab />} />

@@ -1,18 +1,29 @@
 /**
  * NumberModal — attach a number to Programmable Voice, or change how an
- * attached number behaves: where calls ask for instructions, the fallback,
- * and where status changes are reported.
+ * attached number behaves: what answers its calls (your own server, or a
+ * flow you built and published), the fallback, and where status changes are
+ * reported.
  */
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { Select, type SelectOption } from '../../../components/ui/Select';
-import { PV_CALLBACK_EVENTS, type PvCallbackEvent, type PvHttpMethod, type PvNumber, type PvNumberWrite } from '../../../types/pv';
+import {
+  PV_CALLBACK_EVENTS,
+  type PvCallbackEvent,
+  type PvHttpMethod,
+  type PvNumber,
+  type PvNumberCommonWrite,
+  type PvNumberWrite,
+} from '../../../types/pv';
 import { useDialogFocus } from '../../admin/user-detail/hooks';
 import { phone, webUrlOrNull } from '../format';
 import { useAttachableNumbers, useIdempotencyKeys, useNumberChanges } from '../hooks';
+import { useFlows } from '../flows/hooks';
 import { CALLBACK_EVENT_WORDS } from '../labels';
-import { Empty, Problem, ReadState } from './bits';
+import { usePvLink } from '../scope';
+import { Empty, Notice, Problem, ReadState } from './bits';
 
 const METHOD_OPTIONS: SelectOption<PvHttpMethod>[] = [
   { value: 'POST', label: 'POST', hint: 'Call details in the request body' },
@@ -36,6 +47,10 @@ export function NumberModal({ number, onClose }: NumberModalProps) {
   const { attach, update } = useNumberChanges();
   const attachable = useAttachableNumbers(number === null);
   const idempotency = useIdempotencyKeys();
+  const link = usePvLink();
+  const flows = useFlows();
+  const [answeredBy, setAnsweredBy] = useState<'server' | 'flow'>(number?.flow ? 'flow' : 'server');
+  const [flowId, setFlowId] = useState(number?.flow?.id ?? '');
   const [did, setDid] = useState('');
   const [enabled, setEnabled] = useState(number?.enabled ?? true);
   const [voiceUrl, setVoiceUrl] = useState(number?.voiceUrl ?? '');
@@ -48,6 +63,18 @@ export function NumberModal({ number, onClose }: NumberModalProps) {
   });
   const [tried, setTried] = useState(false);
   useDialogFocus(contentRef);
+
+  // Only a published flow can answer a number. The flow already on the number stays choosable whatever the list says.
+  const flowOptions = useMemo<SelectOption[]>(() => {
+    const published = (flows.data ?? []).filter((flow) => flow.liveVersion !== null || flow.status === 'live');
+    const options = published.map((flow) => ({ value: flow.id, label: flow.name }));
+    const current = number?.flow ?? null;
+    if (current !== null && !options.some((option) => option.value === current.id)) {
+      options.unshift({ value: current.id, label: current.name });
+    }
+    return options;
+  }, [flows.data, number]);
+  const byFlow = answeredBy === 'flow';
 
   const attaching = number === null;
   const saving = attach.isPending || update.isPending;
@@ -65,9 +92,12 @@ export function NumberModal({ number, onClose }: NumberModalProps) {
   }));
   const errors = {
     did: attaching && did === '' ? 'Choose the number to attach.' : null,
-    voiceUrl: webUrlOrNull(voiceUrl) === null ? 'Enter the full web address, starting with https://.' : null,
+    voiceUrl: !byFlow && webUrlOrNull(voiceUrl) === null ? 'Enter the full web address, starting with https://.' : null,
+    flow: byFlow && flowId === '' ? 'Choose the flow that answers this number.' : null,
     fallbackUrl:
-      fallbackUrl.trim() !== '' && webUrlOrNull(fallbackUrl) === null ? 'Enter the full web address, or leave this empty.' : null,
+      !byFlow && fallbackUrl.trim() !== '' && webUrlOrNull(fallbackUrl) === null
+        ? 'Enter the full web address, or leave this empty.'
+        : null,
     statusCallback:
       statusCallback.trim() !== '' && webUrlOrNull(statusCallback) === null
         ? 'Enter the full web address, or leave this empty.'
@@ -93,14 +123,17 @@ export function NumberModal({ number, onClose }: NumberModalProps) {
       document.getElementById(`${id}-${firstBad}`)?.focus();
       return;
     }
-    const fields: PvNumberWrite = {
+    const common: PvNumberCommonWrite = {
       enabled,
-      voice_url: voiceUrl.trim(),
-      voice_method: voiceMethod,
-      fallback_url: fallbackUrl.trim() === '' ? null : fallbackUrl.trim(),
+      // A flow has no fallback address: the platform serves the flow itself.
+      fallback_url: byFlow || fallbackUrl.trim() === '' ? null : fallbackUrl.trim(),
       status_callback: statusCallback.trim() === '' ? null : statusCallback.trim(),
       status_callback_events: events,
     };
+    // One or the other, never both: choosing one clears the other on the number.
+    const fields: PvNumberWrite = byFlow
+      ? { ...common, flow_id: flowId }
+      : { ...common, voice_url: voiceUrl.trim(), voice_method: voiceMethod };
     if (number !== null) {
       update.mutate({ did: number.did, fields }, { onSuccess: onClose });
       return;
@@ -193,6 +226,58 @@ export function NumberModal({ number, onClose }: NumberModalProps) {
             </div>
           )}
 
+          <fieldset className="pv-checks">
+            <legend className="dl-flabel">What answers calls to this number</legend>
+            <label className="pv-check pv-check--block">
+              <input type="radio" name={`${id}-answered-by`} checked={!byFlow} onChange={() => setAnsweredBy('server')} />
+              <span>
+                <strong>My server.</strong> The platform asks your own web address what to do with each call.
+              </span>
+            </label>
+            <label className="pv-check pv-check--block">
+              <input type="radio" name={`${id}-answered-by`} checked={byFlow} onChange={() => setAnsweredBy('flow')} />
+              <span>
+                <strong>A flow I built.</strong> Calls follow a flow from the Flows tab. No server needed.
+              </span>
+            </label>
+          </fieldset>
+
+          {byFlow && (
+            <div className="pv-field">
+              <label className="dl-flabel" htmlFor={`${id}-flow`}>Flow</label>
+              <Select
+                id={`${id}-flow`}
+                className="dl-input"
+                value={flowId}
+                onChange={setFlowId}
+                options={flowOptions}
+                placeholder="Choose a flow"
+                emptyText="No published flow yet"
+                loading={flows.isPending}
+                searchable="auto"
+                invalid={shown('flow') !== null}
+                aria-describedby={`${id}-flow-help`}
+              />
+              <p id={`${id}-flow-help`} className={shown('flow') !== null ? 'pv-field-error' : 'dl-help'} role={shown('flow') !== null ? 'alert' : undefined}>
+                {shown('flow') ?? (
+                  <>
+                    Only published flows are listed. The number always follows the flow&rsquo;s live version, so
+                    publishing a change takes effect on the next call.{' '}
+                    <Link to={link('/flows')} className="pv-link">Build a flow</Link>
+                  </>
+                )}
+              </p>
+              {flows.error !== null && <Notice tone="warn">Your flows could not be loaded. Close this and try again.</Notice>}
+              {flows.data !== undefined && flowOptions.length === 0 && (
+                <Notice>
+                  You have no published flow yet. <Link to={link('/flows')} className="pv-link">Build one</Link>, publish
+                  it, then choose it here.
+                </Notice>
+              )}
+            </div>
+          )}
+
+          {!byFlow && (
           <div className="pv-field-row pv-field-row--wide-first">
             {urlField(
               'voiceUrl',
@@ -207,15 +292,17 @@ export function NumberModal({ number, onClose }: NumberModalProps) {
               <Select id={`${id}-method`} className="dl-input" value={voiceMethod} onChange={setVoiceMethod} options={METHOD_OPTIONS} />
             </div>
           </div>
-
-          {urlField(
-            'fallbackUrl',
-            'Fallback URL (optional)',
-            fallbackUrl,
-            setFallbackUrl,
-            'Asked instead when the voice URL does not answer in time or answers with an error.',
-            'https://backup.example.com/voice',
           )}
+
+          {!byFlow &&
+            urlField(
+              'fallbackUrl',
+              'Fallback URL (optional)',
+              fallbackUrl,
+              setFallbackUrl,
+              'Asked instead when the voice URL does not answer in time or answers with an error.',
+              'https://backup.example.com/voice',
+            )}
 
           {urlField(
             'statusCallback',

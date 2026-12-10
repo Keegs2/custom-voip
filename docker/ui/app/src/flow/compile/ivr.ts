@@ -372,6 +372,17 @@ export function validateIvr(doc: CallFlowDoc): ValidationResult {
       }
     }
 
+    // Empty required fields: a block that would speak nothing or play nothing.
+    if (c.type === 'say' && !c.text.trim()) {
+      issues.push({ severity: 'error', message: 'Say node needs the text to speak.', nodeId: n.id });
+    }
+    if (c.type === 'play' && !c.url.trim()) {
+      issues.push({ severity: 'error', message: 'Play Audio node needs an audio URL.', nodeId: n.id });
+    }
+    if (c.type === 'menu' && !(c.prompt ?? '').trim()) {
+      issues.push({ severity: 'warning', message: 'Menu has no prompt — callers hear silence while it waits for a key.', nodeId: n.id });
+    }
+
     if (n.type === 'dial' && c.type === 'dial' && !c.number.trim()) {
       issues.push({ severity: 'error', message: 'Dial node needs a destination number.', nodeId: n.id });
     }

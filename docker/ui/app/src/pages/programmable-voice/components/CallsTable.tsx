@@ -60,7 +60,10 @@ export function CallsTable({ calls, caption }: CallsTableProps) {
                   <DirectionCell direction={call.direction} />
                 </td>
                 <td className="pv-nowrap">{phone(call.from)}</td>
-                <td className="pv-nowrap">{phone(call.to)}</td>
+                <td className="pv-nowrap">
+                  {phone(call.to)}
+                  {call.flow !== null && <span className="pv-cell-sub">Flow: {call.flow.name}</span>}
+                </td>
                 <td>
                   <CallStatusPill status={call.status} />
                 </td>

@@ -8,7 +8,7 @@
 
 export const PV_DOCS_BASE = '/docs/programmable-voice';
 
-export type PvDocsPageId = 'guide' | 'api' | 'instructions' | 'webhooks' | 'limits' | 'errors' | 'reference';
+export type PvDocsPageId = 'guide' | 'flows' | 'api' | 'instructions' | 'webhooks' | 'limits' | 'errors' | 'reference';
 
 export interface PvDocsPage {
   id: PvDocsPageId;
@@ -25,6 +25,12 @@ export const PV_DOCS_PAGES: PvDocsPage[] = [
     segment: '',
     label: 'Guide',
     subtitle: 'What it does, a first call, authentication, and what is not supported yet.',
+  },
+  {
+    id: 'flows',
+    segment: 'flows',
+    label: 'Flows',
+    subtitle: 'Handle calls without a server: build a flow from blocks, test it, publish it and attach it to a number.',
   },
   {
     id: 'api',

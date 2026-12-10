@@ -199,3 +199,9 @@ export function recordingWords(recording: PvRecording): string {
   if (recording.status === 'unavailable') return `${length} · no audio was stored`;
   return length;
 }
+
+/** Which version of a flow a call ran: the draft (a test call from the builder) or a published version. */
+export function flowVersionWords(version: number | null): string {
+  if (version === null) return 'version not known';
+  return version === 0 ? 'the draft (a test call)' : `version ${version}`;
+}

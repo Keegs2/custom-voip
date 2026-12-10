@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { SoftphoneProvider } from './contexts/SoftphoneContext';
@@ -18,11 +19,11 @@ import {
   voicemailEntitled,
 } from './components/auth/entitlements';
 import { RouteErrorBoundary } from './components/errors/RouteErrorBoundary';
+import { Spinner } from './components/ui/Spinner';
 import { AppLayout } from './components/layout/AppLayout';
 import { DashboardPage } from './pages/DashboardPage';
 import { RcfPage } from './pages/RcfPage';
 import { TrunksPage } from './pages/TrunksPage';
-import { CallFlowBuilderPage } from './pages/CallFlowBuilderPage';
 // Public documentation — the /docs hub + one guide per product. These are
 // static content surfaces (no auth-gated API calls), so they live OUTSIDE
 // RequireAuth (inside AppLayout) exactly like the public `/` Dashboard, letting
@@ -88,6 +89,26 @@ import { BotBuilderPage } from './pages/bots/BotBuilderPage';
 import { BotDetailPage } from './pages/bots/BotDetailPage';
 // Payphone — the pay-per-call payments demo (platform administrators only).
 import { PayphonePage } from './pages/payphone/PayphonePage';
+
+// The two canvas builders are loaded only when one is opened, so nobody who
+// never opens a builder downloads the canvas library.
+const CallFlowBuilderPage = lazy(() =>
+  import('./pages/CallFlowBuilderPage').then((module) => ({ default: module.CallFlowBuilderPage })),
+);
+const PvFlowBuilderPage = lazy(() => import('./pages/programmable-voice/flows/FlowBuilderPage'));
+
+/** What a lazily loaded full-screen page shows while its code arrives. */
+function PageLoading() {
+  return (
+    <div
+      role="status"
+      style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--t-canvas)' }}
+    >
+      <Spinner />
+      <span className="sr-only">Loading…</span>
+    </div>
+  );
+}
 
 /** Redirects /admin/user/:userId → /admin/customers/users/:userId */
 function UserDetailRedirect() {
@@ -320,9 +341,29 @@ export function App() {
               <RequireAuth>
                 <RequireAdmin>
                   <RouteErrorBoundary>
-                    <CallFlowBuilderPage />
+                    <Suspense fallback={<PageLoading />}>
+                      <CallFlowBuilderPage />
+                    </Suspense>
                   </RouteErrorBoundary>
                 </RequireAdmin>
+              </RequireAuth>
+            }
+          />
+
+          {/* Programmable Voice flow builder — full-screen for the same reason,
+              and lazy. Same gate as the product home (the more specific path
+              wins over `programmable-voice/*` inside AppLayout). */}
+          <Route
+            path="programmable-voice/flows/:flowId"
+            element={
+              <RequireAuth>
+                <RequireProduct entitled={programmableVoiceEntitled}>
+                  <RouteErrorBoundary>
+                    <Suspense fallback={<PageLoading />}>
+                      <PvFlowBuilderPage />
+                    </Suspense>
+                  </RouteErrorBoundary>
+                </RequireProduct>
               </RequireAuth>
             }
           />

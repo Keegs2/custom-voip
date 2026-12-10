@@ -7,7 +7,7 @@ import { Disclosure } from '../../../components/layout/kit';
 import type { PvCall, PvQualityDirection, PvRecording } from '../../../types/pv';
 import { mosLabel } from '../../call-quality/quality';
 import { dateTime, phone, shortSid } from '../format';
-import { recordingWords } from '../labels';
+import { flowVersionWords, recordingWords } from '../labels';
 import { callPath, usePvLink } from '../scope';
 import { RecordingPlayer } from './RecordingPlayer';
 import { CallStatusPill, CopyButton, Empty, Panel, Pill } from './bits';
@@ -152,6 +152,7 @@ export function CallProtocol({ call }: { call: PvCall }) {
     ['From', call.from],
     ['To', call.to],
     ['Number', call.numberDid],
+    ['Flow', call.flow === null ? null : `${call.flow.name} (${flowVersionWords(call.flow.version)})`],
     ['Voice URL', call.voiceUrl === null ? null : `${call.voiceMethod ?? 'POST'} ${call.voiceUrl}`],
     ['Fallback URL', call.fallbackUrl],
     ['Status callback', call.statusCallback],

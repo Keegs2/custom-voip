@@ -282,7 +282,7 @@ export function FlowToolbar() {
               width: 3,
               height: 22,
               borderRadius: 2,
-              background: 'linear-gradient(180deg, var(--t-accent-line) 0%, #0891b2 100%)',
+              background: 'linear-gradient(180deg, var(--t-accent-line) 0%, var(--t-teal) 100%)',
               boxShadow: '0 0 10px color-mix(in srgb, var(--t-accent-line) 45%, transparent)',
             }}
           />
@@ -683,9 +683,9 @@ function MoreMenu({ items }: { items: MoreItem[] }) {
             flexDirection: 'column',
             gap: 2,
             borderRadius: 12,
-            background: 'linear-gradient(180deg, #1c1f2b 0%, #15171f 100%)',
-            border: '1px solid color-mix(in srgb, var(--t-accent-line) 22%, transparent)',
-            boxShadow: '0 18px 48px -12px color-mix(in srgb, var(--u-shadow) 70%, transparent), 0 0 0 1px color-mix(in srgb, var(--u-shadow) 40%, transparent)',
+            background: 'var(--t-surface-raised)',
+            border: '1px solid var(--t-line)',
+            boxShadow: 'var(--t-shadow-pop)',
           }}
         >
           {items.map((it) => (

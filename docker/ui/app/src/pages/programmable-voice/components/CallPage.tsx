@@ -17,11 +17,13 @@ import {
   directionMeaning,
   endedByWords,
   failureReasonWords,
+  flowVersionWords,
   hangupCauseWords,
   isTerminal,
   priceWords,
 } from '../labels';
 import { usePvLink, usePvScope } from '../scope';
+import { flowPath } from '../flows/paths';
 import { buildTimeline } from '../timeline';
 import { CallActions } from './CallActions';
 import { CallLegs, CallProtocol, CallQuality, CallRecordings } from './CallSide';
@@ -56,6 +58,7 @@ function Fact({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function CallHeader({ call, endedBy }: { call: PvCall; endedBy: string | null }) {
+  const link = usePvLink();
   const live = !isTerminal(call.status);
   const talking = call.status === 'in-progress' && call.answeredAt !== null;
   const now = useNow(talking);
@@ -90,6 +93,17 @@ function CallHeader({ call, endedBy }: { call: PvCall; endedBy: string | null })
             <span aria-hidden="true">·</span>
             <span>{dateTime(call.startedAt ?? call.queuedAt ?? call.createdAt)}</span>
           </p>
+          {call.flow !== null && (
+            <p className="pv-call-route">
+              <span>
+                Ran the flow{' '}
+                <Link to={link(flowPath(call.flow.id))} className="pv-link">
+                  {call.flow.name}
+                </Link>
+                , {flowVersionWords(call.flow.version)}
+              </span>
+            </p>
+          )}
           {ending !== null && (
             <p className="pv-call-ending">
               {ending}

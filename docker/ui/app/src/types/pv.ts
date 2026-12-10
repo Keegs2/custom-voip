@@ -6,6 +6,7 @@
  * `src/api/pv.ts` reads every response into these shapes; nothing else in
  * the app touches a raw `/v2` body.
  */
+import type { PvCallFlowRef, PvFlowRef } from './pvFlow';
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
@@ -110,6 +111,8 @@ export interface PvCall {
   quality: PvQualityDirection[] | null;
   /** Call SIDs of the legs this call dialled. */
   legs: string[];
+  /** The flow the call ran (docs/PV_FLOWS_CONTRACT.md F3); null for a call that follows a server. */
+  flow: PvCallFlowRef | null;
 }
 
 export interface PvCallFilters {
@@ -123,12 +126,12 @@ export interface PvCallFilters {
   startedBefore?: string;
 }
 
-export interface PvCallCreate {
-  from: string;
-  to: string;
-  url: string;
-  method?: PvHttpMethod;
-}
+/** A call follows a server's instructions (`url`) or a flow (`flow_id`), never both. */
+export type PvCallCreate = { from: string; to: string } & (
+  | { url: string; method?: PvHttpMethod }
+  /** `flow_draft: true` runs the flow's draft (the builder's test call); without it the live version runs. */
+  | { flow_id: string; flow_draft?: true }
+);
 
 export type PvCallAction =
   | { action: 'hangup' }
@@ -155,6 +158,8 @@ export interface PvNumber {
   statusCallback: string | null;
   statusCallbackEvents: string[];
   createdAt: string | null;
+  /** The flow that answers the number; while one is attached `voiceUrl` is null. */
+  flow: PvFlowRef | null;
 }
 
 /** A number assigned to the account that is not attached yet. */
@@ -165,14 +170,19 @@ export interface PvAttachableNumber {
 }
 
 /** The fields a number can be attached or changed with. */
-export interface PvNumberWrite {
+export interface PvNumberCommonWrite {
   enabled: boolean;
-  voice_url: string;
-  voice_method: PvHttpMethod;
   fallback_url: string | null;
   status_callback: string | null;
   status_callback_events: PvCallbackEvent[];
 }
+
+/**
+ * A number is answered by a server (`voice_url`) or by a flow (`flow_id`).
+ * Sending both is refused; setting one clears the other.
+ */
+export type PvNumberWrite = PvNumberCommonWrite &
+  ({ voice_url: string; voice_method: PvHttpMethod } | { flow_id: string });
 
 /* ─── Developers ───────────────────────────────────────────────────────── */
 

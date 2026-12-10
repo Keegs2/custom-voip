@@ -1,7 +1,9 @@
 /**
  * First call — the shortest way to hear the product work: pick one of your
- * numbers, type your own phone number, and the platform calls it. The call
- * page opens at once, while the phone rings.
+ * numbers, type your own phone number, and the platform calls it. What the
+ * call does when you answer is a hosted greeting, a flow you built and
+ * published, or your own server. The call page opens at once, while the
+ * phone rings.
  */
 import { useId, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -11,6 +13,7 @@ import { Button } from '../../../components/ui/Button';
 import { Select, type SelectOption } from '../../../components/ui/Select';
 import type { PvCallCreate, PvNumber } from '../../../types/pv';
 import { phone, toE164, webUrlOrNull } from '../format';
+import { useFlows } from '../flows/hooks';
 import { useAccount, useIdempotencyKeys, useNumbers } from '../hooks';
 import { callPath, usePvLink, usePvScope } from '../scope';
 import { Notice, Panel, Problem, ReadState } from './bits';
@@ -29,7 +32,9 @@ function FirstCallForm({ numbers, helloUrl }: FormProps) {
   const idempotency = useIdempotencyKeys();
   const [from, setFrom] = useState(numbers[0].did);
   const [to, setTo] = useState('');
-  const [ownUrl, setOwnUrl] = useState(helloUrl === null);
+  const flows = useFlows();
+  const [what, setWhat] = useState<'hello' | 'flow' | 'server'>(helloUrl === null ? 'server' : 'hello');
+  const [flowId, setFlowId] = useState('');
   // Until it is typed in, your own instructions are the chosen number's voice URL.
   const [typedUrl, setTypedUrl] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
@@ -42,9 +47,20 @@ function FirstCallForm({ numbers, helloUrl }: FormProps) {
   );
   const url = typedUrl ?? numbers.find((number) => number.did === from)?.voiceUrl ?? '';
   const toNumber = toE164(to);
+  const ownUrl = what === 'server';
   const instructions = ownUrl ? webUrlOrNull(url) : helloUrl;
+  // A call can only run a flow that is published.
+  const flowOptions = useMemo<SelectOption[]>(
+    () =>
+      (flows.data ?? [])
+        .filter((flow) => flow.liveVersion !== null || flow.status === 'live')
+        .map((flow) => ({ value: flow.id, label: flow.name })),
+    [flows.data],
+  );
+  const noFlows = flows.data !== undefined && flowOptions.length === 0;
   const toError = tried && toNumber === null ? 'Enter a phone number with its area code, for example +1 617 555 0100.' : null;
-  const urlError = tried && instructions === null ? 'Enter the full web address, starting with https://.' : null;
+  const urlError = tried && ownUrl && instructions === null ? 'Enter the full web address, starting with https://.' : null;
+  const flowError = tried && what === 'flow' && flowId === '' ? 'Choose the flow to run.' : null;
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -54,11 +70,20 @@ function FirstCallForm({ numbers, helloUrl }: FormProps) {
       document.getElementById(`${id}-to`)?.focus();
       return;
     }
-    if (instructions === null) {
-      document.getElementById(`${id}-url`)?.focus();
-      return;
+    let body: PvCallCreate;
+    if (what === 'flow') {
+      if (flowId === '') {
+        document.getElementById(`${id}-flow`)?.focus();
+        return;
+      }
+      body = { from, to: toNumber, flow_id: flowId };
+    } else {
+      if (instructions === null) {
+        document.getElementById(`${id}-url`)?.focus();
+        return;
+      }
+      body = { from, to: toNumber, url: instructions };
     }
-    const body: PvCallCreate = { from, to: toNumber, url: instructions };
     setPlacing(true);
     setFailure(null);
     try {
@@ -99,22 +124,57 @@ function FirstCallForm({ numbers, helloUrl }: FormProps) {
           </p>
         </div>
       </div>
-      {helloUrl !== null && (
-        <fieldset className="pv-checks">
-          <legend className="dl-flabel">What the call does when you answer</legend>
+      <fieldset className="pv-checks">
+        <legend className="dl-flabel">What the call does when you answer</legend>
+        {helloUrl !== null && (
           <label className="pv-check pv-check--block">
-            <input type="radio" name={`${id}-what`} checked={!ownUrl} onChange={() => setOwnUrl(false)} />
+            <input type="radio" name={`${id}-what`} checked={what === 'hello'} onChange={() => setWhat('hello')} />
             <span>
               <strong>Say hello.</strong> The platform speaks a short greeting and hangs up. Nothing to set up.
             </span>
           </label>
-          <label className="pv-check pv-check--block">
-            <input type="radio" name={`${id}-what`} checked={ownUrl} onChange={() => setOwnUrl(true)} />
-            <span>
-              <strong>Follow my server&apos;s instructions.</strong> The platform asks your own URL what to do.
-            </span>
-          </label>
-        </fieldset>
+        )}
+        <label className="pv-check pv-check--block">
+          <input type="radio" name={`${id}-what`} checked={what === 'flow'} disabled={noFlows} onChange={() => setWhat('flow')} />
+          <span>
+            <strong>Use a flow I built.</strong>{' '}
+            {noFlows ? (
+              <>
+                You have no published flow yet. <Link to={link('/flows')} className="pv-link">Build a flow</Link> and
+                publish it first.
+              </>
+            ) : (
+              'The call follows one of your published flows.'
+            )}
+          </span>
+        </label>
+        <label className="pv-check pv-check--block">
+          <input type="radio" name={`${id}-what`} checked={ownUrl} onChange={() => setWhat('server')} />
+          <span>
+            <strong>Follow my server&apos;s instructions.</strong> The platform asks your own URL what to do.
+          </span>
+        </label>
+      </fieldset>
+      {what === 'flow' && (
+        <div className="pv-field">
+          <label className="dl-flabel" htmlFor={`${id}-flow`}>Flow</label>
+          <Select
+            id={`${id}-flow`}
+            className="dl-input"
+            value={flowId}
+            onChange={setFlowId}
+            options={flowOptions}
+            placeholder="Choose a flow"
+            emptyText="No published flow yet"
+            loading={flows.isPending}
+            searchable="auto"
+            invalid={flowError !== null}
+            aria-describedby={`${id}-flow-help`}
+          />
+          <p id={`${id}-flow-help`} className={flowError !== null ? 'pv-field-error' : 'dl-help'} role={flowError !== null ? 'alert' : undefined}>
+            {flowError ?? 'When you answer, the call runs the live version of this flow. To try changes you have not published, use “Call my phone with this flow” in the builder.'}
+          </p>
+        </div>
       )}
       {ownUrl && (
         <div className="pv-field">

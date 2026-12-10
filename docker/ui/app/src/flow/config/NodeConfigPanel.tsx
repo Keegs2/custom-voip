@@ -330,7 +330,7 @@ export function NodeConfigPanel() {
               label="Redirect URL"
               value={config.url}
               onChange={(e) => set({ url: e.target.value })}
-              placeholder="/ivr/webhook/123 or https://…"
+              placeholder="https://…"
             />
             <FormField as="select" label="Method" value={config.method ?? 'POST'} onChange={(e) => set({ method: e.target.value as 'GET' | 'POST' })}>
               <option value="POST">POST</option>

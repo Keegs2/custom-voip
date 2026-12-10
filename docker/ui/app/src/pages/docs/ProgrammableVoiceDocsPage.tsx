@@ -1,6 +1,6 @@
 /**
  * Programmable Voice documentation (public, inside AppLayout): the guide at
- * `/docs/programmable-voice` and its pages under it (`api`, `instructions`,
+ * `/docs/programmable-voice` and its pages under it (`flows`, `api`, `instructions`,
  * `webhooks`, `limits`, `errors`, `reference`). The page is chosen from the
  * address, so one route (`docs/programmable-voice/*`) serves them all.
  *
@@ -13,6 +13,7 @@ import { useLocation } from 'react-router-dom';
 import { PvDocsShell } from './programmable-voice/PvDocsShell';
 import { pvDocsPageFor, type PvDocsPageId } from './programmable-voice/nav';
 import { GuidePage } from './programmable-voice/GuidePage';
+import { FlowsPage } from './programmable-voice/FlowsPage';
 import { ApiPage } from './programmable-voice/ApiPage';
 import { InstructionsPage } from './programmable-voice/InstructionsPage';
 import { WebhooksPage } from './programmable-voice/WebhooksPage';
@@ -22,6 +23,7 @@ import { ReferencePage } from './programmable-voice/ReferencePage';
 
 const PAGES: Record<PvDocsPageId, () => ReactElement> = {
   guide: GuidePage,
+  flows: FlowsPage,
   api: ApiPage,
   instructions: InstructionsPage,
   webhooks: WebhooksPage,
