@@ -129,7 +129,7 @@ from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
 /trunks                   TrunksPage               RequireProduct(trunksEntitled)
 /api-dids                 → /programmable-voice
 /programmable-voice/*     ProgrammableVoicePage    RequireProduct(programmableVoiceEntitled) — product home (§19);
-                          its own nested routes: (index) | numbers | calls | calls/:callSid | recordings | developers
+                          its own nested routes: (index) | numbers | flows | calls | calls/:callSid | recordings | developers
 /call-quality             CallQualityPage          RequireProduct(callQualityEntitled)
 /billing                  PaymentsPage             RequireProduct(billingEntitled)
 /bots, /bots/new, /bots/:id/edit, /bots/:id,
@@ -144,7 +144,8 @@ from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
 
 ── full-screen, OUTSIDE AppLayout (each renders its own Sidebar) ──
 /troubleshooting          TroubleshootingPage      RequireAuth → RequireAdmin
-/flows                    CallFlowBuilderPage      RequireAuth → RequireAdmin
+/flows                    CallFlowBuilderPage      RequireAuth → RequireAdmin (React.lazy)
+/programmable-voice/flows/:flowId   the customer flow builder (§20)   RequireAuth → RequireProduct(programmableVoiceEntitled) (React.lazy)
 /chat, /conference, /documents                     RequireAuth → RequireProduct(ucaasEntitled)
 /voicemail                VoicemailPage            RequireAuth → RequireProduct(voicemailEntitled)
 
@@ -161,6 +162,9 @@ from a superseded instance (see `ChatContext` and `VertoClient.start/stop`).
   (second sidebar + the content gutters).
 - Every product route has a guard, and the guard's predicate is the one the
   Sidebar uses for that product's nav item (§4). Add a route → add both.
+- The two canvas builders (`/flows`, `/programmable-voice/flows/:flowId`) are
+  `React.lazy` routes: nothing outside them may import `src/flow/**` at run
+  time (types only), or the canvas library lands back in the main bundle.
 
 ---
 
@@ -739,6 +743,25 @@ selection, exposes graph mutations, undo/redo, and `loadDoc()` (used by both an
 existing-flow load and the legacy importer). `store/serialize.ts` converts between
 the React Flow runtime graph and the persisted `CallFlowDoc`.
 
+### Shared with the customer flow builder (§20)
+
+`CallFlowCanvas` and `store/flowStore.ts` are also used by the Programmable
+Voice flow builder. What is shared, and must stay true for both:
+
+- `CallFlowCanvas` takes optional props — `nodeTypes` (block renderers),
+  `createNode` (what a palette drop makes), `readOnly`, `focusNode` — and
+  with none of them behaves as the admin builder always has. It follows the
+  app theme (`colorMode={theme}`); nothing in `src/flow/**` hard-codes a
+  colour.
+- The start (`entry`) block cannot be deleted: the store drops `remove`
+  changes for it and `removeNode` ignores it.
+- A few config arms in `model/types.ts` have optional fields marked
+  "Programmable Voice flows only" (`menu.repeat`, `schedule.windows`,
+  `condition.numbers`, `ringGroup.callerId/record/announceRecording`,
+  `record.prompt/voice`). The admin compilers never read them.
+- The store is ONE module-level singleton. The customer builder loads it on
+  mount and puts it back to an empty draft on unmount.
+
 ### Toolbar actions (`toolbar/`)
 
 - **Save / Publish** — `callFlows.ts` create/update then `publishFlow`; publish
@@ -1090,8 +1113,8 @@ one call on one screen, live while the call is.
   because the session is still the administrator's. Query keys start
   `['pv', <user id>, <customer>]`; the nested `<Routes>` is keyed by customer.
 - **Routes** (nested inside the page, tabs are links): `(index)` Overview,
-  `numbers`, `calls`, `calls/:callSid` (the call page), `recordings`,
-  `developers`.
+  `numbers`, `flows` (§20), `calls`, `calls/:callSid` (the call page),
+  `recordings`, `developers`.
 - **Files:** `pages/ProgrammableVoicePage.tsx` + `pages/programmable-voice/`:
   `scope.ts`, `hooks.ts` (queries, polling, `useIdempotencyKeys`),
   `timeline.ts` (pure: events + deliveries → plain-worded steps), `labels.ts`
@@ -1134,3 +1157,69 @@ one call on one screen, live while the call is.
   (`{action, target?, digits?}`); redirecting a call to new instructions
   lives on the Programmable Voice call page.
 
+---
+
+## 20. Programmable Voice flows (`/programmable-voice/flows`)
+
+Contract: `docs/PV_FLOWS_CONTRACT.md` (F2 = the graph, F3 = the routes, F8 =
+this UI). A customer builds how a call is handled from blocks, tries it on
+their own phone, publishes it, and chooses it on a number. Portal-only: the
+routes are under `/v2` but take the session, not an API key.
+
+- **Where it lives:** `pages/programmable-voice/flows/`.
+  - `FlowsTab` (+ `NewFlowModal`): the Flows tab, inside `ProgrammableVoicePage`
+    (main bundle; imports nothing from `src/flow/**`).
+  - `FlowBuilderPage` (default export, `React.lazy` in `App.tsx`): the
+    full-screen builder at `/programmable-voice/flows/:flowId`, outside
+    `AppLayout` with its own `Sidebar`, like `/flows`. It provides the
+    Programmable Voice scope itself (`usePvScopeValue`) and is keyed by
+    customer and flow. Below 900 px it shows a notice and the flow as a list.
+  - `FlowPalette`, `FlowBlockNode` (the one renderer for every block),
+    `BlockSettings`, `FlowIssuesPanel`, `FlowVersionsModal`,
+    `FlowTestCallModal`, `useFlowDraft` (autosave), `hooks.ts` (queries).
+  - Styles: `src/styles/pv-flow.css` (`pvf-*`, tokens only). Shapes:
+    `src/types/pvFlow.ts`; the client is the "Flows" part of `src/api/pv.ts`.
+- **The adapter (`graph.ts`) is the only place the canvas model meets the F2
+  graph.** Pure functions: `toCanvas(graph)` and `toGraph(nodes, edges,
+  viewport)`; the type and handle tables are at the top of the file. A graph
+  that goes through both comes back byte-identical (block by block, every
+  type). Rules it keeps: the start block is saved with the id `start`; one
+  edge per `(source, handle)`; a menu's keys are its connected edges (a key
+  switched on but not connected is not saved); nothing the contract does not
+  name is ever sent. Change a block's settings → change `types/pvFlow.ts`,
+  both directions in `graph.ts`, `checks.ts`, `blocks.ts` and
+  `BlockSettings` together.
+- **Words (`blocks.ts`) are the one place a block type becomes text:** title,
+  one-sentence blurb, icon, exits, summary. Never write in the UI: a carrier
+  or cloud vendor name, a cost or margin, routing internals, "TTS", "Gather",
+  "DID", "node", "TwiML", a raw id or an internal URL. The product is
+  "Programmable Voice"; the things on the canvas are "blocks".
+- **Whose flow:** every request goes through `usePvScope().apiCustomer` and
+  every query key starts with its `queryRoot` (`flows/hooks.ts`). Nothing
+  here calls an admin-only route (no `listCustomers`): the builder has no
+  customer picker, so an administrator in customer view, and one who picked
+  a customer on the product page (`?customer=` rides the link), both work.
+- **Draft and autosave (`useFlowDraft`):** the flow is loaded into the shared
+  canvas store in a layout effect and the store is emptied on unmount. A
+  change is saved ~1 s later with `PUT /v2/flows/{id}` (only what changed;
+  selecting or panning never saves). "Saving… / Saved / Couldn't save" with
+  Try again; `beforeunload` guards a reload, and leaving inside the portal
+  sends one last save. A read-only sign-in never saves and gets a read-only
+  canvas. `flush()` runs before Publish, a test call and a restore.
+- **Checks:** `checks.ts` finds the obvious as you type, in the API's own
+  issue shape and codes; the API's `issues` (on every save, and the 422
+  `flow_invalid` of a publish, read by `pvFlowIssues`) are the authority and
+  are merged in. An issue marks its block on the canvas, is listed under
+  Checks (choosing it selects and centres the block and focuses the setting),
+  and shows under its setting (`settingId(field)`).
+- **Publish, versions, test call:** Publish posts and shows what was refused.
+  Version history restores a version INTO THE DRAFT (nothing goes live).
+  "Call my phone with this flow" places `POST /v2/calls` with `flow_id` +
+  `flow_draft: true` and follows the call in the dialog.
+- **Elsewhere in the product:** `NumberModal` offers "My server" or "A flow I
+  built" (published flows only; `flow_id` and `voice_url` are never sent
+  together), `NumbersTab` shows the flow's name, `FirstCallPanel` has "Use a
+  flow I built", and the call page / calls table name the flow a call ran
+  (`version` 0 = the draft).
+- **Guide:** `pages/docs/programmable-voice/FlowsPage.tsx`
+  (`/docs/programmable-voice/flows`, public: same copy rules).

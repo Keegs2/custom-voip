@@ -39,6 +39,25 @@ import type {
   PvUsage,
   PvUsageRow,
 } from '../types/pv';
+import {
+  PV_FLOW_BLOCK_TYPES,
+  PV_FLOW_DAYS,
+  PV_FLOW_VOICES,
+  type PvCallFlowRef,
+  type PvFlow,
+  type PvFlowBlockType,
+  type PvFlowDay,
+  type PvFlowGraph,
+  type PvFlowGraphEdge,
+  type PvFlowGraphNode,
+  type PvFlowIssue,
+  type PvFlowRef,
+  type PvFlowSummary,
+  type PvFlowTemplate,
+  type PvFlowVersion,
+  type PvFlowVoice,
+  type PvFlowWindow,
+} from '../types/pvFlow';
 
 /** The customer an administrator is looking at; undefined for a customer's own session. */
 export type PvCustomer = number | undefined;
@@ -204,6 +223,19 @@ export async function getUsage(customerId: PvCustomer, from: string, to: string)
   return { days, totals: readUsageRow(raw.totals), currency: text(raw.currency) };
 }
 
+/* ─── Flow references on numbers and calls ─────────────────────────────── */
+
+function readFlowRef(value: unknown): PvFlowRef | null {
+  const raw = asRecord(value);
+  const id = text(raw.id);
+  return id === null ? null : { id, name: text(raw.name) ?? 'Untitled flow' };
+}
+
+function readCallFlowRef(value: unknown): PvCallFlowRef | null {
+  const ref = readFlowRef(value);
+  return ref === null ? null : { ...ref, version: numberOf(asRecord(value).version) };
+}
+
 /* ─── Calls ────────────────────────────────────────────────────────────── */
 
 /** `quality`: `{inbound, outbound}`, each `{mos, loss_percent, jitter_ms}` or null. */
@@ -255,6 +287,7 @@ function readCall(value: unknown): PvCall | null {
     createdAt: text(raw.created_at),
     quality: readQuality(raw.quality),
     legs: textList(raw.legs),
+    flow: readCallFlowRef(raw.flow),
   };
 }
 
@@ -332,6 +365,7 @@ function readNumber(value: unknown): PvNumber | null {
     statusCallback: text(raw.status_callback),
     statusCallbackEvents: textList(raw.status_callback_events),
     createdAt: text(raw.created_at),
+    flow: readFlowRef(raw.flow),
   };
 }
 
@@ -559,4 +593,226 @@ export async function getRecordingMediaLink(customerId: PvCustomer, id: string):
   const absolute = /^https?:\/\//i.test(link) || link.startsWith('/api/');
   const url = absolute ? link : `/api${link.startsWith('/') ? '' : '/'}${link}`;
   return { url, expires_at: Date.now() + (numberOf(raw.expires_in) ?? 120) * 1000 };
+}
+
+/* ─── Flows (docs/PV_FLOWS_CONTRACT.md F2, F3; portal session only) ─────── */
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+function finite(value: unknown, fallback: number): number {
+  return numberOf(value) ?? fallback;
+}
+
+function plain(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function readWindow(value: unknown): PvFlowWindow {
+  const raw = asRecord(value);
+  return {
+    days: textList(raw.days).filter((day): day is PvFlowDay => (PV_FLOW_DAYS as readonly string[]).includes(day)),
+    start: plain(raw.start),
+    end: plain(raw.end),
+  };
+}
+
+/** One block of a stored graph, field by field; null for a block the portal does not know. */
+function readGraphNode(value: unknown): PvFlowGraphNode | null {
+  const raw = asRecord(value);
+  const id = text(raw.id);
+  const type = raw.type;
+  if (id === null || typeof type !== 'string' || !(PV_FLOW_BLOCK_TYPES as readonly string[]).includes(type)) return null;
+  const config = asRecord(raw.config);
+  const label = typeof raw.label === 'string' && raw.label !== '' ? raw.label : undefined;
+  const base = { id, x: finite(raw.x, 0), y: finite(raw.y, 0), ...(label === undefined ? {} : { label }) };
+  const voice = (): PvFlowVoice => oneOf(config.voice, PV_FLOW_VOICES, 'default');
+  switch (type as PvFlowBlockType) {
+    case 'start':
+      return { ...base, type: 'start', config: {} };
+    case 'say':
+      return { ...base, type: 'say', config: { text: plain(config.text), voice: voice() } };
+    case 'play':
+      return { ...base, type: 'play', config: { url: plain(config.url) } };
+    case 'pause':
+      return { ...base, type: 'pause', config: { seconds: finite(config.seconds, 1) } };
+    case 'menu':
+      return {
+        ...base,
+        type: 'menu',
+        config: { prompt: plain(config.prompt), voice: voice(), timeout: finite(config.timeout, 5), repeat: finite(config.repeat, 2) },
+      };
+    case 'hours':
+      return {
+        ...base,
+        type: 'hours',
+        config: { tz: plain(config.tz), windows: (Array.isArray(config.windows) ? config.windows : []).map(readWindow) },
+      };
+    case 'caller':
+      return { ...base, type: 'caller', config: { numbers: textList(config.numbers) } };
+    case 'forward':
+      return {
+        ...base,
+        type: 'forward',
+        config: {
+          numbers: textList(config.numbers),
+          ring: oneOf(config.ring, ['all', 'in_order'] as const, 'all'),
+          timeout: finite(config.timeout, 25),
+          caller_id: text(config.caller_id),
+          record: config.record === true,
+          announce_recording: config.announce_recording !== false,
+        },
+      };
+    case 'message':
+      return {
+        ...base,
+        type: 'message',
+        config: { prompt: plain(config.prompt), voice: voice(), max_seconds: finite(config.max_seconds, 120) },
+      };
+    case 'handoff':
+      return { ...base, type: 'handoff', config: { url: plain(config.url), method: oneOf(config.method, ['POST', 'GET'] as const, 'POST') } };
+    case 'hangup':
+      return { ...base, type: 'hangup', config: {} };
+  }
+}
+
+function readGraph(value: unknown): PvFlowGraph {
+  const raw = asRecord(value);
+  const nodes = (Array.isArray(raw.nodes) ? raw.nodes : []).flatMap((node) => {
+    const read = readGraphNode(node);
+    return read === null ? [] : [read];
+  });
+  const edges = (Array.isArray(raw.edges) ? raw.edges : []).flatMap((edge): PvFlowGraphEdge[] => {
+    const fields = asRecord(edge);
+    const source = text(fields.source);
+    const handle = text(fields.handle);
+    const target = text(fields.target);
+    return source === null || handle === null || target === null ? [] : [{ source, handle, target }];
+  });
+  const viewport = asRecord(raw.viewport);
+  return {
+    schema: 1,
+    nodes,
+    edges,
+    viewport: { x: finite(viewport.x, 0), y: finite(viewport.y, 0), zoom: finite(viewport.zoom, 1) },
+  };
+}
+
+function readIssues(value: unknown): PvFlowIssue[] {
+  return (Array.isArray(value) ? value : []).flatMap((item): PvFlowIssue[] => {
+    const raw = asRecord(item);
+    const message = text(raw.message);
+    if (message === null) return [];
+    return [
+      {
+        nodeId: text(raw.node_id),
+        field: text(raw.field),
+        code: text(raw.code) ?? '',
+        level: raw.level === 'warning' ? 'warning' : 'error',
+        message,
+      },
+    ];
+  });
+}
+
+function readFlowSummary(value: unknown): PvFlowSummary | null {
+  const raw = asRecord(value);
+  const id = text(raw.id);
+  if (id === null) return null;
+  return {
+    id,
+    name: text(raw.name) ?? 'Untitled flow',
+    status: text(raw.status) ?? 'draft',
+    liveVersion: numberOf(raw.live_version),
+    hasUnpublishedChanges: raw.has_unpublished_changes === true,
+    numbers: textList(raw.numbers),
+    updatedAt: text(raw.updated_at),
+  };
+}
+
+function requireFlow(value: unknown): PvFlow {
+  const summary = readFlowSummary(value);
+  if (summary === null) throw new Error('The API answered without a flow.');
+  const raw = asRecord(value);
+  return { ...summary, graph: readGraph(raw.graph), issues: readIssues(raw.issues) };
+}
+
+function flowPath(id: string, rest = ''): string {
+  return `/flows/${encodeURIComponent(id)}${rest}`;
+}
+
+/**
+ * The validation results of a refused save or publish: a 422 carries them in
+ * a top-level `issues` beside the usual `error` envelope. Null when the
+ * failure is something else.
+ */
+export function pvFlowIssues(error: unknown): PvFlowIssue[] | null {
+  if (!(error instanceof ApiError) || error.status !== 422) return null;
+  const raw = asRecord(error.raw);
+  return Array.isArray(raw.issues) ? readIssues(raw.issues) : null;
+}
+
+export async function listFlows(customerId: PvCustomer): Promise<PvFlowSummary[]> {
+  return readAll(async (cursor) => readPage(await get('/flows', customerId, { limit: MAX_LIMIT, cursor }), readFlowSummary), 5);
+}
+
+export async function listFlowTemplates(customerId: PvCustomer): Promise<PvFlowTemplate[]> {
+  const page = readPage(await get('/flows/templates', customerId), (value): PvFlowTemplate | null => {
+    const raw = asRecord(value);
+    const key = text(raw.key);
+    return key === null ? null : { key, name: text(raw.name) ?? key, description: text(raw.description) ?? '' };
+  });
+  return page.data;
+}
+
+export async function createFlow(
+  customerId: PvCustomer,
+  body: { name: string; template?: string },
+  idempotencyKey: string,
+): Promise<PvFlow> {
+  return requireFlow(await post('/flows', customerId, body, idempotencyKey));
+}
+
+export async function getFlow(customerId: PvCustomer, id: string): Promise<PvFlow> {
+  return requireFlow(await get(flowPath(id), customerId));
+}
+
+/** `PUT /v2/flows/{id}`: saves the draft. Send only what changed. */
+export async function saveFlow(customerId: PvCustomer, id: string, body: { name?: string; graph?: PvFlowGraph }): Promise<PvFlow> {
+  return requireFlow(await apiRequest<unknown>('PUT', pvPath(flowPath(id), customerId), body));
+}
+
+/** Makes the saved draft the live version. A 422 `flow_invalid` carries `issues` (`pvFlowIssues`). */
+export async function publishFlow(customerId: PvCustomer, id: string, idempotencyKey: string): Promise<PvFlow> {
+  return requireFlow(await post(flowPath(id, '/publish'), customerId, {}, idempotencyKey));
+}
+
+export async function duplicateFlow(customerId: PvCustomer, id: string, idempotencyKey: string): Promise<PvFlow> {
+  return requireFlow(await post(flowPath(id, '/duplicate'), customerId, {}, idempotencyKey));
+}
+
+export async function listFlowVersions(customerId: PvCustomer, id: string): Promise<PvFlowVersion[]> {
+  const page = readPage(await get(flowPath(id, '/versions'), customerId), (value): PvFlowVersion | null => {
+    const raw = asRecord(value);
+    const version = numberOf(raw.version);
+    if (version === null) return null;
+    return { version, publishedAt: text(raw.published_at), publishedBy: text(raw.published_by), isLive: raw.is_live === true };
+  });
+  return page.data;
+}
+
+/** The draft becomes that version's graph; nothing is published. */
+export async function restoreFlowVersion(
+  customerId: PvCustomer,
+  id: string,
+  version: number,
+  idempotencyKey: string,
+): Promise<PvFlow> {
+  return requireFlow(await post(flowPath(id, `/versions/${version}/restore`), customerId, {}, idempotencyKey));
+}
+
+/** 409 `flow_in_use` while a number uses the flow. */
+export async function deleteFlow(customerId: PvCustomer, id: string): Promise<void> {
+  await apiRequest<unknown>('DELETE', pvPath(flowPath(id), customerId));
 }

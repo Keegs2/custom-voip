@@ -120,6 +120,8 @@ export type NodeConfig =
       numDigits?: number;
       timeout: number;
       finishOnKey?: string;
+      /** Programmable Voice flows only: how many times an unanswered menu is replayed. */
+      repeat?: number;
     }
   | {
       type: 'dial';
@@ -142,6 +144,12 @@ export type NodeConfig =
       ringTimeout: number;
       /** Ordered destinations. Each compiles to a `legs[]` entry `{to, timeout?}`. */
       legs: RingLeg[];
+      /** Programmable Voice flows only: the number shown to the people rung; null = the call's own number. */
+      callerId?: string | null;
+      /** Programmable Voice flows only: record the forwarded call. */
+      record?: boolean;
+      /** Programmable Voice flows only: tell the caller first that the call may be recorded. */
+      announceRecording?: boolean;
     }
   | {
       type: 'route';
@@ -165,11 +173,18 @@ export type NodeConfig =
       end: string;
       /** IANA timezone the window is evaluated in (e.g. "America/New_York"). */
       tz: string;
+      /**
+       * Programmable Voice flows only: every open window. The admin products
+       * use the single `days` / `start` / `end` above and never set this.
+       */
+      windows?: { days: DayCode[]; start: string; end: string }[];
     }
   | {
       type: 'condition';
       /** Caller-ID predicate; compiles to `match.caller_id`. */
       callerId: CallerIdMatch;
+      /** Programmable Voice flows only: full numbers or prefixes to match. */
+      numbers?: string[];
     }
   | {
       type: 'record';
@@ -177,6 +192,9 @@ export type NodeConfig =
       playBeep?: boolean;
       finishOnKey?: string;
       transcribe?: boolean;
+      /** Programmable Voice flows only: what the caller hears before the beep. */
+      prompt?: string;
+      voice?: string;
     }
   | { type: 'voicemail'; greeting?: string; mailbox?: string }
   | {

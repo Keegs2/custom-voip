@@ -13,6 +13,7 @@ import '../../../styles/pv.css';
 const TABS: ReadonlyArray<{ path: string; label: string; end: boolean }> = [
   { path: '', label: 'Overview', end: true },
   { path: '/numbers', label: 'Numbers', end: false },
+  { path: '/flows', label: 'Flows', end: false },
   { path: '/calls', label: 'Calls', end: false },
   { path: '/recordings', label: 'Recordings', end: false },
   { path: '/developers', label: 'Developers', end: false },
@@ -80,8 +81,8 @@ export function PvFrame({ onPickCustomer, children }: PvFrameProps) {
             </nav>
             <h1 className="dl-title">Programmable Voice</h1>
             <p className="dl-sub">
-              Phone calls your own software controls. When a call arrives or is answered, the platform asks your
-              server what to do, and this is where you see every step of it.
+              Phone calls you control: with a flow you build here, or with your own software. This is where you set
+              up numbers and flows, and see every step of every call.
             </p>
           </div>
           {picksCustomer && <CustomerPicker customerId={customerId} onPick={onPickCustomer} />}

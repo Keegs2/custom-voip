@@ -804,7 +804,7 @@ def test_flow_validation_accepts_a_normal_flow():
                       "timeout": [{"type": "hangup"}]}},
         {"type": "schedule", "config": {"tz": "America/New_York"},
          "branches": {"in": [{"type": "conference", "config": {"room": "Sales Floor", "muted": False}}],
-                      "out": [{"type": "redirect", "config": {"url": "/ivr/webhook/3"}}]}},
+                      "out": [{"type": "redirect", "config": {"url": "https://app.example.com/after-hours"}}]}},
     ), owned_numbers={"+16175550100"})
 
 

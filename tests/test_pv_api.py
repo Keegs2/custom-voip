@@ -33,7 +33,7 @@ CALL_KEYS = {
     "status_callback_events", "ring_timeout_seconds", "max_duration_seconds", "queued_at",
     "started_at", "answered_at", "ended_at", "duration_seconds", "hangup_cause", "sip_code",
     "failure_reason", "price", "price_unit", "billed_seconds", "rated_at", "created_at",
-    "updated_at", "quality", "legs",
+    "updated_at", "quality", "legs", "flow",
 }
 ISO_Z = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
 
@@ -1323,7 +1323,8 @@ def test_numbers(api):
         assert (await call("GET", "/v2/numbers/attachable", headers=H)).json()["data"] == []
         number = r.json()
         assert set(number) == {"did", "enabled", "voice_url", "voice_method", "fallback_url",
-                               "status_callback", "status_callback_events", "created_at"}
+                               "status_callback", "status_callback_events", "created_at", "flow"}
+        assert number["flow"] is None
         assert number == {**number, "did": assigned, "enabled": True, "voice_method": "POST",
                           "fallback_url": None, "status_callback": None,
                           "status_callback_events": ["completed"]}
@@ -1532,7 +1533,7 @@ def test_openapi_document_is_public_and_holds_only_the_public_api():
         assert schema and schema != {}, (method, path)
 
     call_schema = schemas["Call"]["properties"]
-    assert set(call_schema) == CALL_KEYS
+    assert set(call_schema) == CALL_KEYS - {"flow"}       # flows are not in the public reference
     assert call_schema["status"]["enum"] == ["queued", "initiated", "ringing", "in-progress",
                                              "completed", "busy", "no-answer", "failed", "canceled"]
     assert schemas["CallCreate"]["required"] == ["from", "to", "url"]

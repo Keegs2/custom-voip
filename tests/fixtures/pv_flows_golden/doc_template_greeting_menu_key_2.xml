@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Say>Please leave a message after the tone.</Say>
+  <Record maxLength="120" playBeep="true" finishOnKey="#" timeout="5" action="http://127.0.0.1:8088/v2/flow-doc/FLbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/3/message?e=recorded&amp;a=0&amp;sig=SIG-message" method="POST"/>
+  <Redirect method="POST">http://127.0.0.1:8088/v2/flow-doc/FLbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/3/message?e=recorded&amp;a=0&amp;sig=SIG-message</Redirect>
+</Response>

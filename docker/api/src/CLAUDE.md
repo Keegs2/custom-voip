@@ -362,6 +362,34 @@ Contract: `docs/PV_FOUNDATION_CONTRACT.md`. Rules: `docker/api/CLAUDE.md` →
   `reenter_call` / `send_digits`; `db.redis_client.client`;
   `pv.delivery.enqueue_status_callback`.
 
+## Programmable Voice flows (`pv/flows/`)
+
+Contract: `docs/PV_FLOWS_CONTRACT.md`. Rules: `docker/api/CLAUDE.md` →
+"Programmable Voice flows". Pure modules first, the database on top:
+
+| Module | Role |
+|---|---|
+| `graph.py` | the graph's shape and `validate(graph, Context) -> Result` (issues + cleaned blocks + wiring); `SAVE_BLOCKING_CODES`; `HANDLES` (block type → handles); `public_https_url`; `check_name` |
+| `templates.py` | `blank`, `greeting_menu`, `forward`, `take_message` (real graphs) |
+| `compiler.py` | pure `compile_plan(Result) -> plan` (the only plan writer), `content_hash`, `COMPILER_VERSION` |
+| `render.py` | pure `document(plan, block, Report, action_url) -> XML`; `RenderError`; `SAFE_FAILURE` |
+| `urls.py` | flow id, `signature`, `number_url` / `call_url` / `action_url`, `is_flow_document_url` |
+| `store.py` | flows and versions (`create` / `save` / `publish` / `duplicate` / `restore` / `delete`), `FlowInvalid`, `for_number` / `for_call` / `plan_for_document`, `rebuild_voice_urls`, the audit rows |
+| `routes.py` | the `/v2/flows` routes (session-only) and the 422 `flow_invalid` handler |
+| `documents.py` | the `/v2/flow-doc/…` route the engine fetches |
+
+- A new block type: `HANDLES` and a `_clean_*` in `graph.py`, its plan form in
+  `compiler.py`, its instructions in `render.py` (only what the engine
+  honours, `docs/PV_ENGINE.md`), bump `COMPILER_VERSION`, regenerate the
+  golden files, and tell the UI and engine owners (the contract's F2 / F4).
+- A plan is never edited by hand and never accepted from a request. A change
+  to what an existing graph compiles to is a new `COMPILER_VERSION`; published
+  versions keep the plan they were published with.
+- Anything that shows a stored voice URL to a customer goes through
+  `schemas.customer_url` (or shows the flow).
+- Raise `store.FlowInvalid(issues)` for a 422 with `issues`; `PVError` for
+  everything else.
+
 ## User management (`services/user_admin.py`)
 
 Contract: `docs/PORTAL_USERS_CONTRACT.md`. Rules and error codes:

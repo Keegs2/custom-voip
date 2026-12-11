@@ -97,7 +97,9 @@ end
 --   opts.api         function(command_line) -> reply | nil (before the defaults)
 --   opts.limit_usage reply to `limit_usage` after the leg took its slot (default 1)
 --   opts.over_limit  true: the limit application hangs the leg up
---   opts.bridge      list of { disposition=, cause=, answered_after_ms= } per bridge
+--   opts.bridge      list of { disposition=, cause=, answered_after_ms= } per bridge;
+--                    for a bridge of several legs also winner=, causes=,
+--                    no_causes=, no_peer=, answered_uuid=
 --   opts.keys        list of keys "pressed" during successive prompts (false = none)
 --   opts.digits      list of strings getDigits returns in turn
 --   opts.record      { bytes=, ms= } what the record application leaves behind
@@ -168,6 +170,27 @@ function M.run(opts)
                 local b = (opts.bridge or {})[bridges] or { disposition = "SUCCESS" }
                 vars.originate_disposition = b.disposition
                 vars.bridge_hangup_cause = b.cause
+                -- A bridge of several legs ("[..]a,[..]b"): what FreeSWITCH
+                -- leaves on the caller's channel. b.winner = which leg (1..n)
+                -- answered; b.causes = each leg's cause, in order;
+                -- b.no_causes / b.no_peer = FreeSWITCH reported neither.
+                local leg_uuids = {}
+                for u in data:gmatch("%[origination_uuid=([%x%-]+)") do leg_uuids[#leg_uuids + 1] = u end
+                vars.last_bridge_to, vars.originate_causes, vars.pv_dial_answered_uuid = nil, nil, nil
+                if #leg_uuids > 0 then
+                    local winner = (b.disposition == "SUCCESS") and (b.winner or 1) or nil
+                    local list = {}
+                    for i, u in ipairs(leg_uuids) do
+                        local cause = (b.causes or {})[i]
+                            or (i == winner and "NONE") or (winner and "LOSE_RACE") or b.disposition
+                        list[i] = u .. ";" .. cause
+                    end
+                    if not b.no_causes then vars.originate_causes = "ARRAY::" .. table.concat(list, "|:") end
+                    if winner and not b.no_peer then vars.last_bridge_to = leg_uuids[winner] end
+                    if winner and b.answered_uuid then
+                        vars.pv_dial_answered_uuid = leg_uuids[b.answered_uuid]
+                    end
+                end
                 if b.disposition == "SUCCESS" then
                     vars.pv_dial_answered_ms = string.format("%d", run.clock + (b.answered_after_ms or 2000))
                     run.clock = run.clock + (b.talk_ms or 30000)

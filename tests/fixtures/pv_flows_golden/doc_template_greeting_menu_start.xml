@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Say>Thanks for calling.</Say>
+  <Gather numDigits="1" finishOnKey="" timeout="5" actionOnEmptyResult="true" action="http://127.0.0.1:8088/v2/flow-doc/FLbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/3/menu?e=digits&amp;a=0&amp;sig=SIG-menu" method="POST">
+    <Say>To speak with someone, press 1. To leave a message, press 2.</Say>
+  </Gather>
+</Response>

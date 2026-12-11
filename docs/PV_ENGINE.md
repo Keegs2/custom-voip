@@ -120,6 +120,22 @@ not ready and not hung up. It then does nothing more: no hang-up, no
   first address (`curl --resolve`). The platform API base
   (`http://API_HOST:API_PORT`) is the one exception: fetched as it is, over
   http. IPv4 only. `WEBHOOK_ALLOW_HTTP` does not open private addresses.
+- **Same origin for the platform API base** (flows build, F5.2). A URL found
+  inside a document (`action`, `<Redirect>`, `<Play>` and nested `<Play>`
+  media, `waitUrl`, a `<Stream>` URL), absolute or relative, may point at the
+  platform API base only when the document that contains it was itself
+  fetched from the platform API base. In any other document it is refused
+  exactly like a private address: a `refused` event (`url` /
+  `url_not_allowed`, message `platform_address`), no request, no retry, and
+  never the ingest secret. So a customer's server cannot make the engine call
+  the platform's API, and once a platform document hands the call to a
+  customer server (`<Redirect>` to a public URL) the call cannot return.
+  "Where a document came from" is the URL that actually answered: a document
+  served by the fallback URL is judged by the fallback URL.
+  URLs the platform stored are not under this rule: the voice URL and the
+  fallback URL (`pv_fs_number`, `pv_fs_call`) and the URL of a live command
+  (`pv_call_commands`) are checked as before, so each may be the platform API
+  base. The API decides what a customer may write there (`pv/urls.py`).
 - curl: configuration on standard input (`-K -`), `proto =https`,
   `max-redirs 0` (a 3xx is an error), `globoff`, `noproxy *`, only 2xx is a
   document, body capped at 64 KiB (`head -c`), status and timing read from a
@@ -130,8 +146,17 @@ not ready and not hung up. It then does nothing more: no hang-up, no
   sent unsigned and the `fetch` event says `signed:false`. Secrets unreadable:
   nothing is sent (`signing_unavailable`).
 - A follow-on fetch that fails (after the fallback) ends the call
-  (`NORMAL_TEMPORARY_FAILURE`, `ended_by: error`). At most 10 follow-on
-  documents and 1000 instructions per call.
+  (`NORMAL_TEMPORARY_FAILURE`, `ended_by: error`). When the call is already
+  answered the engine first says, once, "We're sorry, this call can't be
+  completed right now." (default voice, through the same checked path as
+  `<Say>`). A call that is not answered yet hears nothing and is not answered.
+  The first document of a call and the document of a live command are not
+  follow-on documents: nothing is said for them.
+- Follow-on documents per call, in two separate counters by the URL that is
+  asked: at most 10 from customer servers, at most 60 from the platform API
+  base (its documents are one step of a flow each). The next one is a `limit`
+  / `too_many_redirects` refusal and the call ends. At most 1000 instructions
+  per call in all.
 
 ## 4. Instructions
 
@@ -141,8 +166,8 @@ not ready and not hung up. It then does nothing more: no hang-up, no
 | `<Play>` | `loop` (1–20) | The engine downloads the file (URL rule, pin, 5 MiB, 10 s), keeps it 15 minutes in `PV_DIR/media` (at most 50 files) and plays the local copy. WAV and MP3 only, recognised by content |
 | `<Pause>` | `length` (0–600) | Does not answer the call |
 | `<Gather>` | `numDigits` (default unlimited), `timeout` (default 5 s), `finishOnKey` (default `#`, `""` = none), `action` (default: the current document URL), `method`, `actionOnEmptyResult` | Nested `<Say>` / `<Play>` / `<Pause>`; any key stops the prompt and is the first digit. No input: the next instruction runs. `input="speech"` is not supported. Digits are taken from RFC 2833 / SIP INFO events only: the engine runs no in-band tone detector, so a source that sends tones in the audio only is not heard |
-| `<Dial>` | `timeout` (default 30 s), `timeLimit`, `callerId`, `hangupOnStar`, `answerOnBridge`, `record`, `action`, `method` | Children `<Number>`, `<Client>`, `<Sip>`, `<Conference>`, `<Queue>`. See section 5 |
-| `<Record>` | `maxLength`, `timeout`, `finishOnKey`, `playBeep`, `action` (default: the current document URL), `method` | See section 6. `recordingStatusCallback` is ignored (recording callbacks come from the API) |
+| `<Dial>` | `timeout` (default 30 s), `timeLimit`, `callerId`, `hangupOnStar`, `answerOnBridge`, `record`, `ringAll`, `action`, `method` | Children `<Number>`, `<Client>`, `<Sip>`, `<Conference>`, `<Queue>`. See section 5. The `action` receives `DialCallStatus` (`completed`, `busy`, `no-answer`, `canceled`, `failed`), `DialCallDuration`, and `DialCallSid` when a leg was rung |
+| `<Record>` | `maxLength`, `timeout` (seconds of silence that end it, default 5), `finishOnKey` (one key, default `#`), `playBeep`, `action` (default: the current document URL), `method` | See section 6. `recordingStatusCallback` is ignored (recording callbacks come from the API). An empty recording, or one refused for lack of room, posts nothing: the next instruction of the same document runs |
 | `<Redirect>` | `method` | |
 | `<Reject>` | `reason` | Before an answer: `busy` → 486, otherwise 603. After an answer the call just ends |
 | `<Hangup>` | `reason` | |
@@ -156,7 +181,8 @@ Keys do not interrupt `<Say>` or `<Play>` outside a `<Gather>`
 
 ## 5. `<Dial>` legs
 
-- Targets ring one after another, each in its own `bridge`, until one answers.
+- Targets ring one after another, each in its own `bridge`, until one answers
+  (all at once with `ringAll="true"`: see the end of this section).
 - Before anything rings, each PSTN target must pass the destination policy
   (`emergency_not_supported` / `destination_not_allowed`) and have balance
   (`pv_max_call_seconds`; unreadable → `limits_unavailable`, 0 →
@@ -182,6 +208,65 @@ Keys do not interrupt `<Say>` or `<Play>` outside a `<Gather>`
   until the far end answers.
 - `callerId` is presented only when the customer owns the number; otherwise
   the call's own Programmable Voice number.
+
+### `ringAll="true"`: every number at once
+
+`<Dial ringAll="true">` rings all its numbers together; the first to answer is
+bridged and FreeSWITCH stops the others. Without the attribute (or with any
+value but `true` / `1`) nothing above changes.
+
+- **Who takes part.** Only numbers: `<Number>` children and the dial's own
+  text. If the dial has a `<Sip>` or `<Client>` child, `ringAll` is ignored
+  and the targets ring one after another as above.
+- **At most 10 numbers.** More is one `limit` / `too_many_targets` refusal:
+  nothing is looked up, nothing rings, `DialCallStatus=failed` (the `action`
+  is fetched, or the document continues, as after any failed dial).
+- **Before anything rings**, each number passes the destination policy and
+  the balance check exactly as above; a refused number is left out with its
+  own `refused` event. The same number twice rings once. Then the slots:
+  `limit_usage` is read once, and only as many numbers as there are free
+  slots ring, in document order; each number beyond that is a `concurrency` /
+  `concurrency_limit` refusal. An unreadable counter refuses the whole dial
+  (`limits_unavailable`). When no number is left the dial fails as today.
+  When exactly one is left it is dialled as an ordinary single leg.
+- **One bridge, one call per leg.** The dial string is
+  `{shared}[leg]sofia/external/<n1>@<sbc>:5060,[leg]sofia/external/<n2>@<sbc>:5060`.
+  Per leg (`[...]`): `origination_uuid` (so the SID is `CA` + that UUID),
+  `pv_call_sid`, and `execute_on_answer_1='sched_hangup +<seconds> ALLOTTED_TIMEOUT'`
+  with that number's own balance bound. Shared (`{...}`): everything else in
+  the list above, including `force_process_cdr=true` and
+  `execute_on_originate='limit hash pv pv_<id> -1'`, which FreeSWITCH runs on
+  each leg: each ringing leg holds one slot and gives it back when that leg
+  hangs up.
+- **`ignore_early_media=true`** on this bridge only. With several legs
+  FreeSWITCH otherwise treats the first leg that sends early media (the
+  carrier's 183) as the one to connect and stops the rest. The caller hears
+  the engine's ringback, never a far end's early media.
+- **CDRs.** One per leg, as for any `<Dial>` leg. The answered leg's CDR
+  carries its answered time. A leg that was stopped because another answered
+  ends with hang-up cause `LOSE_RACE`, was never answered and has zero billed
+  seconds: it costs nothing. (If two phones answer in the same instant,
+  FreeSWITCH keeps one and hangs the other up at once; that second leg was
+  answered for a moment and its CDR says so.)
+- **Events.** `call.initiated` for every leg before the bridge;
+  `call.ringing` / `call.answered` from each leg; `call.completed` for every
+  leg after it. Status of a leg: the answered one `completed`; a leg stopped
+  by another's answer `canceled` (`hangup_cause: LOSE_RACE`); any other leg
+  by its own cause (`busy`, `no-answer`, `canceled` when the caller gave up,
+  `failed`). FreeSWITCH lists each leg's cause in `originate_causes`; a leg
+  it does not name ended as the bridge as a whole did.
+- **Which leg answered:** the peer FreeSWITCH bridged (`last_bridge_to`), else
+  the leg whose answer hook reported itself (`pv_dial_answered_uuid`, written
+  by `pv_leg.lua`), else the first leg.
+- **What the `action` receives.** A leg answered: `DialCallStatus=completed`,
+  `DialCallSid` and `DialCallDuration` of that leg. Nobody answered: one
+  status, the first of these that any leg ended with: `no-answer` (a phone
+  rang until the timeout), `busy`, `canceled`, `failed`; `DialCallSid` is the
+  first leg in document order that ended with that status;
+  `DialCallDuration=0`. So one busy and one unanswered phone is `no-answer`;
+  `busy` means no phone rang out and at least one was busy.
+- Recording (`record`) is on the caller's leg and is unchanged: one recording
+  for the dial.
 
 ## 6. Recordings
 
@@ -219,7 +304,7 @@ Keys do not interrupt `<Say>` or `<Play>` outside a `<Gather>`
 | `call.initiated` | engine: inbound entry; each `<Dial>` leg | `direction, from, to, number_did, voice_url` (inbound) or `parent_call_sid` (leg), `node` |
 | `call.ringing` | `pv_leg.lua` on a `<Dial>` leg | `{}` |
 | `call.answered` | `pv_leg.lua` on an inbound leg and on a `<Dial>` leg | `{}` |
-| `call.completed` | engine: at the end of every leg it ran, and for each `<Dial>` leg | `status, hangup_cause, sip_code, duration_seconds, billsec, ended_by` |
+| `call.completed` | engine: at the end of every leg it ran, and for each `<Dial>` leg (every leg of a `ringAll` dial) | `status, hangup_cause, sip_code, duration_seconds, billsec, ended_by` |
 | `fetch` | engine, every attempt | `purpose, method, url, attempt, signed, status_code, latency_ms, bytes, error` |
 | `verb` / `verb.done` | engine | `index, name, attrs` / `index, result` |
 | `recording` | engine | `recording_uuid, seconds, channels, source` |
@@ -322,3 +407,29 @@ Not provable without FreeSWITCH and a carrier; each has a check in
 13. `pv_take_command` works through the database the media node reads (it
     writes: on a read replica it would fail and every redirect would end the
     call).
+
+Added by the flows build (`tests/lua/spec/pv_flows_spec.lua` proves the
+decisions, the dial string, the events and the requests; these need a call):
+
+14. `ringAll`: `[origination_uuid=…]` inside the leg brackets gives each leg
+    that UUID (each leg's CDR `uuid` and `pv_call_sid` agree); both phones
+    ring at the same moment; answering one stops the other within about a
+    second.
+15. `ringAll`: with `ignore_early_media=true` a carrier 183 on one leg does
+    not stop the other leg, and the caller hears ringback until an answer.
+16. `ringAll`: the losing leg's CDR is posted (`force_process_cdr`), has
+    `hangup_cause=LOSE_RACE`, zero billed seconds and is rated at zero.
+17. `ringAll`: `limit_usage hash pv pv_<id>` shows one slot per ringing leg
+    and returns to the caller's own slot when the losers stop;
+    `execute_on_ring` and both `execute_on_answer_*` run on each leg from the
+    shared `{...}` block.
+18. `ringAll`: `originate_causes` on the caller's channel has the form the
+    engine reads (`<leg uuid>;<CAUSE>` per leg) and `last_bridge_to` is the
+    answered leg's UUID (`uuid_dump` of the caller's channel after the dial).
+    If either differs, statuses fall back to the bridge's own result and the
+    answered leg to the answer hook; nothing fails.
+19. The apology after a failed follow-on fetch is heard once, in the default
+    voice, and the call then ends.
+20. A flow document (platform API base) with 12 or more menu steps runs past
+    the old limit of 10; a customer document that names the platform API base
+    in an `action` is refused (`refused` event, message `platform_address`).

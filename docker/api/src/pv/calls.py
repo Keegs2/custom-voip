@@ -34,6 +34,7 @@ import orjson
 from db import database as db
 from pv import delivery, hello, ids, limits, policy, urls
 from pv.errors import PVError
+from pv.flows import store as flow_store, urls as flow_urls
 
 logger = logging.getLogger(__name__)
 
@@ -263,18 +264,24 @@ async def _create_call_from_event(conn, call_sid: str, customer_id: int,
     number = None
     if direction == "inbound" and number_did:
         number = await conn.fetchrow(
-            """SELECT voice_method, fallback_url, status_callback, status_callback_events
-                 FROM api_dids WHERE did = $1::text AND customer_id = $2::int""",
+            """SELECT a.voice_method, a.fallback_url, a.status_callback,
+                      a.status_callback_events, a.flow_id, f.live_version
+                 FROM api_dids a
+                 LEFT JOIN pv_flows f ON f.flow_id = a.flow_id
+                WHERE a.did = $1::text AND a.customer_id = $2::int""",
             number_did, customer_id,
         )
+    # A call to a number that runs a flow: the flow, and the version that was
+    # live when the call arrived (the documents pin the same one).
+    flow_id = number["flow_id"] if number else None
     row = await conn.fetchrow(
         """INSERT INTO pv_calls
                (call_sid, customer_id, parent_call_sid, direction, from_number, to_number,
                 status, number_did, voice_url, voice_method, fallback_url, status_callback,
-                status_callback_events, node)
+                status_callback_events, node, flow_id, flow_version)
            VALUES ($1::text, $2::int, $3::text, $4::text, $5::text, $6::text, 'queued',
                    $7::text, $8::text, $9::text, $10::text, $11::text, $12::text[],
-                   $13::text)
+                   $13::text, $14::text, $15::int)
            RETURNING *""",
         call_sid, customer_id, parent if ids.is_call_sid(parent) else None, direction,
         _text(detail.get("from"), 32) or "", _text(detail.get("to"), 32) or "",
@@ -284,6 +291,7 @@ async def _create_call_from_event(conn, call_sid: str, customer_id: int,
         number["status_callback"] if number else None,
         list(number["status_callback_events"]) if number else ["completed"],
         _text(detail.get("node"), 64),
+        flow_id, number["live_version"] if flow_id else None,
     )
     return dict(row)
 
@@ -328,9 +336,10 @@ async def emit(event: Mapping) -> Optional[Mapping]:
 # ---------------------------------------------------------------------------
 
 _CALL_SELECT = """
-    SELECT p.*, c.account_sid
+    SELECT p.*, c.account_sid, fl.name AS flow_name
       FROM pv_calls p
       JOIN customers c ON c.id = p.customer_id
+      LEFT JOIN pv_flows fl ON fl.flow_id = p.flow_id
 """
 
 
@@ -460,11 +469,40 @@ async def list_events(call_sid: str, customer_id: int, limit: int,
     return [{**dict(r), "detail": orjson.loads(r["detail"])} for r in rows]
 
 
+def _without_flow_urls(value: Any, found: list) -> Any:
+    if isinstance(value, str):
+        flow_id = flow_urls.flow_id_in(value) if flow_urls.is_flow_document_url(value) else None
+        if flow_urls.is_flow_document_url(value):
+            found.append(flow_id)
+            return None
+        return value
+    if isinstance(value, dict):
+        return {k: _without_flow_urls(v, found) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_without_flow_urls(v, found) for v in value]
+    return value
+
+
+def event_out(event: Mapping) -> dict:
+    """A timeline event as a customer reads it. A flow's documents are fetched
+    from the platform's own address: such a URL is never shown; the event
+    names the flow instead."""
+    found: list = []
+    detail = _without_flow_urls(event["detail"], found)
+    if found and isinstance(detail, dict):
+        named = next((f for f in found if f), None)
+        if named:
+            detail.setdefault("flow", {"id": named})
+    return {**dict(event), "detail": detail}
+
+
 # ---------------------------------------------------------------------------
 # Placing a call
 # ---------------------------------------------------------------------------
 
-async def create_call(customer_id: int, is_admin: bool, *, from_number: str, to: str, url: str,
+async def create_call(customer_id: int, is_admin: bool, *, from_number: str, to: str,
+                      url: Optional[str] = None, flow_id: Optional[str] = None,
+                      flow_draft: bool = False,
                       method: str = "POST", fallback_url: Optional[str] = None,
                       status_callback: Optional[str] = None,
                       status_callback_events: Sequence[str] = ("completed",),
@@ -495,7 +533,13 @@ async def create_call(customer_id: int, is_admin: bool, *, from_number: str, to:
     destination = policy.check_destination(
         to, international_enabled=bool(number["international_calling_enabled"]))
 
-    if url != hello.url_for(number["account_sid"]):
+    flow_version: Optional[int] = None
+    if flow_id is not None:
+        # A flow the customer built: the server writes the URL, pinned to the
+        # live version (or the draft, for the builder's test call).
+        flow = await flow_store.for_call(customer_id, flow_id, draft=flow_draft)
+        flow_id, flow_version, url, method = flow["flow_id"], flow["version"], flow["voice_url"], "POST"
+    elif url != hello.url_for(number["account_sid"]):
         url = await urls.check(url, "url", customer_id, is_admin, required=True)
     fallback_url = await urls.check(fallback_url, "fallback_url", customer_id, is_admin)
     status_callback = await urls.check(status_callback, "status_callback", customer_id, is_admin)
@@ -529,13 +573,14 @@ async def create_call(customer_id: int, is_admin: bool, *, from_number: str, to:
                        (call_sid, customer_id, direction, from_number, to_number, status,
                         number_did, voice_url, voice_method, fallback_url, status_callback,
                         status_callback_events, ring_timeout_seconds, max_duration_seconds,
-                        queued_at)
+                        queued_at, flow_id, flow_version)
                    VALUES ($1::text, $2::int, 'outbound-api', $3::text, $4::text, 'queued',
                            $5::text, $6::text, $7::text, $8::text, $9::text, $10::text[],
-                           $11::int, $12::int, NOW())""",
+                           $11::int, $12::int, NOW(), $13::text, $14::int)""",
                 call_sid, customer_id, e164_of(number["did"]), destination.e164, number["did"],
                 url, method, fallback_url, status_callback, list(status_callback_events),
                 timeout, min(time_limit or MAX_CALL_SECONDS, int(affordable), MAX_CALL_SECONDS),
+                flow_id, flow_version,
             )
             await apply_event(conn, new_event(call_sid, customer_id, "call.queued", {
                 "direction": "outbound-api", "to": destination.e164}))

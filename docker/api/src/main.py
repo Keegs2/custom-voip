@@ -106,6 +106,16 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.warning("Hosted-flow voice_url rewrite failed", exc_info=True)
 
+    # Programmable Voice flows: the voice URL of a number (or of a call still
+    # in the queue) that runs a flow is rebuilt from the flow id, so a changed
+    # FS_API_BASE_URL does not strand it.
+    try:
+        from pv.flows import store as pv_flow_store
+        rebuilt = await pv_flow_store.rebuild_voice_urls()
+        logger.info("Flow voice URL rebuild: %d row(s) rewritten", rebuilt)
+    except Exception:
+        logger.warning("Flow voice URL rebuild failed", exc_info=True)
+
     # Ensure object-storage buckets exist (voicemail / recordings / uploads).
     # Runs in a thread so the blocking boto3 startup retry loop does not stall
     # the event loop. Storage being unavailable degrades media features but must

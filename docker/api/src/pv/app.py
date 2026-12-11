@@ -13,6 +13,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import ORJSONResponse
 
 from pv import auth, errors, hello, routes_a, routes_b
+from pv.flows import documents as flow_documents, routes as flow_routes, store as flow_store
 from pv.gateway import Gateway
 
 MOUNT_PATH = "/v2"
@@ -54,6 +55,11 @@ def create_app() -> FastAPI:
     for router in routes_b.routers:
         app.include_router(router, responses=routes_a.ERROR_RESPONSES)
     app.include_router(hello.router)
+    # Programmable Voice flows: portal-only routes and the engine's documents;
+    # neither is part of the public reference.
+    app.include_router(flow_routes.router)
+    app.include_router(flow_documents.router)
+    app.add_exception_handler(flow_store.FlowInvalid, flow_routes.flow_invalid_response)
 
     def openapi() -> dict:
         if app.openapi_schema is None:

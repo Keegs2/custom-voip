@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 _BUSY_CAUSES = frozenset({"USER_BUSY"})
 _NO_ANSWER_CAUSES = frozenset({"NO_ANSWER", "NO_USER_RESPONSE", "ALLOTTED_TIMEOUT",
                                "PROGRESS_TIMEOUT"})
-_CANCEL_CAUSES = frozenset({"ORIGINATOR_CANCEL"})
+#: LOSE_RACE: a leg of a ring-all dial that stopped ringing because another
+#: one answered.
+_CANCEL_CAUSES = frozenset({"ORIGINATOR_CANCEL", "LOSE_RACE"})
 
 
 def status_from_cdr(cdr: Mapping) -> str:

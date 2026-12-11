@@ -1,8 +1,11 @@
 /**
  * Numbers — the numbers Programmable Voice answers and calls from, with
- * where each one asks for instructions and reports status changes.
+ * what answers each one (your server or a flow) and where it reports status
+ * changes.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Workflow } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import type { PvNumber } from '../../../types/pv';
 import { ConfirmModal } from '../../admin/user-detail/components/ConfirmModal';
@@ -10,9 +13,11 @@ import { phone } from '../format';
 import { useNumberChanges, useNumbers } from '../hooks';
 import { CALLBACK_EVENT_WORDS } from '../labels';
 import { describePvError } from '../errors';
-import { usePvScope } from '../scope';
+import { flowPath } from '../flows/paths';
+import { usePvLink, usePvScope } from '../scope';
 import { NumberModal } from './NumberModal';
 import { Clip, Empty, Panel, Pill, ReadState } from './bits';
+import '../../../styles/pv-flow.css';
 
 type Dialog = { kind: 'attach' } | { kind: 'edit'; number: PvNumber } | { kind: 'detach'; number: PvNumber };
 
@@ -23,6 +28,7 @@ function eventsWords(number: PvNumber): string {
 export function NumbersTab() {
   // ALL hooks unconditionally at the top (React #310).
   const { mayWrite } = usePvScope();
+  const link = usePvLink();
   const numbers = useNumbers();
   const { detach } = useNumberChanges();
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -37,7 +43,7 @@ export function NumbersTab() {
     <>
       <Panel
         title="Numbers"
-        sub="Each number has a voice URL: the address the platform asks for instructions when a call arrives."
+        sub="Each number is answered by a flow you built, or by your own server: the address the platform asks for instructions when a call arrives."
         actions={
           mayWrite ? (
             <Button size="sm" onClick={() => setDialog({ kind: 'attach' })}>
@@ -53,8 +59,8 @@ export function NumbersTab() {
             <Empty>
               <strong>No number is attached yet.</strong>
               <span>
-                Attach a number that is already assigned to this account, give it a voice URL, and calls to it will
-                follow your instructions. An administrator assigns numbers to the account.
+                Attach a number that is already assigned to this account, choose a flow or your own server for it, and
+                calls to it will follow your instructions. An administrator assigns numbers to the account.
               </span>
             </Empty>
           )}
@@ -67,7 +73,7 @@ export function NumbersTab() {
               <thead>
                 <tr>
                   <th scope="col" className="dl-th">Number</th>
-                  <th scope="col" className="dl-th">Voice URL and fallback</th>
+                  <th scope="col" className="dl-th">Answered by</th>
                   <th scope="col" className="dl-th">Status callback</th>
                   <th scope="col" className="dl-th">State</th>
                   {mayWrite && <th scope="col" className="dl-th"><span className="pv-sr">Actions</span></th>}
@@ -78,7 +84,12 @@ export function NumbersTab() {
                   <tr key={number.did} className="dl-row">
                     <td className="pv-nowrap pv-strong">{phone(number.did)}</td>
                     <td className="pv-url-cell">
-                      {number.voiceUrl === null ? (
+                      {number.flow !== null ? (
+                        <Link to={link(flowPath(number.flow.id))} className="pv-link pvf-flow-cell">
+                          <Workflow size={14} aria-hidden="true" />
+                          {number.flow.name}
+                        </Link>
+                      ) : number.voiceUrl === null ? (
                         <span className="pv-danger-text">Not set: calls cannot be handled</span>
                       ) : (
                         <span className="pv-url-line">
@@ -87,7 +98,9 @@ export function NumbersTab() {
                         </span>
                       )}
                       <span className="pv-cell-sub pv-url-line">
-                        {number.fallbackUrl === null ? (
+                        {number.flow !== null ? (
+                          'A flow you built'
+                        ) : number.fallbackUrl === null ? (
                           'No fallback URL'
                         ) : (
                           <>

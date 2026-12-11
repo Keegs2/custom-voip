@@ -1,0 +1,418 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   PROGRAMMABLE VOICE FLOWS (`pvf-*`) — the Flows tab and the flow builder.
+
+   Sits on the daylight console (`dl-*`) and the Programmable Voice classes
+   (`pv-*`, src/styles/pv.css). EVERY colour is a theme token (`--t-*`), so
+   light and dark both read right; a block's accent arrives as `--pvf-accent`
+   (also a token) from blocks.ts.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ─── Flows tab ─────────────────────────────────────────────────────────── */
+
+.pvf-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pvf-name { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; }
+.pvf-numbers { display: flex; flex-direction: column; gap: 2px; font-size: 0.78rem; }
+.pvf-first { display: flex; flex-direction: column; gap: 16px; }
+
+.pvf-templates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.pvf-template {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--t-text);
+  background: var(--t-surface);
+  border: 1px solid var(--t-line);
+  border-radius: 10px;
+  box-shadow: var(--t-shadow-xs);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pvf-template:hover { border-color: var(--t-accent-border); box-shadow: var(--t-shadow-card); }
+.pvf-template-name { font-size: 0.86rem; font-weight: 700; color: var(--t-text-strong); }
+.pvf-template-text { font-size: 0.76rem; line-height: 1.5; color: var(--t-text-soft); flex: 1; }
+.pvf-template-go { font-size: 0.72rem; font-weight: 700; color: var(--t-accent-text); }
+
+/* ─── The builder page ──────────────────────────────────────────────────── */
+
+/* A column: on a phone the sidebar's top bar sits above, and the page takes the rest. */
+.pvf-page { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--t-canvas); }
+.pvf-page-main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; box-sizing: border-box; border-left: 1px solid var(--t-line); }
+
+/* `dl-scope` is written for a page inside the app layout (negative side
+   margins that cancel its gutters). Here it fills the page as it is. */
+.pvf-page-main > .pvf-page-scope {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+}
+
+.pvf-builder { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.pvf-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  background: var(--t-surface);
+  border-bottom: 1px solid var(--t-line);
+}
+
+.pvf-bar-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+.pvf-bar-id .pv-back { align-self: center; }
+.pvf-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.pvf-name-wrap { position: relative; min-width: 0; }
+
+.pvf-name-input {
+  box-sizing: border-box;
+  width: min(34ch, 40vw);
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--t-text-strong);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  outline: none;
+}
+
+.pvf-name-input:hover:not(:disabled) { border-color: var(--t-field-border); }
+.pvf-name-input:focus { border-color: var(--t-focus); background: var(--t-field-bg); box-shadow: var(--t-focus-halo); }
+.pvf-name-input[aria-invalid='true'] { border-color: var(--t-danger-solid); }
+
+.pvf-name-problem {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: 46ch;
+  padding: 5px 9px;
+  background: var(--t-surface-raised);
+  border: 1px solid var(--t-danger-border);
+  border-radius: 7px;
+  box-shadow: var(--t-shadow-pop);
+}
+
+.pvf-save { display: inline-flex; align-items: center; gap: 8px; font-size: 0.74rem; font-weight: 600; color: var(--t-text-dim); white-space: nowrap; }
+.pvf-save--saved { color: var(--t-ok-fg); }
+.pvf-save--error { color: var(--t-danger-fg); }
+
+.pvf-save-retry {
+  padding: 2px 8px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--t-danger-fg);
+  background: var(--t-danger-bg);
+  border: 1px solid var(--t-danger-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pvf-notes { flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 0; }
+
+.pvf-work {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr) 340px;
+}
+
+.pvf-work--readonly { grid-template-columns: minmax(0, 1fr) 340px; }
+
+.pvf-canvas { position: relative; min-width: 0; min-height: 0; background: var(--t-canvas); }
+
+/* ─── Side columns ──────────────────────────────────────────────────────── */
+
+.pvf-palette,
+.pvf-side { min-height: 0; background: var(--t-surface); }
+
+.pvf-palette { overflow-y: auto; padding: 14px 12px 20px; border-right: 1px solid var(--t-line); }
+.pvf-side { display: flex; flex-direction: column; border-left: 1px solid var(--t-line); }
+.pvf-side-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.pvf-settings { padding: 14px 16px 22px; }
+
+.pvf-side-title {
+  margin: 0;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--t-text-dim);
+}
+
+.pvf-side-title--sub { margin-top: 18px; }
+.pvf-side-help { margin: 6px 0 12px; font-size: 0.72rem; line-height: 1.5; color: var(--t-text-dim); }
+.pvf-side-help--warn { color: var(--t-warn-fg); font-weight: 600; }
+
+.pvf-palette-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+.pvf-palette-block {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 9px;
+  text-align: left;
+  cursor: grab;
+  color: var(--t-text);
+  background: var(--t-surface-raised);
+  border: 1px solid var(--t-line);
+  border-radius: 9px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pvf-palette-block:hover:not(:disabled) { border-color: var(--pvf-accent, var(--t-accent)); background: var(--t-hover); }
+.pvf-palette-block:disabled { opacity: 0.5; cursor: not-allowed; }
+.pvf-palette-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pvf-palette-title { font-size: 0.78rem; font-weight: 700; color: var(--t-text-strong); }
+.pvf-palette-blurb { font-size: 0.66rem; line-height: 1.4; color: var(--t-text-dim); }
+
+.pvf-block-icon {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--pvf-accent, var(--t-accent));
+  background: color-mix(in srgb, var(--pvf-accent, var(--t-accent)) 14%, transparent);
+}
+
+/* ─── A block on the canvas ─────────────────────────────────────────────── */
+
+.pvf-block {
+  position: relative;
+  width: 228px;
+  color: var(--t-text);
+  background: var(--t-surface);
+  border: 1px solid var(--t-line-strong);
+  border-radius: 12px;
+  box-shadow: var(--t-shadow-card);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pvf-block--start { border-radius: 16px; background: var(--t-accent-wash); border-color: var(--t-accent-border); }
+.pvf-block--selected { border-color: var(--pvf-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--pvf-accent) 45%, transparent), var(--t-shadow-card-hover); }
+.pvf-block--warning { border-color: var(--t-warn-border); }
+.pvf-block--error { border-color: var(--t-danger-solid); }
+
+.pvf-block-head { display: flex; align-items: center; gap: 8px; padding: 9px 11px 6px; }
+.pvf-block-title { flex: 1; min-width: 0; font-size: 0.8rem; font-weight: 700; color: var(--t-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvf-block-mark { flex-shrink: 0; display: inline-flex; }
+.pvf-block-mark--error { color: var(--t-danger-fg); }
+.pvf-block-mark--warning { color: var(--t-warn-fg); }
+
+.pvf-block-body { display: flex; flex-direction: column; gap: 1px; padding: 0 11px 10px 43px; }
+.pvf-block-kind { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--t-text-faint); }
+.pvf-block-summary { font-size: 0.7rem; line-height: 1.4; color: var(--t-text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pvf-exits { list-style: none; margin: 0; padding: 4px 0 6px; border-top: 1px solid var(--t-line-soft); }
+
+.pvf-exit {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 16px 0 11px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--t-text);
+}
+
+.pvf-exit--quiet { font-weight: 500; color: var(--t-text-dim); }
+
+/* React Flow positions a handle itself; these only size and colour it. */
+.pvf-block .pvf-handle {
+  width: 11px;
+  height: 11px;
+  background: var(--pvf-accent);
+  border: 2px solid var(--t-surface);
+}
+
+.pvf-block .pvf-handle--quiet { background: var(--t-neutral-solid); }
+
+/* ─── Settings ──────────────────────────────────────────────────────────── */
+
+.pvf-settings .pv-fields { gap: 14px; }
+.pvf-textarea { display: block; width: 100%; resize: vertical; min-height: 72px; line-height: 1.5; }
+.pvf-count { display: block; margin-top: 3px; text-align: right; font-size: 0.64rem; color: var(--t-text-faint); }
+.pvf-setting-problems { margin-top: 2px; }
+.pvf-setting-problems .pv-field-error { margin-top: 4px; }
+
+.pvf-number { display: flex; align-items: center; gap: 8px; }
+.pv-field .pvf-number .dl-input { width: 96px; }
+.pvf-number-unit { font-size: 0.76rem; color: var(--t-text-dim); }
+
+.pvf-rows,
+.pvf-windows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+.pvf-row { display: flex; align-items: center; gap: 6px; }
+.pvf-row .dl-input { flex: 1; min-width: 0; }
+
+.pvf-icon-btn {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--t-text-dim);
+  background: transparent;
+  border: 1px solid var(--t-line);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.pvf-icon-btn:hover:not(:disabled) { color: var(--t-text); background: var(--t-hover); border-color: var(--t-line-strong); }
+.pvf-icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.pvf-add,
+.pvf-remove {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.pvf-add { color: var(--t-accent-text); background: var(--t-accent-wash); border: 1px solid var(--t-accent-border); }
+.pvf-add:hover { color: var(--t-accent-text-hover); }
+.pvf-remove { margin-top: 4px; color: var(--t-danger-fg); background: transparent; border: 1px solid var(--t-danger-border); }
+.pvf-remove:hover { background: var(--t-danger-bg); }
+
+.pvf-window { padding: 9px; background: var(--t-surface-sunken); border: 1px solid var(--t-line); border-radius: 9px; display: flex; flex-direction: column; gap: 8px; }
+.pvf-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.pvf-keys { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; }
+.pvf-times { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--t-text-dim); }
+.pv-field .pvf-times .dl-input { width: auto; flex: 1; min-width: 0; padding: 6px 8px; }
+
+.pvf-day,
+.pvf-key {
+  padding: 4px 0;
+  min-width: 36px;
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--t-text-dim);
+  background: var(--t-field-bg);
+  border: 1px solid var(--t-field-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pvf-key { padding: 7px 0; font-size: 0.82rem; }
+.pvf-day:hover:not(:disabled),
+.pvf-key:hover:not(:disabled) { border-color: var(--t-field-border-hover); }
+.pvf-day:disabled,
+.pvf-key:disabled { cursor: not-allowed; opacity: 0.6; }
+
+.pvf-day--on,
+.pvf-key--on { color: var(--t-accent-text); background: var(--t-accent-tint); border-color: var(--t-accent-border); }
+
+.pvf-nested { margin-left: 24px; }
+
+.pvf-facts {
+  margin: 0;
+  padding: 10px 12px 10px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--t-text-soft);
+  background: var(--t-info-bg);
+  border: 1px solid var(--t-info-border);
+  border-radius: 9px;
+}
+
+/* ─── Checks ────────────────────────────────────────────────────────────── */
+
+.pvf-issues { flex-shrink: 0; max-height: 40%; display: flex; flex-direction: column; border-top: 1px solid var(--t-line); background: var(--t-surface-sunken); }
+.pvf-issues-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px 6px; }
+.pvf-issues-count { font-size: 0.7rem; font-weight: 700; color: var(--t-text-dim); }
+.pvf-issues-ok { margin: 0; padding: 4px 16px 14px; display: flex; align-items: flex-start; gap: 7px; font-size: 0.74rem; line-height: 1.5; color: var(--t-ok-fg); }
+.pvf-issues-list { list-style: none; margin: 0; padding: 2px 10px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+
+.pvf-issue {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 9px;
+  text-align: left;
+  font: inherit;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--t-text);
+  background: var(--t-surface);
+  border: 1px solid var(--t-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pvf-issue > svg { flex-shrink: 0; margin-top: 2px; }
+.pvf-issue:disabled { cursor: default; }
+.pvf-issue:hover:not(:disabled) { background: var(--t-hover); }
+.pvf-issue--error { border-color: var(--t-danger-border); }
+.pvf-issue--error > svg { color: var(--t-danger-fg); }
+.pvf-issue--warning { border-color: var(--t-warn-border); }
+.pvf-issue--warning > svg { color: var(--t-warn-fg); }
+
+/* ─── Dialogs ───────────────────────────────────────────────────────────── */
+
+.pvf-versions { list-style: none; margin: 0; padding: 0; border: 1px solid var(--t-line); border-radius: 9px; }
+.pvf-version { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
+.pvf-version + .pvf-version { border-top: 1px solid var(--t-line-soft); }
+.pvf-version > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.82rem; }
+.pvf-version .pv-cell-sub { flex-basis: 100%; }
+.pvf-version-ask { display: inline-flex; gap: 6px; flex-shrink: 0; }
+
+.pvf-placed { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--t-surface-sunken); border: 1px solid var(--t-line); border-radius: 9px; font-size: 0.82rem; }
+.pvf-placed-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* ─── States, and the narrow-screen list ────────────────────────────────── */
+
+.pvf-center { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px 20px; }
+.pvf-center-box { width: min(100%, 520px); display: flex; flex-direction: column; gap: 14px; }
+
+.pvf-narrow { padding: 20px 18px 40px; display: flex; flex-direction: column; gap: 14px; }
+.pvf-narrow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pvf-narrow-title { margin: 0; font-size: 1.2rem; font-weight: 800; color: var(--t-text-strong); overflow-wrap: anywhere; }
+.pvf-outline { list-style: none; margin: 0; padding: 0; background: var(--t-surface); border: 1px solid var(--t-line); border-radius: 10px; }
+.pvf-outline-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; font-size: 0.82rem; }
+.pvf-outline-row + .pvf-outline-row { border-top: 1px solid var(--t-line-soft); }
+
+/* ─── Choosing a flow (number form, first call) ─────────────────────────── */
+
+.pvf-choice { display: flex; flex-direction: column; gap: 8px; }
+.pvf-flow-cell { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }

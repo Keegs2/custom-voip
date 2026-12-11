@@ -16,6 +16,13 @@
 --      so a second DNS answer cannot move it to a private address.
 --   5. No redirect is followed. Only a 2xx answer is a document. The body is
 --      capped. The whole exchange has a deadline.
+--   6. Same origin for the platform API base: a URL that arrives INSIDE a
+--      document (action, <Redirect>, media, wait, stream) may point at the
+--      platform API base only when that document was itself fetched from the
+--      platform API base. The caller says so: check(url, { internal = false })
+--      refuses an internal URL like a private address ("platform_address").
+--      URLs the platform stored itself (voice URL, fallback URL, a live
+--      command) are checked without that restriction.
 --
 -- curl reads its configuration (URL, headers, body) from standard input: no
 -- header value, signature or secret is ever on a command line. The body and
@@ -95,15 +102,25 @@ function M.new(deps, opts)
         return ips
     end
 
-    -- check(url) -> target | nil, code, refused
+    -- is_internal(url) -> boolean    true only for the platform API base.
+    function net.is_internal(url)
+        return deps.internal_url.is_internal(url, opts.api_host, opts.api_port) and true or false
+    end
+
+    -- check(url [, rule]) -> target | nil, code, refused
+    -- rule.internal == false: the platform API base is not allowed here (the
+    -- URL came from a document that was not fetched from the platform).
     -- target = { url, scheme, host, port, kind = "internal"|"external", pin = ip|nil }
     -- `refused` is true when the URL is refused by policy (never retried, a
     -- `refused` event), false when it merely could not be resolved now.
-    function net.check(url)
+    function net.check(url, rule)
         local u, why = deps.internal_url.parse(url)
         if not u then return nil, "bad_url:" .. tostring(why), true end
         local target = { url = url, scheme = u.scheme, host = u.host, port = u.port }
         if deps.internal_url.is_internal(url, opts.api_host, opts.api_port) then
+            if type(rule) == "table" and rule.internal == false then
+                return nil, "platform_address", true
+            end
             target.kind = "internal"
             return target
         end

@@ -2,9 +2,13 @@
  * <CallFlowCanvas> — the React Flow host.
  *
  * Renders the live `nodes`/`edges` from the flow store onto a pan/zoom canvas
- * with Background, MiniMap and Controls (dark palette). Accepts palette drops
+ * with Background, MiniMap and Controls (it follows the app theme). Accepts palette drops
  * (HTML5 DnD → `screenToFlowPosition` → `addNode`) and validates connections
  * (no edges into the Entry node; entry/menu fan-out is allowed).
+ *
+ * The admin builder renders it with no props. The Programmable Voice builder
+ * passes its own block renderers, its own way to make a dropped block, and
+ * `readOnly` for a sign-in that may not change anything.
  *
  * React #310: every hook is declared unconditionally at the top of each
  * component, before any early return.
@@ -22,10 +26,12 @@ import {
   type OnMove,
   type IsValidConnection,
   type NodeMouseHandler,
+  type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { useTheme } from '../contexts/ThemeContext';
 import { useFlowStore } from './store/flowStore';
-import { nodeTypes } from './canvas/nodeTypes';
+import { nodeTypes as defaultNodeTypes } from './canvas/nodeTypes';
 import { nodeAccent } from './model/palette';
 import { PALETTE_DND_MIME } from './palette/NodePalette';
 import type { RFNode } from './store/serialize';
@@ -39,8 +45,22 @@ import type { NodeType } from './model/types';
  */
 const OVERVIEW_FIT: FitViewOptions = { padding: 0.28, minZoom: 0.15, maxZoom: 0.85 };
 
-function CanvasInner() {
+export interface CallFlowCanvasProps {
+  /** Block renderers; MUST be a stable (module-level) object. Default: the admin builder's. */
+  nodeTypes?: NodeTypes;
+  /** Makes the block for a palette drop and adds it to the store. Default: the store's `addNode`. */
+  createNode?: (type: NodeType, position: { x: number; y: number }) => RFNode;
+  /** Look, pan and select only: nothing can be moved, connected, dropped or deleted. */
+  readOnly?: boolean;
+  /** Brings one block into view. A new object (any `nonce`) asks again for the same block. */
+  focusNode?: { id: string; nonce: number } | null;
+}
+
+const DELETE_KEYS = ['Backspace', 'Delete'];
+
+function CanvasInner({ nodeTypes = defaultNodeTypes, createNode, readOnly = false, focusNode = null }: CallFlowCanvasProps) {
   // All hooks first — React #310.
+  const { theme } = useTheme();
   const nodes = useFlowStore((s) => s.nodes);
   const edges = useFlowStore((s) => s.edges);
   const onNodesChange = useFlowStore((s) => s.onNodesChange);
@@ -63,6 +83,11 @@ function CanvasInner() {
     return () => window.clearTimeout(id);
   }, [graphEpoch, fitView]);
 
+  useEffect(() => {
+    if (focusNode === null) return;
+    void fitView({ nodes: [{ id: focusNode.id }], duration: 300, padding: 1.2, maxZoom: 1 });
+  }, [focusNode, fitView]);
+
   const handleNodeClick = useCallback<NodeMouseHandler<RFNode>>(
     (_event, node) => setSelected(node.id),
     [setSelected],
@@ -81,13 +106,14 @@ function CanvasInner() {
   const handleDrop = useCallback(
     (event: React.DragEvent) => {
       event.preventDefault();
+      if (readOnly) return;
       const type = event.dataTransfer.getData(PALETTE_DND_MIME) as NodeType;
       if (!type) return;
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-      const node = addNode(type, position);
+      const node = (createNode ?? addNode)(type, position);
       setSelected(node.id);
     },
-    [addNode, screenToFlowPosition, setSelected],
+    [addNode, createNode, readOnly, screenToFlowPosition, setSelected],
   );
 
   // Connections may never terminate on the Entry node (it is source-only) and
@@ -115,13 +141,16 @@ function CanvasInner() {
       onDrop={handleDrop}
       onDragOver={handleDragOver}
       isValidConnection={isValidConnection}
-      colorMode="dark"
+      nodesDraggable={!readOnly}
+      nodesConnectable={!readOnly}
+      edgesReconnectable={!readOnly}
+      colorMode={theme}
       fitView
       fitViewOptions={OVERVIEW_FIT}
       defaultViewport={{ x: 0, y: 0, zoom: 0.75 }}
       minZoom={0.15}
       maxZoom={2}
-      deleteKeyCode={['Backspace', 'Delete']}
+      deleteKeyCode={readOnly ? null : DELETE_KEYS}
       proOptions={{ hideAttribution: true }}
       style={{ background: 'var(--t-canvas)' }}
     >
@@ -138,11 +167,11 @@ function CanvasInner() {
   );
 }
 
-export function CallFlowCanvas() {
+export function CallFlowCanvas(props: CallFlowCanvasProps) {
   return (
     <ReactFlowProvider>
       <div style={{ width: '100%', height: '100%' }}>
-        <CanvasInner />
+        <CanvasInner {...props} />
       </div>
     </ReactFlowProvider>
   );

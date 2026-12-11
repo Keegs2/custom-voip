@@ -18,6 +18,7 @@ from typing import Optional
 
 from db import database as db
 from pv.errors import PVError
+from pv.flows import urls as flow_urls
 from services import hosted_flows
 from services.validators import UnsafeValueError, validate_callback_url
 
@@ -33,6 +34,10 @@ async def check(url: Optional[str], field: str, customer_id: int, is_admin: bool
         raise PVError("invalid_url", str(exc)) from None
     if value is None:
         return None
+    if flow_urls.is_flow_document_url(value):
+        # Only the server writes a flow's document URL (a number or a call is
+        # given a flow with flow_id); nobody submits one by hand.
+        raise PVError("invalid_url", f"{field} is not allowed; to use a flow, send flow_id")
     if hosted_flows.is_internal_url(value):
         flow_id = hosted_flows.hosted_flow_id(value)
         owner = None

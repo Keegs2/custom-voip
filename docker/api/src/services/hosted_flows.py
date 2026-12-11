@@ -66,24 +66,46 @@ def hosted_webhook_like_patterns() -> list[str]:
     ]
 
 
+def _authority(url: str) -> Optional[tuple[str, str, int]]:
+    """(scheme, host, port) of an http(s) URL, lower-cased, with the default
+    port filled in; None for anything else."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = (parts.scheme or "").lower()
+    if scheme not in ("http", "https") or not parts.hostname:
+        return None
+    return scheme, parts.hostname.lower().rstrip("."), port or (443 if scheme == "https" else 80)
+
+
+_LEGACY_AUTHORITY = ("http", "api", 8000)
+
+
 def is_internal_url(url: Optional[str]) -> bool:
-    """True when ``url`` addresses this API the way FreeSWITCH does (the base of
-    C3, or the legacy literal). Only these receive ``X-Ingest-Secret``."""
-    if not url:
+    """True when ``url`` addresses this API the way FreeSWITCH does: its
+    scheme, host and port are those of the base of C3, or of the legacy
+    literal. Decided on the parsed address, never on a prefix, so neither
+    letter case, a default port, a fragment nor userinfo hides one."""
+    if not url or not isinstance(url, str):
         return False
-    base = fs_api_base_url()
-    return (url == base or url.startswith(base + "/") or url.startswith(base + "?")
-            or url.startswith("http://api:8000/") or url == "http://api:8000")
-
-
-_HOSTED_FLOW_URL_RE = re.compile(r"/ivr/webhook/(\d+)\Z")
+    authority = _authority(url)
+    if authority is None:
+        return False
+    return authority == _authority(fs_api_base_url()) or authority == _LEGACY_AUTHORITY
 
 
 def hosted_flow_id(url: Optional[str]) -> Optional[int]:
-    """The flow id of an internal hosted-flow voice_url, or None."""
-    if not url or not is_internal_url(url):
+    """The flow id of a hosted-flow voice URL, or None. Only the exact URL the
+    API itself writes counts: ``<FS_API_BASE_URL>/ivr/webhook/<digits>``, with
+    no query, fragment, userinfo or other path. (A looser match would let a
+    customer aim the engine, ingest secret attached, at any path of this API
+    by mentioning their own flow somewhere in the URL.)"""
+    if not url or not isinstance(url, str):
         return None
-    m = _HOSTED_FLOW_URL_RE.search(url)
+    m = re.fullmatch(re.escape(fs_api_base_url()) + r"/ivr/webhook/([0-9]{1,9})", url)
     return int(m.group(1)) if m else None
 
 
@@ -192,22 +214,77 @@ def _check_text(value: Any, path: str, *, max_len: int = MAX_ATTR_LEN) -> None:
 
 
 def _check_url(value: Any, path: str, *, https_only: bool = False) -> None:
-    """An absolute http(s) URL (https only for media) or a relative path back
-    to this API. The internal base of C3 is always allowed."""
+    """A URL the customer wrote (redirect, play, action, wait): absolute
+    http(s) (https only for media), never relative, never on the platform's
+    own API base (it would be fetched with the ingest secret attached) and
+    never a loopback / private / link-local host. Applied when a flow is saved
+    and again before it is rendered. The actions the server itself generates
+    are not checked here: they never pass through this function."""
     if value is None or value == "":
         return
     if not isinstance(value, str):
         raise _fail(path, "must be a URL")
-    if _RELATIVE_URL_RE.match(value):
-        return
+    if "://" not in value:
+        raise _fail(path, "must be a full https:// URL, not a relative path")
     try:
         validate_callback_url(value, "url", required=True)
     except UnsafeValueError as e:
         raise _fail(path, str(e).replace("url ", "", 1))
-    if is_internal_url(value):
-        return
+    try:
+        assert_public_customer_url(value, "url")
+    except UnsafeValueError as e:
+        raise _fail(path, str(e).replace("url ", "", 1))
     if https_only and not value.startswith("https://"):
         raise _fail(path, "must be an https:// URL")
+
+
+#: Numeric attributes of a rendered instruction: (lowest, highest). A value is
+#: a whole number, or its decimal text (what a form field stores).
+NUMERIC_ATTRS: dict[tuple[str, str], tuple[int, int]] = {
+    ("say", "loop"): (0, 20),
+    ("play", "loop"): (0, 20),
+    ("dial", "timeout"): (1, 600),
+    ("dial", "timeLimit"): (1, 14400),
+    ("gather", "numDigits"): (1, 32),
+    ("gather", "timeout"): (1, 120),
+    ("pause", "length"): (0, 600),
+    ("record", "maxLength"): (1, 3600),
+    ("record", "timeout"): (1, 120),
+    ("conference", "maxParticipants"): (2, 250),
+}
+_INT_TEXT_RE = re.compile(r"^[0-9]{1,6}\Z", re.ASCII)
+
+
+def _check_number(value: Any, path: str, low: int, high: int) -> None:
+    if value is None or value == "":
+        return
+    if isinstance(value, bool):
+        raise _fail(path, "must be a whole number")
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, str) and _INT_TEXT_RE.match(value):
+        number = int(value)
+    else:
+        raise _fail(path, "must be a whole number")
+    if not low <= number <= high:
+        raise _fail(path, f"must be between {low} and {high}")
+
+
+def _check_dial_number(number: str, path: str, international: Optional[bool]) -> None:
+    """A dialled number against the Programmable Voice destination policy
+    (``pv/policy.py``). Emergency and service codes are refused always; the
+    rest of the policy needs the customer's international flag, which is
+    known when the flow is saved (``international`` None = not known)."""
+    from pv import policy
+    from pv.errors import PVError
+    if policy.is_emergency(number):
+        raise _fail(path, "emergency and service numbers can't be dialled from a flow")
+    if international is None:
+        return
+    try:
+        policy.check_destination(number, international_enabled=bool(international))
+    except PVError as exc:
+        raise _fail(path, exc.message)
 
 
 def _check_sip(value: Any, path: str) -> None:
@@ -223,7 +300,7 @@ def _check_sip(value: Any, path: str) -> None:
 
 
 def _validate_node(node: Any, path: str, depth: int, counter: list[int],
-                   owned: Optional[set[str]]) -> None:
+                   owned: Optional[set[str]], international: Optional[bool] = None) -> None:
     if depth > MAX_FLOW_DEPTH:
         raise _fail(path, f"flow is nested too deeply (max {MAX_FLOW_DEPTH})")
     if not isinstance(node, dict):
@@ -253,6 +330,8 @@ def _validate_node(node: Any, path: str, depth: int, counter: list[int],
         apath = f"{path}.config.{attr}"
         if attr in _URL_ATTRS:
             _check_url(value, apath)
+        elif (ntype, attr) in NUMERIC_ATTRS:
+            _check_number(value, apath, *NUMERIC_ATTRS[(ntype, attr)])
         elif attr == "method":
             if value not in (None, "") and not (isinstance(value, str) and _METHOD_RE.match(value)):
                 raise _fail(apath, "must be GET or POST")
@@ -279,6 +358,7 @@ def _validate_node(node: Any, path: str, depth: int, counter: list[int],
         if number not in (None, ""):
             if not isinstance(number, str) or not _DIAL_NUMBER_RE.match(number):
                 raise _fail(f"{path}.config.number", "must be digits (optionally starting with +)")
+            _check_dial_number(number, f"{path}.config.number", international)
         sip = config.get("sip")
         if sip not in (None, ""):
             _check_sip(sip, f"{path}.config.sip")
@@ -291,7 +371,7 @@ def _validate_node(node: Any, path: str, depth: int, counter: list[int],
         if not isinstance(prompt, list):
             raise _fail(f"{path}.prompt", "must be a list")
         for i, child in enumerate(prompt):
-            _validate_node(child, f"{path}.prompt[{i}]", depth + 1, counter, owned)
+            _validate_node(child, f"{path}.prompt[{i}]", depth + 1, counter, owned, international)
 
     branches = node.get("branches")
     if branches is not None:
@@ -305,11 +385,24 @@ def _validate_node(node: Any, path: str, depth: int, counter: list[int],
             if not isinstance(children, list):
                 raise _fail(f"{path}.branches.{key}", "must be a list")
             for i, child in enumerate(children):
-                _validate_node(child, f"{path}.branches.{key}[{i}]", depth + 1, counter, owned)
+                _validate_node(child, f"{path}.branches.{key}[{i}]", depth + 1, counter, owned,
+                               international)
 
 
-def validate_flow_config(flow_config: Any, owned_numbers: Optional[set[str]] = None) -> None:
+async def international_enabled(customer_id: int) -> bool:
+    """The customer's international-calling flag (False for an unknown one)."""
+    row = await db.fetch_one(
+        "SELECT international_calling_enabled FROM customers WHERE id = $1::int", int(customer_id))
+    return bool(row and row["international_calling_enabled"])
+
+
+def validate_flow_config(flow_config: Any, owned_numbers: Optional[set[str]] = None, *,
+                         international: Optional[bool] = None) -> None:
     """Validate a hosted flow (the ``{"nodes": [...]}`` tree) against C4.
+
+    ``international`` (the customer's international-calling flag) enables the
+    full destination policy on ``<Dial>`` numbers; pass it when a flow is
+    saved. Emergency and service numbers are refused either way.
 
     ``owned_numbers`` (normalized E.164) enables the caller-ID ownership rule:
     a ``<Dial callerId>`` must be a number the flow's customer owns. Pass None
@@ -324,7 +417,7 @@ def validate_flow_config(flow_config: Any, owned_numbers: Optional[set[str]] = N
         raise FlowValidationError("flow_config.nodes must be a list")
     counter = [0]
     for i, node in enumerate(nodes):
-        _validate_node(node, f"nodes[{i}]", 1, counter, owned_numbers)
+        _validate_node(node, f"nodes[{i}]", 1, counter, owned_numbers, international)
 
 
 def _strip_unowned(node: Any, owned: set[str]) -> None:

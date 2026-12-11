@@ -56,7 +56,7 @@ CMD: `uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4 --loop uvloop --ht
 |---|---|---|
 | `DATABASE_URL` | _(required — no default)_ | PgBouncer connection string, `postgresql://api:<DB_API_PASSWORD>@host:6432/voip`. User/password may be percent-encoded. |
 | `INGEST_SHARED_SECRET` | _(required, ≥ 32 chars)_ | Shared secret FreeSWITCH presents (`X-Ingest-Secret`; HTTP Basic password of user `freeswitch` on `/freeswitch/directory`). Unset/short ⇒ every FS-facing route answers 503 (the directory answers 200 "not found"). Never returned in a REST body. |
-| `FS_API_BASE_URL` | `http://127.0.0.1:8088` | Base FreeSWITCH uses to reach this API; written into `api_dids.voice_url` for hosted flows (`<base>/ivr/webhook/<id>`). |
+| `FS_API_BASE_URL` | `http://127.0.0.1:8088` | Base FreeSWITCH uses to reach this API; written into `api_dids.voice_url` for hosted flows (`<base>/ivr/webhook/<id>`) and Programmable Voice flows (`<base>/v2/flow-doc/<FL…>?sig=`, rebuilt at startup). |
 | `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | _(unset)_ | First admin, created at startup only when no admin exists (password ≥ 12 chars). |
 | `BOTS_ENABLED` | `false` | Build-a-Bot. Only exactly `true` enables it; off ⇒ every `/bots` route except `GET /bots/status` (and the FreeSWITCH result ingest) answers 404. |
 | `BOTS_TRANSCRIPT_RETENTION_DAYS` | `90` | Build-a-Bot transcripts older than this are deleted (hourly check). |
@@ -370,6 +370,92 @@ unprefixed routes stay the portal's API. Sandbox: not cleared for production.
 - **Tests:** `tests/test_pv_core.py`, `tests/test_pv_api.py` (real database,
   fake FreeSWITCH and Redis), `tests/test_pv_delivery*.py`,
   `tests/test_pv_money.py`.
+
+## Programmable Voice flows (`pv/flows/`)
+
+Contract: `docs/PV_FLOWS_CONTRACT.md` (F1–F9). A customer draws how a call is
+handled, publishes it, attaches it to numbers and places calls with it.
+Sandbox: not cleared for production.
+
+- **The server is the only writer of what a call runs.** The browser sends the
+  graph (F2); `pv/flows/graph.py` validates it, `pv/flows/compiler.py` (pure,
+  `COMPILER_VERSION`) turns it into a plan. The draft is recompiled on every
+  save (`pv_flows.draft_plan` / `draft_ok` / `draft_hash`, version 0); publish
+  validates again with what is true of the customer now and writes an
+  immutable `pv_flow_versions` row (a trigger refuses every update). A
+  publish of a draft whose plan hash equals the live one writes nothing.
+  `has_unpublished_changes` compares plan hashes, so moving or renaming a
+  block is not a change.
+- **Validation:** every code of F2 plus `out_of_range` and `invalid_value`.
+  A save refuses (422 `flow_invalid`, the envelope plus top-level `issues`)
+  only `bad_shape`, `too_large`, `unknown_type` and `forbidden_characters`;
+  everything else is stored and returned in `issues`, and stops a publish.
+  The text rule (no control characters, none of `$ { } \ \` | [ ] < >`) is
+  applied to EVERY string in the graph, known key or not. Forward numbers
+  get `pv/policy.py` with the customer's international flag; `caller_id` must
+  be in `number_ownership.owned_numbers`; URLs must be public https and never
+  the platform's own address. Issues are computed when read, never stored.
+- **Routes (`pv/flows/routes.py`):** `/v2/flows…`, session-only (an API key is
+  403 `session_required`), `include_in_schema=False`, tenant-scoped through
+  `session_caller`; another customer's flow is 404 `flow_not_found`. Codes:
+  `flow_not_found`, `flow_invalid`, `flow_in_use`, `flow_not_published`,
+  `flow_version_not_found`, `too_many_flows` (50 a customer),
+  `unknown_template`. Delete is soft and refused while a number uses the flow.
+  `published_by` in the version list is the user's name when they belong to
+  the customer, otherwise null (platform staff are not named).
+- **Documents (`pv/flows/documents.py`, `render.py`, `urls.py`):** the engine
+  never learns what a flow is; it fetches documents from
+  `<FS_API_BASE_URL>/v2/flow-doc/<FL…>` (a number: the live version is chosen
+  when it is fetched) and `…/<FL…>/<version>/<block>?e=&a=&sig=` (everything
+  after: the version the call started on; a placed call starts at
+  `…/<version>/start`). The route has no API credential (`gateway.py`
+  `PUBLIC_PREFIXES`); it requires `X-Ingest-Secret`, the signature
+  (HMAC-SHA256 over account SID, flow id, version, block; key derived from the
+  JWT secret with its own label) and the request's `AccountSid` to be the
+  flow's customer (the form body of a POST, the query of a GET). Any failure
+  is the same 404. Once trusted, a document that cannot be built is the
+  safe-failure document (200), never an error.
+- **What is emitted:** exactly the instructions and attributes of F4, all
+  XML-escaped. `hours` and `caller` are decided by the server. A menu with
+  nothing wired for "no key" / "wrong key" is asked again with the attempt
+  counter `a`, at most `repeat` times. `<Record>` is followed by a
+  `<Redirect>` to the same continuation, because the engine reports to a
+  record action only when something was recorded. `DialCallStatus`
+  `completed` ends the call; anything else (missing or unknown included)
+  follows `unanswered`. Play / hand-off addresses and forward numbers are
+  checked again at render.
+- **Numbers and calls:** `flow_id` on `POST` / `PATCH /v2/numbers` and
+  `POST /v2/calls` instead of the URL (both = 422; the flow must be the
+  customer's and live, else 404 / 409 `flow_not_published`); `flow_draft:
+  true` (session only) runs the draft. The server writes the document URL
+  into `api_dids.voice_url` / `pv_calls.voice_url` and the flow into
+  `flow_id` (+ `flow_version` on a call). Representations carry `flow` and a
+  null `voice_url`; neither `flow`, `flow_id` nor `flow_draft` is in the
+  public reference. A database trigger clears `api_dids.flow_id` when any
+  other writer changes the voice URL.
+- **No platform address in what a customer reads:** `schemas.customer_url`
+  (numbers, calls), `calls.event_out` (timeline: the URL becomes null and the
+  event names the flow), `routers/api_dids.py` `_shown`. `pv/urls.py` refuses
+  a `/v2/flow-doc/` URL from anyone, administrators included.
+- **Startup:** `store.rebuild_voice_urls()` rewrites the stored URLs of
+  numbers and of calls still in the queue from the flow id, so a changed
+  `FS_API_BASE_URL` strands nothing.
+- **Audit:** `pv_flow_publish`, `pv_flow_attach`, `pv_flow_detach`,
+  `pv_flow_delete` rows in `admin_audit_log` (`target_type='pv_flow'`,
+  `target_id` = the flow id), in the transaction of the change.
+- **Security fixes to the legacy hosted flows (F6):** a customer-authored URL
+  in `services/hosted_flows.py` is absolute, public and never on the platform
+  base (save and render); `is_internal_url` compares the parsed scheme, host
+  and port; `hosted_flow_id` accepts only the exact
+  `<base>/ivr/webhook/<digits>`; `/ivr/webhook/{id}` requires the request's
+  `AccountSid` to be the flow's customer (404); legacy dial targets get
+  `pv/policy.py` at save (emergency numbers also at render); numeric
+  attributes are typed and bounded (`NUMERIC_ATTRS`).
+- **Schema:** script `51_pv_flows.sql` (idempotent).
+- **Tests:** `tests/test_pv_flows_unit.py` (pure; golden plans and documents
+  in `tests/fixtures/pv_flows_golden/`, regenerate with
+  `PV_FLOWS_UPDATE_GOLDEN=1` and read the diff), `tests/test_pv_flows.py`
+  (real database).
 
 ## Meeting rooms: size and who is in the picture (`routers/conference.py`, `services/conference_rooms.py`)
 
@@ -691,6 +777,8 @@ Its own application and reference (`GET /v2/openapi.json`). API key, HTTP Basic 
 | `GET` / `POST` / `DELETE` | `/v2/recordings[/{id}[/media-link]]` | `recordings:read` (delete: session only) |
 | `GET` | `/v2/usage` | `usage:read` |
 | `GET` / `POST` | `/v2/hello` | signature in the URL (the hosted hello document; not in the reference) |
+| `GET` / `POST` / `PUT` / `DELETE` | `/v2/flows[/templates]`, `/v2/flows/{id}[/publish\|/duplicate\|/versions[/{n}/restore]]` | session only; not in the reference |
+| `GET` / `POST` | `/v2/flow-doc/{id}[/{version}/{block}]` | the engine: ingest secret + signature + `AccountSid` (not in the reference) |
 
 ### Calls (legacy, deprecated: wrappers over `/v2`)
 | Method | Path | Description |

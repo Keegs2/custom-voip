@@ -60,6 +60,10 @@ export function GuidePage() {
         <List
           items={[
             <>
+              <DocLink to="flows">Flows</DocLink>: handle calls without a server, by building a flow from blocks in
+              the portal.
+            </>,
+            <>
               <DocLink to="api">API</DocLink>: conventions and every route.
             </>,
             <>

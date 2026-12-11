@@ -1010,18 +1010,21 @@ def test_ivr_flow_validation_at_write_and_at_render(pg):
         assert r.status_code == 422
 
         fs = {"X-Ingest-Secret": INGEST_SECRET}
-        r = await call("POST", f"/v1/ivr/webhook/{fid}", headers=fs)
+        sid = (await q1("SELECT account_sid FROM customers WHERE id = $1", a))["account_sid"]
+        acct = {"AccountSid": sid}
+        r = await call("POST", f"/v1/ivr/webhook/{fid}", headers=fs, data=acct)
         assert r.status_code == 200 and f'callerId="{owned}"' in r.text
 
         # the number is taken away later: the stored callerId is dropped at render
         await ex("UPDATE did_inventory SET customer_id = NULL, status = 'available' WHERE did = $1", owned)
-        r = await call("POST", f"/v1/ivr/webhook/{fid}", headers=fs)
+        r = await call("POST", f"/v1/ivr/webhook/{fid}", headers=fs, data=acct)
         assert r.status_code == 200 and "callerId" not in r.text and "<Number>" in r.text
 
         # a stored flow that predates validation is NOT rendered
         await ex("UPDATE ivr_flows SET flow_config = $1::jsonb WHERE id = $2", json.dumps(bad), fid)
         for method in ("POST", "GET"):
-            r = await call(method, f"/v1/ivr/webhook/{fid}", headers=fs)
+            r = await call(method, f"/v1/ivr/webhook/{fid}", headers=fs,
+                           **({"data": acct} if method == "POST" else {"params": acct}))
             assert r.status_code == 200 and "<Hangup" in r.text and "destroy" not in r.text
         r = await call("GET", f"/v1/ivr/{fid}/xml", headers=H)
         assert r.status_code == 422

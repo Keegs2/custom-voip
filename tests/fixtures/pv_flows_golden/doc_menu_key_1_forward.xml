@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Say>This call may be recorded.</Say>
+  <Dial timeout="20" callerId="+16175550100" record="true" ringAll="true" action="http://127.0.0.1:8088/v2/flow-doc/FLbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/3/f?e=dial&amp;a=0&amp;sig=SIG-f" method="POST">
+    <Number>+16175550111</Number>
+    <Number>+16175550112</Number>
+  </Dial>
+</Response>

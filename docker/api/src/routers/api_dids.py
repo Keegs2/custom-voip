@@ -77,6 +77,8 @@ async def _check_url_target(url: Optional[str], field: str, customer_id: int,
     private host at all. 422 otherwise."""
     if not url:
         return
+    if "/v2/flow-doc/" in url:
+        raise HTTPException(status_code=422, detail=f"{field} is not allowed")
     if hosted_flows.is_internal_url(url):
         flow_id = hosted_flows.hosted_flow_id(url)
         row = None
@@ -96,6 +98,16 @@ async def _check_url_target(url: Optional[str], field: str, customer_id: int,
         hosted_flows.assert_public_customer_url(url, field)
     except UnsafeValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+
+
+def _shown(row) -> dict:
+    """A number as these legacy routes show it. The voice URL of a number that
+    runs a Programmable Voice flow is the platform's own address (written by
+    the server, see ``pv/flows``): it is never shown."""
+    out = dict(row)
+    if "/v2/flow-doc/" in (out.get("voice_url") or ""):
+        out["voice_url"] = None
+    return out
 
 
 async def _get_owned_did(did: str, customer_filter: int | None) -> dict:
@@ -150,7 +162,7 @@ async def list_api_dids(
     values.extend([limit, offset])
 
     results = await db.fetch_all(query, *values)
-    return [dict(r) for r in results]
+    return [_shown(r) for r in results]
 
 
 @router.post("")
@@ -197,7 +209,7 @@ async def create_api_did(
             """,
             customer_id, api_did.did, api_did.voice_url, api_did.status_callback
         )
-        return dict(result)
+        return _shown(result)
     except Exception as e:
         if "unique" in str(e).lower():
             raise HTTPException(status_code=409, detail="DID already exists")
@@ -227,8 +239,8 @@ async def get_api_did(
         raise HTTPException(status_code=404, detail="API DID not found")
     if customer_filter is not None:
         # C6: the internal routing grade is never returned to a tenant.
-        return redact_customer_fields(result)
-    return dict(result)
+        return _shown(redact_customer_fields(result))
+    return _shown(result)
 
 
 @router.put("/{did}")
@@ -270,7 +282,7 @@ async def update_api_did(
     result = await db.fetch_one(query, *values)
     if not result:
         raise HTTPException(status_code=404, detail="API DID not found")
-    return dict(result)
+    return _shown(result)
 
 
 @router.delete("/{did}")

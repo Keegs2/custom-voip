@@ -405,7 +405,9 @@ async def publish_call_flow(
     if product in IVR_SINK_PRODUCTS and customer_id is not None:
         try:
             owned = await number_ownership.owned_numbers(customer_id)
-            hosted_flows.validate_flow_config(body.compiled, owned)
+            hosted_flows.validate_flow_config(
+                body.compiled, owned,
+                international=await hosted_flows.international_enabled(customer_id))
         except hosted_flows.FlowValidationError as e:
             raise HTTPException(status_code=422, detail=f"Invalid flow: {e}")
 

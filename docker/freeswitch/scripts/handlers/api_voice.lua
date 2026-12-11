@@ -16,6 +16,8 @@
 --     <Reject> really rejects and a dead webhook never produces an answered,
 --     billed, silent call.
 --   * Every URL from a customer is resolved, checked and pinned (lib/pv_net).
+--     A URL inside a document may point at the platform API base only when
+--     the document itself came from there.
 --   * Every request is signed (lib/pv_sign); secrets are read by customer id
 --     and exist only in this script's memory, never in a channel variable.
 --   * Every customer value that reaches FreeSWITCH passed lib/sanitize.
@@ -49,7 +51,14 @@ local PV_DIR = os.getenv("PV_DIR") or "/dev/shm/pv"
 -- URL, then the same on the fallback URL: at most about 12 s in all.
 local FETCH_TIMEOUT = 3
 local FETCH_ATTEMPTS = 2
+-- Follow-on documents in one call: from customer servers, and (counted
+-- separately) from the platform API base, whose documents are short by design.
 local MAX_REDIRECT_DEPTH = 10
+local MAX_PLATFORM_DOCUMENTS = 60
+-- <Dial ringAll="true">: the most numbers that ring at once.
+local RING_ALL_MAX = 10
+-- Spoken once when a follow-on document cannot be fetched on an answered call.
+local FETCH_FAILED_TEXT = "We're sorry, this call can't be completed right now."
 local MAX_VERBS_PER_CALL = 1000
 local GATHER_DEFAULT_TIMEOUT = 5
 local DIAL_DEFAULT_TIMEOUT = 30
@@ -300,7 +309,7 @@ end
 -- media-stream URLs (which carry credentials) are never reported.
 local EVENT_ATTRS = {
     "voice", "language", "loop", "length", "reason", "numDigits", "timeout", "finishOnKey",
-    "action", "method", "actionOnEmptyResult", "callerId", "record", "timeLimit",
+    "action", "method", "actionOnEmptyResult", "callerId", "record", "timeLimit", "ringAll",
     "hangupOnStar", "answerOnBridge", "maxLength", "playBeep", "muted",
     "startConferenceOnEnter", "endConferenceOnExit", "beep", "maxParticipants",
     "waitUrl", "waitMethod",
@@ -419,6 +428,7 @@ local function run(entry)
     local C = {
         mode = entry.mode,
         depth = 0,
+        platform_depth = 0,
         verb_index = 0,
     }
 
@@ -565,8 +575,21 @@ local function run(entry)
         return nil
     end
 
+    -- The document being run, and whether it came from the platform API base.
+    local function set_document(url)
+        C.doc_url = url
+        C.doc_internal = net.is_internal(url)
+    end
+    -- The rule for a URL found INSIDE the current document: the platform API
+    -- base only from a document that itself came from the platform API base.
+    local function document_rule()
+        return { internal = C.doc_internal == true }
+    end
+
     -- One request for a document. Returns verbs | nil, error, may_retry.
-    local function request_document(purpose, url, method, params, attempt)
+    -- `rule` is document_rule() for a URL from a document, nil for a URL the
+    -- platform stored (voice URL, fallback URL, live command).
+    local function request_document(purpose, url, method, params, attempt, rule)
         local detail = {
             purpose = purpose, method = method, url = pv_event.safe_url(url) or "", attempt = attempt,
             signed = false, status_code = 0, latency_ms = 0, bytes = 0,
@@ -578,7 +601,7 @@ local function run(entry)
             return nil, err, may_retry
         end
 
-        local target, why, refused = net.check(url)
+        local target, why, refused = net.check(url, rule)
         if not target then
             if refused then note_refused("url", "url_not_allowed", why) end
             return failed(why, not refused)
@@ -638,16 +661,16 @@ local function run(entry)
     end
 
     -- Fetch a document: the URL, then the fallback URL. Returns verbs, url | nil.
-    local function fetch_document(purpose, url, method, extra)
+    local function fetch_document(purpose, url, method, extra, rule)
         local params = webhook_params(extra)
-        local plan = { { purpose, url } }
+        local plan = { { purpose, url, rule } }
         if C.fallback_url and C.fallback_url ~= url then
             plan[2] = { "fallback", C.fallback_url }
         end
         for _, step in ipairs(plan) do
             for attempt = 1, FETCH_ATTEMPTS do
                 if hung_up() or taken_over() then return nil end
-                local verbs, _, may_retry = request_document(step[1], step[2], method, params, attempt)
+                local verbs, _, may_retry = request_document(step[1], step[2], method, params, attempt, step[3])
                 if verbs then return verbs, step[2] end
                 if not may_retry then break end
             end
@@ -677,7 +700,7 @@ local function run(entry)
         local url = raw_url:gsub("^%s+", ""):gsub("%s+$", "")
         if url == "" then return nil, "empty" end
         if not sanitize.is_safe(url, true) then return nil, "forbidden_character" end
-        local target, why, refused = net.check(url)
+        local target, why, refused = net.check(url, document_rule())
         if not target then
             if refused then note_refused("url", "url_not_allowed", why) end
             return nil, why
@@ -764,21 +787,37 @@ local function run(entry)
     -- Fetch a follow-on document and run it. A failed fetch ends the call:
     -- there is nothing left to do that the customer asked for.
     local function follow(purpose, url, method, extra)
-        C.depth = C.depth + 1
-        if C.depth > MAX_REDIRECT_DEPTH then
-            refuse("limit", "too_many_redirects", "more than " .. MAX_REDIRECT_DEPTH .. " documents in one call",
+        -- Two counters: documents asked of the platform API base, and
+        -- documents asked of anywhere else.
+        local limit
+        if net.is_internal(url) then
+            C.platform_depth = C.platform_depth + 1
+            if C.platform_depth > MAX_PLATFORM_DOCUMENTS then limit = MAX_PLATFORM_DOCUMENTS end
+        else
+            C.depth = C.depth + 1
+            if C.depth > MAX_REDIRECT_DEPTH then limit = MAX_REDIRECT_DEPTH end
+        end
+        if limit then
+            refuse("limit", "too_many_redirects", "more than " .. limit .. " documents in one call",
                 "NORMAL_TEMPORARY_FAILURE")
             return "stop"
         end
-        local verbs, from_url = fetch_document(purpose, url, method, extra)
+        local verbs, from_url = fetch_document(purpose, url, method, extra, document_rule())
         if not verbs then
             if not hung_up() and not taken_over() then
                 log("ERR", purpose .. " document could not be fetched; ending the call")
-                end_call("NORMAL_TEMPORARY_FAILURE", "error")
+                -- An answered call is told once, in the engine's own words
+                -- (the same checked path as <Say>), instead of going silent.
+                local answered = false
+                pcall(function() answered = session:answered() end)
+                if answered and session_ready() then
+                    speak(tts_voice({}), FETCH_FAILED_TEXT)
+                end
+                if not taken_over() then end_call("NORMAL_TEMPORARY_FAILURE", "error") end
             end
             return "stop"
         end
-        C.doc_url = from_url
+        set_document(from_url)
         execute_verbs(verbs)
         return "stop"
     end
@@ -1256,6 +1295,141 @@ local function run(entry)
         return status, leg.call_sid, billsec
     end
 
+    -- <Dial ringAll="true">: every number rings at once, in ONE bridge. Each
+    -- leg is still its own call: its own UUID and SID, its own slot (taken by
+    -- execute_on_originate on that leg, released when that leg hangs up), its
+    -- own balance bound, CDR and events. Returns status, SID, billsec.
+    local function dial_ring_all(targets, opts)
+        -- A free slot for every leg that will ring, before anything rings.
+        local usage = limit_usage()
+        if not usage or not C.max_concurrent then
+            note_refused("concurrency", "limits_unavailable", "the concurrent-call counter is not available")
+            return "failed"
+        end
+        local free = C.max_concurrent - usage
+        local legs = {}
+        for _, target in ipairs(targets) do
+            if #legs >= free then
+                note_refused("concurrency", "concurrency_limit",
+                    string.format("the account is at its limit of %d concurrent calls", C.max_concurrent))
+            else
+                legs[#legs + 1] = { target = target }
+            end
+        end
+        if #legs == 0 then return "failed" end
+        if #legs == 1 then return dial_leg(legs[1].target, opts) end
+
+        -- ignore_early_media=true: with several legs FreeSWITCH would otherwise
+        -- pick the first leg that sends early media (a carrier's 183) and stop
+        -- the others. The caller hears the ringback set by <Dial>.
+        local shared = {
+            string.format("call_timeout=%d", opts.timeout),
+            "ignore_early_media=true",
+            "product_type=api",
+            string.format("customer_id=%d", C.customer_id),
+            string.format("pv_customer_id=%d", C.customer_id),
+            "pv_parent_call_sid=" .. C.call_sid,
+            "pv_parent_uuid=" .. uuid,
+            "pv_direction=outbound-dial",
+            "force_process_cdr=true",
+            string.format("execute_on_originate='limit hash pv pv_%d -1'", C.customer_id),
+            "execute_on_ring='lua pv_leg.lua ringing'",
+            "execute_on_answer_2='lua pv_leg.lua answered'",
+            "origination_caller_id_number=" .. opts.caller_id,
+            "origination_caller_id_name=" .. opts.caller_id,
+            "sip_enable_soa=false",
+            "sip_h_X-Carrier=primary",
+            "sip_h_X-CID=" .. C.correlation_id,
+        }
+        local parts = {}
+        for i, leg in ipairs(legs) do
+            leg.uuid = new_uuid()
+            leg.ids = { call_sid = pv_event.call_sid(leg.uuid), customer_id = C.customer_id }
+            local seconds = math.min(leg.target.seconds or opts.time_limit, opts.time_limit)
+            parts[i] = string.format(
+                "[origination_uuid=%s,pv_call_sid=%s,execute_on_answer_1='sched_hangup +%d ALLOTTED_TIMEOUT']"
+                .. "sofia/external/%s@%s:5060",
+                leg.uuid, leg.ids.call_sid, seconds, leg.target.dial, SBC_PROXY_IP)
+            emit("call.initiated", {
+                direction = "outbound-dial", from = opts.caller_id,
+                to = leg.target.e164, number_did = C.number_did,
+                parent_call_sid = C.call_sid, node = NODE,
+            }, leg.ids)
+        end
+
+        set_var("pv_dial_answered_ms", "")
+        set_var("pv_dial_answered_uuid", "")
+        set_var("originate_disposition", "")
+        set_var("last_bridge_to", "")
+        local started = now_ms()
+        pcall(function()
+            session:execute("bridge", "{" .. table.concat(shared, ",") .. "}" .. table.concat(parts, ","))
+        end)
+        local ended = now_ms()
+
+        local disposition = get_var("originate_disposition") or ""
+        local answered = disposition == "SUCCESS"
+        local answered_ms = tonumber(get_var("pv_dial_answered_ms") or "")
+
+        -- The leg that was bridged: FreeSWITCH's own record of the peer, else
+        -- the leg that reported its answer, else the first leg.
+        local winner
+        if answered then
+            for _, name in ipairs({ "last_bridge_to", "pv_dial_answered_uuid" }) do
+                local peer = get_var(name)
+                for _, leg in ipairs(legs) do
+                    if not winner and peer == leg.uuid then winner = leg end
+                end
+            end
+            winner = winner or legs[1]
+        end
+
+        -- How each leg ended: FreeSWITCH lists "<uuid>;<CAUSE>" per leg in
+        -- originate_causes. A leg it does not name (or names with NONE) lost
+        -- the race when another leg answered, and otherwise ended as the
+        -- bridge as a whole did.
+        local causes = get_var("originate_causes") or ""
+        local fallback_cause = answered and "LOSE_RACE"
+            or (disposition ~= "" and disposition or "NORMAL_TEMPORARY_FAILURE")
+        local seen = {}
+        for _, leg in ipairs(legs) do
+            if leg == winner then
+                leg.cause = get_var("bridge_hangup_cause") or "NORMAL_CLEARING"
+                leg.status = "completed"
+                leg.billsec = math.max(0, math.floor((ended - (answered_ms or started)) / 1000))
+                leg.duration = math.max(0, math.floor((ended - started) / 1000))
+            else
+                local cause
+                local at = causes:find(leg.uuid .. ";", 1, true)
+                if at then cause = causes:match("^([A-Z_]+)", at + #leg.uuid + 1) end
+                if not cause or cause == "NONE" then cause = fallback_cause end
+                leg.cause = cause
+                -- A leg stopped because another one answered was cancelled by
+                -- the platform: it was never answered and bills nothing.
+                leg.status = (cause == "LOSE_RACE") and "canceled" or final_status(false, cause)
+                leg.billsec = 0
+                leg.duration = math.max(0, math.floor((((answered and answered_ms) or ended) - started) / 1000))
+            end
+            seen[leg.status] = seen[leg.status] or leg
+            emit("call.completed", {
+                status = leg.status, hangup_cause = leg.cause,
+                sip_code = (leg == winner) and sip_code_of(get_var("last_bridge_proto_specific_hangup_cause")) or nil,
+                duration_seconds = leg.duration,
+                billsec = leg.billsec,
+                ended_by = (leg.cause == "ALLOTTED_TIMEOUT") and "limit" or nil,
+            }, leg.ids)
+        end
+
+        if winner then return "completed", winner.ids.call_sid, winner.billsec end
+        -- Nobody answered. One status for the whole dial, in this order: a
+        -- phone rang out, a phone was busy, the caller gave up, anything else.
+        -- The SID reported is the first leg (document order) with that status.
+        for _, status in ipairs({ "no-answer", "busy", "canceled", "failed" }) do
+            if seen[status] then return status, seen[status].ids.call_sid, 0 end
+        end
+        return "failed", legs[1].ids.call_sid, 0
+    end
+
     local function execute_dial(verb)
         local a = verb.attrs
         for _, child in ipairs(verb.children or {}) do
@@ -1268,12 +1442,29 @@ local function run(entry)
             time_limit = sanitize.bounded_int(a.timeLimit, 1, MAX_CALL_SECONDS, MAX_CALL_SECONDS),
         }
 
+        -- ringAll: numbers only (any other kind of target: one after another,
+        -- as without the attribute), and at most RING_ALL_MAX of them.
+        local ring_all = is_true(a.ringAll)
+        local numbers = (verb.text and verb.text ~= "") and 1 or 0
+        for _, child in ipairs(verb.children or {}) do
+            if child.verb == "Number" then
+                if child.text and child.text ~= "" then numbers = numbers + 1 end
+            elseif child.verb == "Sip" or child.verb == "Client" then
+                ring_all = false
+            end
+        end
+        local too_many = ring_all and numbers > RING_ALL_MAX
+        if too_many then
+            note_refused("limit", "too_many_targets",
+                string.format("ringAll takes at most %d numbers", RING_ALL_MAX))
+        end
+
         -- Targets in document order; each is validated before anything rings.
         local targets = {}
         local function add_number(text)
             if text and text ~= "" then targets[#targets + 1] = pstn_target(text, opts.time_limit) end
         end
-        for _, child in ipairs(verb.children or {}) do
+        for _, child in ipairs(too_many and {} or verb.children or {}) do
             if child.verb == "Number" then
                 add_number(child.text)
             elseif child.verb == "Sip" then
@@ -1282,7 +1473,18 @@ local function run(entry)
                 targets[#targets + 1] = client_target(child)
             end
         end
-        add_number(verb.text)
+        if not too_many then add_number(verb.text) end
+        if ring_all then
+            -- The same number twice would ring one phone twice.
+            local unique, seen = {}, {}
+            for _, t in ipairs(targets) do
+                if not seen[t.dial] then
+                    seen[t.dial] = true
+                    unique[#unique + 1] = t
+                end
+            end
+            targets = unique
+        end
 
         local status, leg_sid, billsec = "failed", nil, 0
         local recording_id, recording_seconds
@@ -1327,10 +1529,14 @@ local function run(entry)
                 end
             end
 
-            for _, target in ipairs(targets) do
-                if not session_ready() then break end
-                status, leg_sid, billsec = dial_leg(target, opts)
-                if status == "completed" then break end
+            if ring_all and #targets > 1 then
+                if session_ready() then status, leg_sid, billsec = dial_ring_all(targets, opts) end
+            else
+                for _, target in ipairs(targets) do
+                    if not session_ready() then break end
+                    status, leg_sid, billsec = dial_leg(target, opts)
+                    if status == "completed" then break end
+                end
             end
 
             if recording_id then
@@ -1377,7 +1583,7 @@ local function run(entry)
         -- The same host rule as a fetch (ws -> http, wss -> https): the platform
         -- API base, or a public host over TLS. mod_audio_stream opens the
         -- socket itself, so this connection is checked but not pinned.
-        local target, refused_why, refused = net.check((url:gsub("^ws", "http", 1)))
+        local target, refused_why, refused = net.check((url:gsub("^ws", "http", 1)), document_rule())
         if not target then
             if refused then note_refused("url", "url_not_allowed", refused_why) end
             return false, "url_refused:" .. tostring(refused_why)
@@ -1725,7 +1931,7 @@ local function run(entry)
         local ok, err = pcall(function()
             local verbs, from_url = fetch_document(first.purpose, first.url, first.method)
             if verbs then
-                C.doc_url = from_url
+                set_document(from_url)
                 execute_verbs(verbs)
             elseif not hung_up() and not taken_over() then
                 log("ERR", "no instructions could be fetched; ending the call")

@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal, Mapping, Optional, Sequence, Union
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, WithJsonSchema, field_validator
 
 from pv import calls, keys
+from pv.flows import urls as flow_urls
 
 
 def iso_z(value: datetime) -> str:
@@ -36,6 +37,25 @@ Scope = Literal["calls:read", "calls:write", "numbers:read", "numbers:write",
                 "recordings:read", "webhooks:read", "webhooks:write", "usage:read"]
 
 _PHONE = r"^\+?[0-9]{3,20}$"
+
+
+def _unpublished(*names: str, required: Optional[str] = None):
+    """Keeps fields out of the public reference: flows are portal-only for
+    now (docs/PV_FLOWS_CONTRACT.md F1.4). ``required`` is the field the
+    reference keeps as required (the one a flow may stand in for)."""
+    def strip(schema: dict) -> None:
+        for name in names:
+            schema.get("properties", {}).pop(name, None)
+        if required is not None:
+            prop = schema.get("properties", {}).get(required, {})
+            for option in prop.pop("anyOf", []):
+                if option.get("type") != "null":
+                    prop.update(option)
+            prop.pop("default", None)
+            listed = schema.setdefault("required", [])
+            if required not in listed:
+                listed.append(required)
+    return strip
 
 
 class _Request(BaseModel):
@@ -101,11 +121,16 @@ class Account(BaseModel):
 # --- calls -----------------------------------------------------------------
 
 class CallCreate(_Request):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True,
+                              json_schema_extra=_unpublished("flow_id", "flow_draft", required="url"))
+
     from_: str = Field(alias="from", pattern=_PHONE,
                        description="One of the account's enabled Programmable Voice numbers.")
     to: str = Field(pattern=_PHONE, description="The number to call, E.164.")
-    url: str = Field(min_length=1, max_length=2048,
-                     description="Where the instructions for the call are fetched.")
+    url: Optional[str] = Field(None, min_length=1, max_length=2048,
+                               description="Where the instructions for the call are fetched.")
+    flow_id: Optional[str] = Field(None, max_length=34)
+    flow_draft: bool = False
     method: HttpMethod = "POST"
     fallback_url: Optional[str] = Field(None, max_length=2048)
     status_callback: Optional[str] = Field(None, max_length=2048)
@@ -135,7 +160,7 @@ class CallQuality(BaseModel):
 
 
 class Call(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, json_schema_extra=_unpublished("flow"))
 
     call_sid: str
     account_sid: str
@@ -171,6 +196,7 @@ class Call(BaseModel):
         None, description="Only on GET /v2/calls/{call_sid}, when the call has a record.")
     legs: list[str] = Field(default_factory=list,
                             description="Call SIDs of the legs this call dialled.")
+    flow: Optional[dict[str, Any]] = None
 
 
 class CallList(BaseModel):
@@ -215,6 +241,10 @@ def call_out(call: Mapping, *, quality: Optional[dict] = None,
     """The call resource of a ``pv_calls`` row (with ``account_sid``). The
     node that carried the call is never part of it."""
     price: Optional[Decimal] = call.get("price")
+    flow = None
+    if call.get("flow_id"):
+        flow = {"id": call["flow_id"], "name": call.get("flow_name"),
+                "version": call.get("flow_version")}
     return {
         "call_sid": call["call_sid"],
         "account_sid": call["account_sid"],
@@ -224,7 +254,7 @@ def call_out(call: Mapping, *, quality: Optional[dict] = None,
         "to": call["to_number"],
         "status": call["status"],
         "number_did": call.get("number_did"),
-        "voice_url": call.get("voice_url"),
+        "voice_url": None if flow else customer_url(call.get("voice_url")),
         "voice_method": call["voice_method"],
         "fallback_url": call.get("fallback_url"),
         "status_callback": call.get("status_callback"),
@@ -247,12 +277,15 @@ def call_out(call: Mapping, *, quality: Optional[dict] = None,
         "updated_at": call["updated_at"],
         "quality": quality,
         "legs": list(legs),
+        "flow": flow,
     }
 
 
 # --- numbers ---------------------------------------------------------------
 
 class Number(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_unpublished("flow"))
+
     did: str
     enabled: bool
     voice_url: Optional[str] = None
@@ -261,6 +294,7 @@ class Number(BaseModel):
     status_callback: Optional[str] = None
     status_callback_events: list[CallbackEvent]
     created_at: Optional[Timestamp] = None
+    flow: Optional[dict[str, Any]] = None
 
 
 class NumberList(BaseModel):
@@ -279,9 +313,13 @@ class AttachableNumberList(BaseModel):
 
 
 class NumberCreate(_Request):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True,
+                              json_schema_extra=_unpublished("flow_id", required="voice_url"))
+
     did: str = Field(pattern=_PHONE,
                      description="A number already assigned to the account, E.164.")
-    voice_url: str = Field(min_length=1, max_length=2048)
+    voice_url: Optional[str] = Field(None, min_length=1, max_length=2048)
+    flow_id: Optional[str] = Field(None, max_length=34)
     voice_method: HttpMethod = "POST"
     fallback_url: Optional[str] = Field(None, max_length=2048)
     status_callback: Optional[str] = Field(None, max_length=2048)
@@ -297,7 +335,11 @@ class NumberCreate(_Request):
 class NumberUpdate(_Request):
     """Only the fields sent are changed. ``fallback_url`` and
     ``status_callback`` may be set to null to clear them."""
+    model_config = ConfigDict(extra="forbid", populate_by_name=True,
+                              json_schema_extra=_unpublished("flow_id"))
+
     voice_url: str = Field(None, min_length=1, max_length=2048)
+    flow_id: str = Field(None, max_length=34)
     voice_method: HttpMethod = None
     fallback_url: Optional[str] = Field(None, max_length=2048)
     status_callback: Optional[str] = Field(None, max_length=2048)
@@ -315,17 +357,25 @@ class NumberDeleted(BaseModel):
     deleted: Literal[True] = True
 
 
+def customer_url(url: Optional[str]) -> Optional[str]:
+    """A stored voice URL as a customer may read it: a flow's document URL is
+    the platform's own address and is never shown."""
+    return None if flow_urls.is_flow_document_url(url) else url
+
+
 def number_out(row: Mapping) -> dict:
     method = row.get("voice_method")
+    flow = {"id": row["flow_id"], "name": row.get("flow_name")} if row.get("flow_id") else None
     return {
         "did": row["did"],
         "enabled": bool(row.get("enabled")),
-        "voice_url": row.get("voice_url"),
+        "voice_url": None if flow else customer_url(row.get("voice_url")),
         "voice_method": method if method in ("GET", "POST") else "POST",
         "fallback_url": row.get("fallback_url"),
         "status_callback": row.get("status_callback"),
         "status_callback_events": _unique(row.get("status_callback_events") or []),
         "created_at": row.get("created_at"),
+        "flow": flow,
     }
 
 
