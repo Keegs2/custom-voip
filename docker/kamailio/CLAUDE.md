@@ -26,6 +26,7 @@ Kamailio 5.8 is the Session Border Controller: the only way SIP gets into or out
 | `docker-compose.stir-cafile.yml` | Mounts the STI-PA trust bundle directory for inbound verify. |
 | `.env.sbc.example` | Template for `/opt/revup/.env` on an SBC. |
 | `infra/stir/` | STIR tooling: `deploy-sbc-signing.sh`, `deploy-sbc-verify.sh`, trust-bundle refresh scripts, the public x5u certificate. |
+| `docker/kamailio/docs/INDIALOG.md` | Full reference for §8.10, §8.11 and §8.12 (in-dialog routing, post-failover teardown, peer reply hand-off). |
 | `docker/kamailio/docs/STIR.md` | Full reference for §8.13 and §8.14 (STIR/SHAKEN Identity handling, `X-Stir-Outcome`). |
 | `docker/kamailio/docs/VERIZON.md` | Full reference for §8.15 (Verizon mode, dark). |
 | `tests/test_kamailio_trunk_auth_strip.py` | Static check that every FreeSWITCH-bound ingress strips the trunk identity headers (runs in CI). |
@@ -66,6 +67,7 @@ There is no Kamailio unit-test suite in this repo. The docker harness suites nam
 | A new env-gated feature must render byte-identical when off. | Zones are rolled one SBC at a time; an unset variable must change nothing (§3.2). |
 | Every lookup in `carrier_trunks` by IP filters `direction`. | One IP can hold an inbound row and an outbound row (Sinch `.25`); the wrong row would validate (§4.3). |
 | Any header FreeSWITCH trusts (`X-Trunk-ID`, `X-Inbound-*`, `X-Stir-Outcome`, …) is stripped at every ingress before it is stamped. | mod_sofia keeps the first copy of a repeated header, so a sender's copy would win (§4.6, §8.14). |
+| Never pass `--remove-orphans` to any `docker compose` command, on any VM (Gotcha 19 in `docs/agents/GOTCHAS.md`). | On an SBC it can remove the sidecars (`vmagent`, `node-exporter`, `carrier-monitor`). On the services VM the services stack and the x5u certificate endpoint share one Compose project, so it deletes whichever one the command did not name. Without the x5u endpoint other carriers cannot fetch our certificate and cannot verify our STIR signatures. Source: the headers of `docker-compose.stir-cafile.yml` and `docker-compose.x5u.yml`. |
 | Do not load `topoh`, and do not sweep dialogs with `dlg.end_dlg` after a flip. | topoh fights the manual cleanup (§8.8); the sweep sends BYEs to live calls (§8.11). |
 | A `dispatcher.list` change needs a container restart; `kamcmd dispatcher.reload` alone is not enough. | The repo file is a template that is rendered only at container start; `dispatcher.reload` re-reads the old rendered file (§5). |
 
@@ -78,9 +80,9 @@ There is no Kamailio unit-test suite in this repo. The docker harness suites nam
 | Add or change an env variable, or add an env-gated feature | §3.2, §6 |
 | Add a carrier (runtime row or static IP) | §9 "Adding a carrier", §4.6.1, §5 |
 | Change carrier egress, failover or the 422 retry | §4.3, §4.8 |
-| Change in-dialog routing (BYE/ACK/re-INVITE) | §4.2, §8.7, §8.10 |
+| Change in-dialog routing (BYE/ACK/re-INVITE) | §4.2, §8.7, §8.10 (rules here), `docker/kamailio/docs/INDIALOG.md` (full reference) |
 | Session timers | §4.9, §8.6 |
-| Active/standby behaviour, drain, peer reply hand-off | §8.11, §8.12, `docs/SBC_ACTIVE_STANDBY_RUNBOOK.md` |
+| Active/standby behaviour, drain, peer reply hand-off | §8.11, §8.12 (rules here), `docker/kamailio/docs/INDIALOG.md`, `docs/SBC_ACTIVE_STANDBY_RUNBOOK.md` |
 | STIR/SHAKEN signing, verify, outcome hand-back | §8.13, §8.14 (rules here), `docker/kamailio/docs/STIR.md` (full reference), `docs/STIR_SHAKEN_IMPLEMENTATION_PLAN.md` |
 | Verizon mode (dark) | §8.15 (rules here), `docker/kamailio/docs/VERIZON.md` (full reference), `docs/VERIZON_IPSEC_TRUNKS_PLAN.md` |
 | The whole call path across SBC, FreeSWITCH and carriers | `docs/agents/TELEPHONY.md` |
@@ -89,7 +91,7 @@ There is no Kamailio unit-test suite in this repo. The docker harness suites nam
 
 Section numbers below (§1 to §9, §4.6.1, §8.10 to §8.15, …) are cited from code comments and other guides. Do not renumber them.
 
-**Where §8.13, §8.14 and §8.15 live.** This guide keeps each of those headings with its state and its rules. The full text is in `docker/kamailio/docs/STIR.md` (§8.13, §8.14) and `docker/kamailio/docs/VERIZON.md` (§8.15), under the same numbers and headings. A citation of "`docker/kamailio/CLAUDE.md` §8.13/§8.14/§8.15" resolves here first and continues there.
+**Where §8.10 to §8.15 live.** This guide keeps each of those headings with its state and its rules. The full text is in `docker/kamailio/docs/INDIALOG.md` (§8.10, §8.11, §8.12), `docker/kamailio/docs/STIR.md` (§8.13, §8.14) and `docker/kamailio/docs/VERIZON.md` (§8.15), under the same numbers and headings. A citation of "`docker/kamailio/CLAUDE.md` §8.10" (or any of the six) resolves here first and continues there.
 
 ## Request path through kamailio.cfg
 
@@ -812,67 +814,55 @@ Source citations (core `get_send_socket2()`, tm, `fake_req()`) are in the `$fs` 
 
 ## 6. Key Environment Variables
 
-Set in `/opt/revup/.env` on each SBC VM and passed through `docker-compose.sbc.yml`. A variable missing from the compose `environment:` list never reaches the container. Per-zone values are in `docs/agents/ENVIRONMENT.md`.
+**The single source for values, defaults and "what happens if it is wrong" is `docs/agents/ENVIRONMENT.md` → "SBC VMs (Kamailio)".** This section only says what each variable does inside Kamailio and where that is described here.
 
-"Entrypoint default" is what `entrypoint.sh` uses when the variable is empty. The compose file passes empty strings for unset variables, except `DB_PORT`, which it defaults to `6432`.
+- Variables are set in `/opt/revup/.env` on each SBC and reach the container only if they are listed under `environment:` in `docker-compose.sbc.yml`.
+- The template is `.env.sbc.example`.
+- To add a variable, follow §3.2.
 
-| Variable | Required / entrypoint default | Example | Purpose |
-|---|---|---|---|
-| `EXTERNAL_SIP_IP` | Yes | 34.24.133.82 | ADVERTISE_IP — the NLB VIP. Used in listen advertise, Contact, From domain, and the OUTER Record-Route. NOT used for SDP. |
-| `FREESWITCH_IP` | Yes | 192.168.10.2 | The zone's FS-1 IP (GCE internal VPC/media-subnet IP, not 127.0.0.1, because FS binds to `local_ip_v4`). Dispatcher group 1 primary (priority 10 when FS-2 is set). |
-| `FREESWITCH_IP_2` | No (unset = single-FS) | 192.168.10.3 | The zone's FS-2 (hot standby) IP. It is rendered as the group-1 priority-5 line, and it enables the `FS_HA_PAIR` blocks (`fshealth` fs1/fs2 flags, `;fsn=` marker). It must differ from `FREESWITCH_IP`. Set it on BOTH SBCs of the zone. |
-| `SBC_INTERNAL_IP` | No (default 127.0.0.1) | 10.142.0.100 | This SBC's VPC IP. FS-facing listen socket, `alias=`, the socket outbound packets leave from, and FreeSWITCH's direct-IP fallback target. It is the INNER Record-Route address only in legacy mode (`SBC_SIGNALING_VIP` unset). |
-| `SBC_SIGNALING_VIP` | No (unset = legacy per-SBC behaviour) | 10.142.0.250 | The zone's internal signaling ILB VIP. Set and different from `SBC_INTERNAL_IP` ⇒ `#!define SBC_SIGVIP_DEDICATED`: extra `listen=`/`alias=`, loopback add, `:8080` bind, and the inner Record-Route renders this address. Unset ⇒ `SIGNALING_VIP` renders as `SBC_INTERNAL_IP`, byte-identical legacy config. Prerequisite for `VIP_EGRESS` and Verizon mode. Never set it before the zone's ILB exists; set it on BOTH SBCs before repointing FreeSWITCH. |
-| `SBC_PEER_INTERNAL_IP` | No (unset = compiled out) | 10.142.0.101 | The OTHER SBC's VPC IP (sbc-1 → sbc-2 and vice versa). Enables the peer reply hand-off (§8.12): `#!define SBC_PEER_HANDOFF`, `peerhealth` htable, dispatcher group 10 liveness probe. Must be a dotted-quad IPv4 and differ from `SBC_INTERNAL_IP` (else WARNING, treated as unset). Set on BOTH SBCs. |
-| `FS_PUBLIC_IP` | No (default `$EXTERNAL_SIP_IP`) | 34.139.119.135 | FS VM's OWN public IP, used in SDP body rewrites (RTP target). Distinct from the NLB VIP. |
-| `HEP_CAPTURE_ID` | No (default 100) | 110 | siptrace HEP capture ID (East=100, West=110, Central=120). |
-| `SBC_ID` | No (default east-sbc-1) | east-sbc-2 | Per-SBC identifier appended as `X-SBC-ID` header for Homer/log correlation. |
-| `DB_HOST` | No | 127.0.0.1 | PostgreSQL host for trunk auth. Default: 127.0.0.1. |
-| `DB_PORT` | No | 6432 | PostgreSQL port (compose default 6432 = PgBouncer). Entrypoint default is 5432. |
-| `DB_USER` | No | freeswitch | Database user. |
-| `DB_PASS` | No | fs_secret | Database password. |
-| `HOMER_IP` | No | 127.0.0.1 | Homer SIP capture server. |
-| `BANDWIDTH_PRIMARY_IP` | No (default 67.231.2.12) | 216.82.238.134 | This zone's nearest Bandwidth PoP → `BANDWIDTH_IP_1` (`X-Carrier=primary`). East=Dallas, West=LA. |
-| `BANDWIDTH_SECONDARY_IP` | No (default 216.82.238.134) | 67.231.2.12 | This zone's secondary Bandwidth PoP → `BANDWIDTH_IP_2` (`X-Carrier=secondary`). East=LA, West=Dallas. |
-| `INTERNAL_SUBNET` | No (default 10.142.0.0/20) | 10.138.0.0/20 | This zone's trusted VPC subnet → `GCE_INTERNAL_NETWORK`. |
-| `MEDIA_SUBNET` | No (default 192.168.10.0/24) | 192.168.20.0/24 | This zone's trusted FS media subnet → `VOIP_SUBNET`. |
-| `BW_CPS_LIMIT` | No (default 100) | 100 | Per-carrier-IP inbound CPS backstop. New INVITEs from a Bandwidth IP above this rate get 503 + Retry-After: 5 (`bw_cps` htable, fixed 1s window). Flood protection, not a traffic shaper. |
-| `TESTING_IP` | No (default 255.255.255.255 = disabled) | 72.74.134.146 | Trusted SIPp test source IP. Leave UNSET in production — the default can never match a real source. |
-| `BANDWIDTH_TC1_NY` | No (default 67.231.9.142) | — | TC1 New York PoP (`X-Carrier=tc1`, in-trunk failover, dispatcher group 4 keepalive). |
-| `BANDWIDTH_TC1_ATL` | No (default 67.231.13.185) | — | TC1 Atlanta PoP (TC1 in-trunk failover target, dispatcher group 4 keepalive). |
-| `BANDWIDTH_TC2_DAL` | No (default 67.231.1.188) | — | TC2 Dallas PoP (`X-Carrier=tc2`, in-trunk failover, dispatcher group 5 keepalive). |
-| `BANDWIDTH_TC2_LA` | No (default 67.231.4.138) | — | TC2 Los Angeles PoP (TC2 in-trunk failover target, dispatcher group 5 keepalive). |
-| `SINCH_DENVER_IP` | No (default 206.146.100.24) | — | Sinch Denver origination PoP (Trunk Group DNVTCOZIGR2_3278, test TN 5305480845). Static inbound trust + attribution + dispatcher group 6 keepalive. Origination-only — never an egress target. |
-| `SINCH_CHICAGO_IP` | No (default 206.146.101.39) | — | Sinch Chicago origination PoP (Trunk Group CHCGIL24GR4_7412, test TN 5305480846). Static inbound trust + attribution + dispatcher group 7 keepalive. Origination-only — never an egress target. |
-| `SINCH_TF_ATL_IP` | No (default 206.146.98.25) | — | Sinch Atlanta TOLL-FREE origination (8XX-T, TG ATLNGAQSGR2_7284, SBX ATLSBX21, pop `atlanta-tf-orig`). Static inbound trust + attribution + TF-only ingress class. No dispatcher group. |
-| `SINCH_TF_DEN_IP` | No (default 206.146.100.25) | — | Sinch Denver TOLL-FREE origination (8XX-T, TG DNVTCOZIGR2_3327, SBX DENSBX21, pop `denver-tf-orig`). Static inbound trust + attribution + TF-only ingress class. No dispatcher group. |
-| `SINCH_LD_IP` / `SINCH_TF_IP` | No (defaults 206.146.98.26 / 206.146.100.26) | — | Sinch Atlanta LD / Denver TF termination — dispatcher groups 8/9 ONLY (egress is table-driven). |
-| `SINCH_LD2_IP` | No (default 206.146.100.25) | — | Sinch Denver LD REDUNDANT termination (DENSBX21) — dispatcher group 11 ONLY. Validated dotted-quad; garbage ⇒ WARNING + default. Same IP as `SINCH_TF_DEN_IP`. |
-| `SINCH_TF2_IP` | No (default 206.146.98.25) | — | Sinch Atlanta TF (OSAO 8YY) REDUNDANT termination (ATLSBX21) — dispatcher group 12 ONLY. Validated dotted-quad; garbage ⇒ WARNING + default. Same IP as `SINCH_TF_ATL_IP`. |
-| `TF_TEST_TNS` | No (default empty) | 5595335873,5595335908 | Toll-free ingress test-TN allowlist (§4.6.2): listed non-8YY TNs are admitted from TF orig trunks (rule=tf-test-tn-exempt). Strict 10-digit NANP validation; garbage dropped with WARNING. Delete once real TFNs are live. |
-| `TF_INGRESS_ENFORCE` | No (default on) | off | Toll-free ingress class split (§4.6.2): TF orig trunks accept only 8YY R-URIs, every other carrier accepts no 8YY R-URIs (404). Only exactly `off` disables (compiles out the ingress check; `route[TF_CLASSIFY]` stays for the Step 1a 8YY egress guard). Emergency rollback only — use `TF_TEST_TNS` for test TNs. |
-| `FS_AWARE_OPTIONS` | No (default 1) | 0 | OPTIONS from external sources answer `503` + `Retry-After: 30` while no FreeSWITCH in the zone is up. Exactly `0` = always `200`. `/healthz` is FS-aware regardless (§3.4). |
-| `E164_EGRESS` | No (default off) | on | `on`/`true`/`1` ⇒ `#!define E164_EGRESS`: carrier-bound INVITEs get NANP numbers in From, Contact, PAI, Diversion and the R-URI normalised to +E.164 by `route[TN_E164]` (anything that is not clearly NANP is left untouched). STIR claims are canonicalised separately (§8.13). |
-| `UDP_MTU` | No (default 0 = off) | 1300 | A number above 0 ⇒ `#!define UDP_MTU_FALLBACK`: core `udp_mtu=<value>` + `udp_mtu_try_proto=TCP`. **Global**: it affects every UDP send (carrier, FreeSWITCH, PBX). Ships dark; the activation criteria (carrier TCP confirmed, canary on one SBC) are in the comment above `__UDP_MTU_DEFINE__` in `kamailio.cfg`. |
-| `STIR_SHAKEN_SIGN` | No (default off) | on | Exactly `on` ⇒ `#!define STIR_SHAKEN_SIGN`: outbound PASSporT signing in `route[TO_CARRIER]` Step 8.5 and the `div` on the PBX leg (§8.13). Production sets `on` in each SBC `.env` (owner record; not visible in the repo). Needs the key mount from `docker-compose.stir-key.yml`; a missing key fails open (unsigned). |
-| `STIR_CERT_URL` | No (default an `.invalid` placeholder URL) | https://fs-cert.granitevoip.com/stir/8052-2026.pem | The x5u URL embedded in every PASSporT we sign. Only read inside the signing blocks. |
-| `STIR_KEY_PATH` | No (default a placeholder path) | /etc/kamailio/stir/… | Container path of the EC P-256 signing key. A secret: mounted at runtime, never in git. |
-| `STIR_MASKED_REORIG` | No (default on) | off | `off`/`false`/`0` disables masked-forward re-origination (§8.13 invariant 4). Only matters with signing on. |
-| `STIR_SHAKEN_VERIFY` | No (default off) | on | Exactly `on` ⇒ `#!define STIR_SHAKEN_VERIFY`: `secsipid_check_identity()` on static-carrier ingress, annotate-only (`X-Verstat-Source: self`), never rejects. Built, dark by default; deployed with `infra/stir/deploy-sbc-verify.sh`. |
-| `STIR_VERIFY_CERT_MODE` | No (default 0) | 5 | libsecsipid `CertVerify` bitmask: 0 = signature only, no chain validation; 1 = certificate validity time; 2 = system CA pool; 4 = `CertCAFile`; 8 = `CertCAInter`; 16 = CRL (`CertCRLFile`). 5 = time + STI-PA bundle. |
-| `STIR_VERIFY_CA_FILE` / `STIR_VERIFY_CA_INTER` / `STIR_VERIFY_CRL_FILE` | No (default empty) | /etc/kamailio/stir/ca/sti-pa-trust-bundle.pem | Container paths for the trust bundle, intermediates and CRL. The bundle directory is mounted by `docker-compose.stir-cafile.yml`; `STIR_VERIFY_CA_FILE` must equal the fixed container path in that file. Only the refresh tooling in `infra/stir/` may write the CRL file (a corrupt CRL would crash Kamailio, see the modparam comment). |
-| `VERIZON_VIP` | No (unset = Verizon mode off, compiled out) | 10.128.0.251 | Verizon mode (§8.15): this zone's Verizon INTERNAL ILB address (third forwarding rule on the SBC active/standby backend). BOUND — loopback add + `listen=udp/tcp:VERIZON_VIP:5060 advertise VERIZON_SIP_IP:5060` + `listen=tcp:VERIZON_VIP:8080` (ILB /healthz) + `alias=`. Validated IPv4, must differ from every existing bind. |
-| `VERIZON_SIP_IP` | No (required for Verizon mode) | 35.184.132.124 | This zone's inside-tunnel public SIP address — ADVERTISE-ONLY, never bound (the IPsec gateways translate it to `VERIZON_VIP`). Every Verizon-visible address (Via from the forced socket, From/PAI/Diversion/Contact hosts, outer Record-Route, the Contact rewritten into FS replies/in-dialog requests) renders it. East 34.148.100.185 / West 136.86.242.57 / Central 35.184.132.124. |
-| `VERIZON_SIP_NETS` | No (required for Verizon mode) | 203.0.113.0/28,198.51.100.7 | Comma list of EVERY Verizon signaling source (SIP Gateway + ATF-IP SBCs + OPTIONS monitors) as IPv4 or IPv4/prefix (bare IPs → /32; invalid entries dropped with WARNING). Static trust (flag 5), carrier-ingress branch, `TO_CARRIER` egress selection, REPLY_HANDLER scrub gate, entrypoint MTU-hint routes (`mtu lock 1400`). |
-| `VERIZON_TF_IPS` | No (unset = MIXED class) | 198.51.100.7 | Optional ATF-IP (toll-free) sources if distinct from the SIP Gateway ones → `#!define VERIZON_TF_SPLIT`: those are the TF ingress class, other Verizon sources non-TF. Unset ⇒ the toll-free ingress class check is SKIPPED for Verizon sources (both products on shared IPs). |
-| `VERIZON_PROBE_IPS` | No (unset = no probe group, WARNING) | 203.0.113.10,203.0.113.11 | Verizon SIP Gateway HOST IPs to OPTIONS-probe — dispatcher group 13, one line per IP, VERIZON_VIP-sourced, any order (first gets `duid=verizon-<zone>`, then `-2`, …; the NOC identity comes from the `carrier_trunks` row carrying the IP — put the IP on that row in TED first, or the probe reads `verizon-unmapped-…`). |
-| `VERIZON_ZONE` | No (default from `VERIZON_VIP` octet: 10.142→east, 10.138→west, 10.128→central; else SBC_ID prefix) | central | Zone label → dispatcher `duid=verizon-<zone>` (status-row key only; migration 62 maps group 13 by IP) and `X-Inbound-PoP: <zone>-orig` on Verizon-originated calls (the `carrier_trunk_health` `orig_map` key). |
-| `VERIZON_TRANSPORT` | No (default udp) | tcp | Verizon mode only (§8.15 "Transport"): `tcp` ⇒ `#!define VERIZON_TCP` — every Verizon-bound request (Step 1b INVITE, 422 retry, FS-originated ACK/BYE/re-INVITE via `route[VZ_TCP_EGRESS]`, group-13 probes) leaves `tcp:VERIZON_VIP:5060`, and every Verizon-visible Contact / outer Record-Route carries `;transport=tcp`. `udp`/unset ⇒ every `#!ifdef VERIZON_TCP` block removed, render byte-identical. Anything else ⇒ WARNING + udp. With Verizon mode off: NOTE, inert. Inbound from Verizon is accepted on both transports in either mode. Set on BOTH SBCs of a zone. |
-| `VERIZON_REFRESHER` | No (default uac) | uas | Verizon mode only (§8.15 "Verizon SE options"): `uas` ⇒ `#!define VERIZON_REFRESHER_UAS` — a Verizon-bound INVITE offers `Session-Expires: 1800;refresher=uas` (Bandwidth/Sinch keep uac), the 422 retry toward Verizon `3600;refresher=uas`, and `REPLY_HANDLER` relays a Verizon answer that says `refresher=uas` with an interval we keep (90..1800) to FS unchanged, so FS does not refresh (a clamped interval still goes to FS as uac). `uac`/unset ⇒ every `#!ifdef VERIZON_REFRESHER_UAS` block removed, render byte-identical. Anything else ⇒ WARNING + uac. With Verizon mode off: NOTE, inert. Set on BOTH SBCs of a zone. |
-| `VERIZON_NUMBER_FORMAT` | No (default asis) | e164 | Verizon mode only (§8.15 "Verizon SE options"): `e164` (+1NXXNXXXXXX) / `11` (1NXXNXXXXXX) / `10` (NXXNXXXXXX) ⇒ `#!define VERIZON_NUMFMT` + `VERIZON_NUMFMT_E164`/`_11`/`_10` — on a Verizon-bound INVITE `route[VZ_NUMFMT]` rewrites the NANP user part of the R-URI, To, From, Contact, PAI and Diversion (non-NANP, short codes, user params: untouched); applied after `E164_EGRESS`, so it wins for Verizon. STIR claims stay canonical (`route[STIR_TN_CANON]`). Inbound and non-Verizon legs never change. `asis`/unset ⇒ every `VERIZON_NUMFMT*` block removed, render byte-identical. Anything else ⇒ WARNING + asis. With Verizon mode off: NOTE, inert. Set on BOTH SBCs of a zone. |
-| `VIP_EGRESS` | No (default off) | on | Carrier-bound INVITE egress from the external NLB VIP for INVITEs received on the signaling ILB VIP (`if ($Ri == "SIGNALING_VIP") { $fs = "udp:ADVERTISE_IP:5060"; }` in `route[TO_CARRIER]` Step 9, compiled in via `#!define VIP_EGRESS` + `SBC_SIGVIP_DEDICATED`). on/true/1 = ON, anything else = OFF; entrypoint forces OFF (warning) when `SBC_SIGNALING_VIP` is unset. Direct-IP ingress keeps own-public-IP egress — the 6 SBC public IPs stay whitelisted. BANDWIDTH destinations only: Sinch (any non-Bandwidth) INVITEs always keep own-public-IP egress. Enable on both SBCs of a zone. See "Carrier-bound INVITE egress" in §5 Dispatcher Configuration. |
+| Variable | What it becomes in Kamailio | Detail |
+|---|---|---|
+| `EXTERNAL_SIP_IP` (required) | `ADVERTISE_IP`: the zone NLB VIP. Carrier-facing listen, Contact, From host, outer Record-Route. Not used for SDP. | §3.3 |
+| `FREESWITCH_IP` (required) | Dispatcher group 1, FS-1. | §4.5, §5 |
+| `FREESWITCH_IP_2` | `FS_HA_PAIR`: FS-2 line, alg 8, `;fsn=`. | §4.5, §5 |
+| `FS_PUBLIC_IP` | The address written into SDP (where RTP goes). | §4.3 Step 7, §4.9 |
+| `SBC_INTERNAL_IP` | FreeSWITCH-facing listen, `alias=`, the NIC send socket. Inner Record-Route only in legacy mode. | §3.3 |
+| `SBC_SIGNALING_VIP` | `SBC_SIGVIP_DEDICATED`: extra listen, alias, loopback address, inner Record-Route. | §3.2, §3.3, §8.7 |
+| `SBC_PEER_INTERNAL_IP` | `SBC_PEER_HANDOFF`: peer reply hand-off, group 10, `peerhealth`. | §8.12 |
+| `SBC_ID` | `X-SBC-ID` header; label on the STIR counters. | §4.1 |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS` | sqlops connection `trunk`: `route[TRUNK_AUTH]`, `route[CARRIER_TRUST]`, `X-Carrier-IP` validation. | §4.3, §4.6, §4.6.1 |
+| `HOMER_IP`, `HEP_CAPTURE_ID` | siptrace HEP destination and capture id. | §1 |
+| `INTERNAL_SUBNET`, `MEDIA_SUBNET` | `GCE_INTERNAL_NETWORK`, `VOIP_SUBNET`: what counts as internal and as FreeSWITCH. | §4.1 |
+| `TESTING_IP` | `SIPP_TESTING_IP`: trusted test source. Unset in production. | §4.1 |
+| `BANDWIDTH_PRIMARY_IP`, `BANDWIDTH_SECONDARY_IP` | `BANDWIDTH_IP_1`, `BANDWIDTH_IP_2`: trust, the legacy `X-Carrier` mapping, the `X-Carrier-IP` fast path. | §4.3, §4.8 |
+| `BANDWIDTH_TC1_NY`, `BANDWIDTH_TC1_ATL`, `BANDWIDTH_TC2_DAL`, `BANDWIDTH_TC2_LA` | TC1/TC2 PoPs: `X-Inbound-TC`, legacy targets and in-trunk pairs, groups 4 and 5. | §4.3, §4.8, §5 |
+| `SINCH_DENVER_IP`, `SINCH_CHICAGO_IP` | Static trust and attribution; groups 6 and 7. | §4.1, §5 |
+| `SINCH_TF_ATL_IP`, `SINCH_TF_DEN_IP` | Static trust for the 8XX-T origination trunks; toll-free ingress class. No dispatcher group. | §4.1, §4.6.2 |
+| `SINCH_LD_IP`, `SINCH_TF_IP`, `SINCH_LD2_IP`, `SINCH_TF2_IP` | Dispatcher groups 8, 9, 11, 12 only. `LD2`/`TF2` are validated as IPv4 (WARNING + default otherwise). | §5 |
+| `BW_CPS_LIMIT` | `bw_cps` limit per static-carrier source IP. | §4.1 |
+| `FS_AWARE_OPTIONS` | `FS_AWARE_OPTIONS`: 503 to external OPTIONS while no FreeSWITCH is up. | §4.1 step 13 |
+| `TF_INGRESS_ENFORCE`, `TF_TEST_TNS` | `TF_INGRESS_ENFORCE`, `TF_TEST_TNS_RE`. | §4.6.2 |
+| `E164_EGRESS` | `E164_EGRESS`: `route[TN_E164]` on carrier-bound From, Contact, PAI, Diversion and R-URI users. | §4.3 Step 2 |
+| `VIP_EGRESS` | `VIP_EGRESS`: Bandwidth-bound INVITEs leave from the VIP socket. | §5 |
+| `UDP_MTU` | `UDP_MTU_FALLBACK`: core `udp_mtu` + `udp_mtu_try_proto=TCP`. Global. Dark; the activation criteria are in the comment above `__UDP_MTU_DEFINE__` in `kamailio.cfg`. | §3.2 |
+| `STIR_SHAKEN_SIGN`, `STIR_CERT_URL`, `STIR_KEY_PATH`, `STIR_MASKED_REORIG` | Signing in `route[TO_CARRIER]` Step 8.5 and on the PBX leg. | §8.13, `docker/kamailio/docs/STIR.md` |
+| `STIR_SHAKEN_VERIFY`, `STIR_VERIFY_CERT_MODE`, `STIR_VERIFY_CA_FILE`, `STIR_VERIFY_CA_INTER`, `STIR_VERIFY_CRL_FILE` | `secsipid_check_identity()` at static-carrier ingress and the secsipid `libopt` values (table below). | §4.1, `docker/kamailio/docs/STIR.md` |
+| `VERIZON_VIP`, `VERIZON_SIP_IP`, `VERIZON_SIP_NETS`, `VERIZON_TF_IPS`, `VERIZON_PROBE_IPS`, `VERIZON_ZONE`, `VERIZON_TRANSPORT`, `VERIZON_REFRESHER`, `VERIZON_NUMBER_FORMAT` | Verizon mode and its options. | `docker/kamailio/docs/VERIZON.md` → "Environment" |
 
-The `carrier-monitor`, `vmagent` and `node-exporter` sidecars in `docker-compose.sbc.yml` have their own variables (`CARRIER_STATUS_URL`, `OPS_AGENT_TOKEN`, `METRICS_ZONE`, …). They are listed in `.env.sbc.example`, not here.
+`STIR_VERIFY_CERT_MODE` is the libsecsipid `CertVerify` bitmask (from the modparam comment in `kamailio.cfg`):
+
+| Bit | Meaning |
+|---|---|
+| 0 | Signature only; no chain validation (default) |
+| 1 | Check the certificate's validity time |
+| 2 | Chain to the system CA pool |
+| 4 | Chain to `STIR_VERIFY_CA_FILE` (the STI-PA bundle) |
+| 8 | Use `STIR_VERIFY_CA_INTER` as intermediates |
+| 16 | Screen against `STIR_VERIFY_CRL_FILE`. Only the refresh tooling in `infra/stir/` may write that file: a corrupt CRL would crash Kamailio. |
+
+`5` (time + STI-PA bundle) is the value for real inbound trust; `21` adds the CRL. `STIR_VERIFY_CA_FILE` must equal the fixed container path in `docker-compose.stir-cafile.yml` (`/etc/kamailio/stir/ca/sti-pa-trust-bundle.pem`).
+
+The sidecars in `docker-compose.sbc.yml` (`carrier-monitor`, `vmagent`, `node-exporter`) have their own variables; they are in `docs/agents/ENVIRONMENT.md` → "Sidecars on the SBC".
 
 ## 7. SIP Call Flows
 
@@ -1073,197 +1063,46 @@ Record-Route: <sip:SIGNALING_VIP:5060;r2=on;fs=509x[;fsn=N];lr>     inner: what 
 
 ### 8.10 Carrier-side in-dialog routing (BYE/ACK/re-INVITE 481) — FINAL DESIGN: stateless dispatch, no loose_route() for network-side requests
 
-**The rule: a carrier or PBX in-dialog request never reaches `loose_route()`.** `route[WITHINDIALOG]` hands it to `route[FROM_NET_INDIALOG]` → `route[TO_FS_INDIALOG]` first.
+State: LIVE on all 6 SBCs since 2026-08-24 (PR #65; owner record).
 
-Status:
+Rules that must not be broken:
 
-- LIVE on all 6 SBCs in 3 zones since 2026-08-24 (PR #65). The live test matrix below passed in West, East and Central: far-end and caller-side hangups tear down at once, no 481, one VIP Via, BYEs reach FreeSWITCH on the right profile port. This is the owner's record of the rollout; the repo holds no log of it.
-- Reviewed against the 5.8 `rr/loose.c` source, the rr/tm/dialog documentation and RFC 3261.
-- Wording: in the text below "SBC_INTERNAL" / "inner" means the inner Record-Route entry. Since the active/standby cutover it renders `SIGNALING_VIP` (§8.7); the logic is the same.
-- Why the defect came and went before the fix: whether teardown worked depended on each Bandwidth PoP's NLB 5-tuple pin landing on the SBC that owned the B-leg. Restarts re-rolled the pin. With this design the pin does not matter.
+- A carrier or PBX in-dialog request never reaches `loose_route()`. The head arm of `route[WITHINDIALOG]` (`!route(IS_INTERNAL_SOURCE) && $si != SIPP_TESTING_IP && is_myself("$rd")`) sends it to `route[FROM_NET_INDIALOG]` → `route[TO_FS_INDIALOG]` first. Why: its R-URI is our own VIP, so rr runs strict-router recovery (`after_strict()`), sends the request to itself and destroys the route set: BYE → 481/408.
+- `;fs=5080` / `;fs=5090` (and `;fsn=` with FS-2) stay on both Record-Route entries; `;r2=on` stays on the inner entry only. Why: `fs`/`fsn` let any SBC route a carrier request with no dialog state; `r2` makes FreeSWITCH-side requests leave in one pass.
+- `route[TO_FS_INDIALOG]` is the only path that delivers an in-dialog request to FreeSWITCH, and it strips every Route header.
+- Port order: `;fs=` in Route → `;fs=` in R-URI → `$dlg_var(fs_port)` → guess 5090 with one 481 retry (§8.9).
+- The self-loop guard decides by subnet (media, Docker, loopback), never by `IS_INTERNAL_SOURCE` alone: the peer SBC is internal too.
+- Do not bring back the earlier designs (drop `r2`, owner/non-owner relays). They are listed with the reason each failed.
 
-#### The disease (source-verified against Kamailio 5.8 `rr/loose.c`)
-
-Topology hiding rewrites FreeSWITCH's Contact to the NLB VIP (`ADVERTISE_IP`), so EVERY
-carrier/PBX in-dialog request arrives with **R-URI == one of our own addresses** — on
-BOTH SBCs (both listen on/advertise the VIP) — plus `Route: [VIP, SBC_INTERNAL_owner]`.
-`loose_route_mode()` dispatches on exactly that shape: *R-URI is myself + Route header
-present + to-tag* → **`after_strict()`** — the RFC 2543 strict-router recovery — fires
-**unconditionally** (r2 plays no role in the trigger). `after_strict()` then:
-
-1. sets **`$du` = the FIRST Route** — our own VIP → a guaranteed loopback self-hairpin
-   (the VIP is a local address on every SBC), one stacked `Via:<VIP>` per pass;
-2. **promotes the LAST Route into the R-URI verbatim** (`rewrite_uri()` via
-   `find_rem_target()`) — the owner SBC's private `sip:10.138.0.x:5060;lr;ftag;did`
-   becomes the R-URI, params and all — and removes only that last Route.
-
-The route set is destroyed and the packet's fate then depends on which SBC re-receives
-it, its dialog state, and which patch generation it runs — the captured result was a
-3×`Via:<VIP>` BYE egressing an SBC **public** interface to FS with an SBC R-URI, and
-Sofia answering **481** (wrong port or an R-URI Sofia can't associate → 481 every time;
-the two FS profiles :5080/:5090 are independent SIP agents). `after_strict()` is correct
-for a genuine upstream strict router; our R-URI==self comes from topology hiding, and
-rr has no way to know the difference. **Conclusion: carrier-side in-dialog requests must
-never be given to `loose_route()` at all.**
-
-#### The fix (design A — stateless deterministic dispatch)
-
-1. **`;fs=` dispatch marker in both Record-Route presets** (§8.7): A-leg preset carries
-   `;fs=5080`, TO_CARRIER preset `;fs=5090`, on BOTH entries. The peer echoes the RR set
-   verbatim in its Route headers on every in-dialog request (Bandwidth demonstrably echoes
-   `ftag`/`did` already), and RR-URI-as-R-URI shapes carry it in the R-URI. The target FS
-   profile port is therefore IN THE REQUEST — readable by ANY SBC with zero dialog state.
-2. **`route[WITHINDIALOG]` head arm, BEFORE `loose_route()`:**
-   `!IS_INTERNAL_SOURCE && $si != SIPP_TESTING_IP && is_myself($rd)` →
-   `route[FROM_NET_INDIALOG]` (re-INVITE: `NAT_DETECT` + `record_route()`, mirroring the
-   legacy in-dialog INVITE handling) → `route[TO_FS_INDIALOG]`.
-3. **`route[TO_FS_INDIALOG]`** (the ONE terminal FS delivery path, also used by the
-   no-Route safety nets and the self-loop redirect): resolve port `;fs=` in Route (either
-   header) → `;fs=` in R-URI → `$dlg_var(fs_port)` (owner-only fallback for pre-marker
-   dialogs) → guess 5090 + one-shot 481 retry on 5080
-   (`failure_route[FS_PORT_FAILOVER]`, non-ACK). Build a clean `sip:<user>@FS_IP:port`
-   (preserve `$rU` — it IS FS's Contact user echoed back: the TN on the A-leg,
-   `mod_sofia` on the B-leg; fall back to `$tU`), `remove_hf("Route")` (we terminate the
-   route set — FS must never see Route headers), `$du = sip:FS_IP:port` → mhomed picks
-   the internal socket (192.168.x is only reachable via the VPC interface — same
-   mechanism as every DISPATCH INVITE, so the BYE reaches FS from an internal `10.x`
-   source, single SBC Via, never the public path).
-4. **`;r2=on` RESTORED on the inner (SBC_INTERNAL) preset entries** — FS-direction only
-   (§8.7). Carrier-side it was always invisible; FS-side it restores the April
-   single-traversal behavior (`after_loose()` double-pop + VIP send socket).
-5. **`dlg_match_mode=1`** is kept as the tolerant setting for paths that run
-   `loose_route()`. It does NOT affect the `$dlg_var(fs_port)` fallback: that read is an
-   unconditional exact Call-ID + tags lookup (see the modparam comment in `kamailio.cfg`).
-
-Invariants preserved: topology hiding, `bw_dedup`, NAT_DETECT never on FS traffic
-(head arm is external-source-only, matching the old conditional exactly), TEST-PATH
-(SIPp is excluded from the head arm by BOTH clauses — internal SIPp via
-`IS_INTERNAL_SOURCE`, external SIPp via `$si != SIPP_TESTING_IP` — so test dialogs
-always reach their dedicated TEST-PATH machinery), STIR hooks, 422/5xx carrier
-failover, REPLY_HANDLER Contact rewriting, Contact-before-`msg_apply_changes`,
-`record_route`-after-`msg_apply_changes`, no topoh, `alias=SBC_INTERNAL_IP:5060`.
-
-#### Mixed-state / transition behavior (deploy-window safety)
-
-Each updated SBC is **self-sufficient**: a carrier request hitting it directly is
-handled correctly regardless of the peer's config generation. Shapes relayed BY a
-stale peer (its `after_strict()` output: no-Route + R-URI == our SBC_INTERNAL, from an
-internal source) land in the no-Route arms' `is_myself($rd)` safety net → same
-`TO_FS_INDIALOG` delivery. Dialogs **established before** the marker deploy have no
-`;fs=`: at the owner, `$dlg_var(fs_port)` resolves the port; at the non-owner, the
-5090-guess + 481-retry recovers BYE/UPDATE/INFO (one ~1ms internal round-trip); a
-pre-marker 2xx **ACK** on the non-owner cannot be retried (no transaction) and is
-best-effort — strictly better than the prior state, where it was 100% lost. These
-old dialogs age out within one session-timer cycle.
-
-#### Live test matrix (run per zone before calling it fixed; Homer signatures)
-
-For each cell: **PASS** = the BYE reaches FS as `BYE sip:<user>@<FS_IP>:<port>` (A-leg
-`:5080`, B-leg `:5090`) from an SBC **internal** `10.x` source, exactly ONE SBC
-`Via:<VIP>` on the FS leg, FS answers `200 OK`, and the phone drops immediately.
-**FAIL** signatures to grep: R-URI containing `:5060;lr` toward FS, 3× stacked
-`Via:<VIP>`, `received=<SBC public IP>` on the FS-received top Via, Sofia `481`.
-
-| Cell | Wire shape in | cfg branch | Expected |
-|---|---|---|---|
-| Callee hangup, NLB→either SBC, new dialog | R-URI `sip:mod_sofia@VIP`, Route `[VIP;fs=5090, inner;r2;fs=5090]` | head arm → TO_FS_INDIALOG (tier 1) | FS :5090, 200 OK, caller phone drops via FS A-leg BYE |
-| Caller hangup, NLB→either SBC, new dialog | R-URI `sip:<TN>@VIP`, Route `[VIP;fs=5080, inner;r2;fs=5080]` | head arm → TO_FS_INDIALOG (tier 1) | FS :5080, 200 OK, callee leg dropped by FS |
-| Either hangup, pre-marker dialog, NLB→owner | no `fs=` in Routes | head arm → tier 3 (`$dlg_var`) | correct port first try |
-| Either hangup, pre-marker dialog, NLB→non-owner | no `fs=`, no dialog state | head arm → tier 4 guess+retry | ≤1 internal 481 then 200 on the other port |
-| Carrier re-INVITE (session refresh) | INVITE, R-URI==VIP, Route pair | head arm → FROM_NET_INDIALOG (NAT_DETECT+record_route) → TO_FS_INDIALOG | FS answers 200 w/ SDP; refresh completes |
-| Carrier 2xx ACK | ACK, R-URI==VIP, Route pair | head arm → TO_FS_INDIALOG | ACK lands on correct profile; no 200-retransmit storm |
-| FS-originated BYE/ACK (both legs) | Route `[inner;r2, VIP]`, R-URI=carrier Contact | loose_route → after_loose double-pop | single traversal, ONE `Via:<VIP>`, egress from VIP socket to Bandwidth |
-| SIPp test in-dialog | single plain internal RR | TEST-PATH fast exit | unchanged |
-| Trunk PBX-side BYE (trunk-delivery leg) | R-URI = FS real Contact (not ours) | loose_route (head arm skipped: R-URI not myself) | unchanged |
-
-#### HEP extraction used to diagnose (qryn/ClickHouse on the East `services` VM)
-```
-sudo docker exec voip-clickhouse clickhouse-client --query "SELECT timestamp_ns, string FROM qryn.samples_v3 WHERE string LIKE '%<callid-A>%' OR string LIKE '%<callid-B>%' ORDER BY timestamp_ns ASC FORMAT Vertical"
-```
-(SIP text is in `qryn.samples_v3.string`; do NOT `| tee` a failing query — `tee` truncates the output file even on error.)
-
-#### History: superseded iterations (kept for the record — do NOT resurrect)
-
-1. **April design ("r2=on required, inner Route reaches the owner")** — half right.
-   `r2` on the inner entry is correct and necessary **for the FS→carrier direction
-   only** (`is_2rr()` reads the FIRST Route; inner is first only in FS's route set).
-   The claim that the carrier direction "pops ONLY the VIP, leaving the inner Route
-   to reach the dialog-owning SBC" was **false**: with R-URI==self, `after_strict()`
-   fires before any popping logic and destroys the set. Carrier-side teardowns were
-   structurally broken from day one.
-2. **Option A, 34a7f70 (2026-08-03): drop r2 from both presets + `$dd`-keyed
-   non-owner relay** — attacked the wrong lever twice. Dropping `r2` changed nothing
-   carrier-side (it was never consulted there) and broke the FS-direction double-pop
-   (re-introducing the wire hairpin + duplicate Via it had fixed). The relay keyed on
-   `$dd ∈ GCE_INTERNAL_NETWORK`, but `after_strict()` sets `$du` to the **VIP** (first
-   Route) — never a peer-internal address — so the relay **could not fire** on the
-   real shape; the BYE self-hairpinned instead. Never live-verified.
-3. **2707a10 (owner no-Route `is_myself($rd)`→FS guard)** — right instinct (decide by
-   R-URI, not source), wrong location: the failing packet stays in the
-   loose_route()-SUCCESS branch (promotion returns RR_DRIVEN), so the no-Route guard
-   was unreachable for the primary shape. Also read `$dlg_var(fs_port)` in a context
-   where `dlg_match_mode=0` (did-only) could never match a no-Route request → always
-   defaulted to 5090, wrong for every A-leg (caller-side) BYE. The guard survives in
-   spirit as the mixed-state safety net (now delivering via `TO_FS_INDIALOG`).
-4. **b38f985 (loose_route-SUCCESS promoted-R-URI guard)** — correctly identified the
-   promotion but kept chasing its outputs: owner/non-owner branching on `$rd`, a
-   non-owner→owner relay (another traversal, another config-generation dependency),
-   `$dlg_var` reads with the same `dlg_match_mode=0` flaw, and its relay left the
-   leftover `Route:[VIP]` attached (per 5.8 `after_strict()` only the LAST Route is
-   removed), handing the owner a shape whose self-loop redirect (keyed on
-   `IS_INTERNAL_SOURCE`) would bounce it to Bandwidth. Never deployed.
-
-   The common failure mode of 2-4: **treating `after_strict()`'s output shapes as the
-   problem instead of the fact that `after_strict()` runs at all.** The final design
-   removes the generator; there are no shapes left to chase.
+Full reference: `docker/kamailio/docs/INDIALOG.md` §8.10 (what breaks and why, message shape → route table, fallback tiers, mixed-generation behaviour, live test matrix, superseded designs).
 
 ### 8.11 Post-failover teardown (active/standby flip) — what an operator sees
 
-Each zone's SBC pair is active/standby by NLB health check (identical config on both; `db_mode=0`, no DMQ — dialog and transaction state is per-SBC and never replicated). After a flip:
+State: in code; live with the active/standby pair since 2026-08-27. "Established calls survive a flip" is design behaviour: the drills were not logged.
 
-- **Established calls tear down on EITHER SBC.** Carrier-side BYE/ACK/re-INVITE are dispatched statelessly by the `;fs=` Route marker (§8.10); FS-side BYEs (carrier-bound AND trunk-PBX-bound) are `forward()`ed statelessly in the WITHINDIALOG tail. No dialog lookup is on the call path, so the new active needs nothing from the old one.
-- **Ghost dialog entries on the ex-active age out at `default_timeout=7200` (2h).** Every call the ex-active owned at the flip never sees its BYE there (it landed on the new active), so `dlg.stats_active`, `kamailio_dialog_active_dialogs` and the `carrier_trunk` profile gauges on THAT SBC over-read for up to 2h, then self-correct. Gauges/shm only — expiry is silent (no `send_bye`, by design: the call is over or was torn down via the peer; a generated BYE would be wrong). 7200 = 2× the largest Session-Expires we ever accept (3600 on the 422 retry; normal 1800, refresh ~900s), and the dialog module re-arms the timer on every sequential request (`timeout_noreset=0` default — carrier re-INVITEs via `dlg_manage()` in FROM_NET_INDIALOG, FS re-INVITEs via the rr callback in `loose_route()`), so a live long call never expires from bookkeeping; FS `max-duration=43200` bounds real calls. `timeout_avp` (`$avp(dlg_timeout)`) is declared but never set — all dialogs use the default.
-- **Setups in flight at the flip are lost** (standard HA semantic). The carrier's CANCEL for such an INVITE reaches the new active with no transaction: it now gets `481` (flag-5 trusted sources only) instead of a silent drop, so the carrier stops retransmitting immediately and the forwarded leg stops phantom-ringing. FS-side B-leg setups in flight fall through to `inbound_router.lua`'s `progress_timeout` failover loop.
-- **Verify after a drill:** `kamcmd dlg.stats_active` on the ex-active decays to ~0 within 2h; Homer shows a single `481` from the new active to the carrier's CANCEL, no CANCEL retransmit train.
+Rules that must not be broken:
+
+- No dialog lookup on the call path. Carrier-side requests use the `;fs=` marker; FreeSWITCH-side BYEs are `forward()`ed statelessly at the tail of `route[WITHINDIALOG]`. Why: dialog state is per SBC (`db_mode=0`) and is gone after a flip.
+- Never clear the ex-active's dialog entries with `dlg.end_dlg`. Why: it sends BYEs to calls that are alive on the other SBC. The entries age out silently at `default_timeout=7200`; gauges on that SBC over-read for up to 2 h.
+- A CANCEL with no transaction gets `481` for flag-5 sources and no reply for others. Why: it stops the carrier's retransmissions without reflecting traffic to unauthenticated addresses.
+- Setups in flight at the flip are lost; FreeSWITCH's attempt loop covers its own B-legs.
+
+Full reference: `docker/kamailio/docs/INDIALOG.md` §8.11 (what happens to each kind of state, why 7200 s is safe, how to verify after a drill).
 
 ### 8.12 Peer reply hand-off (active/standby pair) — `SBC_PEER_INTERNAL_IP`, default off
 
-**Problem.** Carrier replies to VIP-sourced requests (VIP-egress INVITE/CANCEL, the group-6/7 VIP-sourced Sinch OPTIONS probes) return through the external NLB to whichever SBC is NLB-ACTIVE. In steady state that is the sender; during **failback** (ex-active still alive with in-flight transactions) or a **maintenance drain** it is the OTHER SBC, which has no tm transaction: core stateless-forwards the reply to FS by via2 (raw — no REPLY_HANDLER, no Session-Expires normalization) while the owner's tm never sees it → Timer A retransmits, fr_inv_timer → local 408 → `failure_route[CARRIER_FAILURE]` re-INVITEs the alternate PoP with the same Call-ID → duplicate ring at the callee. The standby's VIP-sourced OPTIONS replies are dropped the same way ("no 2nd via"), so it reads Sinch orig groups 6/7 Inactive forever.
+State: in code, default off (compiled out unless `SBC_PEER_INTERNAL_IP` is set). `route[REPLY_SRC]` is in code since 2026-10-30 and renders in every mode. A prerequisite for Verizon mode.
 
-**Mechanism** (`reply_route`, inside the existing `!t_check_trans()` branch after `sip_trace()`; compiled in only by `#!define SBC_PEER_HANDOFF`): when `$Ri == ADVERTISE_IP` (received on the external VIP bind) AND `!route(IS_INTERNAL_SOURCE)` AND `$rm` ∈ {INVITE, CANCEL, OPTIONS} AND `$sht(peerhealth=>up) == 1`, `send_data("sip:SBC_PEER_IP:5060", "$mb")` ships the received datagram VERBATIM (corex `udp_send` of `$mb` = `msg->buf`; no Via touched) to the peer's VPC IP and `drop` stops core's own via2 forward. The peer's tm matches it by the top-Via branch (`t_reply_matching` keys on hash/md5/branch + CSeq method and never reads the packet source or receive socket) and processes it exactly as if the carrier had sent it there. `send_data` — NOT `send_udp`, which is `REQUEST_ROUTE|FAILURE_ROUTE` only and fails `kamailio -c` in reply_route. All 5.8.8 file:line citations are in the cfg comment.
+Rules that must not be broken:
 
-**Method scope.** INVITE (the duplicate-ring case), CANCEL (stops tm's CANCEL retransmit train), OPTIONS (probe replies → the standby's dispatcher reads real carrier health). **BYE excluded on purpose:** FS→carrier BYEs are stateless-forwarded (§8.10 WITHINDIALOG tail) — no transaction on either SBC — a hand-off would only add a hop.
+- In an onreply route read `$var(reply_src)` / `$var(reply_internal)` from `route[REPLY_SRC]`, never `$si`. Why: a handed-off carrier reply arrives from the peer's VPC IP and would be treated as a FreeSWITCH reply (Contact rewritten, SDP scrubbed, no `X-Stir-Outcome`).
+- The hand-off is `send_data()` + `drop` in `reply_route`, for transaction-less replies received on a VIP bind from an external source. `send_udp()` is not allowed in a reply route.
+- It covers INVITE, CANCEL and OPTIONS. Not BYE: FreeSWITCH → carrier BYEs have no transaction on either SBC.
+- It is gated on `$sht(peerhealth=>up)` (dispatcher group 10). Why: a UDP send to a dead peer does not fail; the reply would vanish.
+- `route[TO_CARRIER]` and every flip in `failure_route[CARRIER_FAILURE]` must keep stamping `$avp(carrier_ip)`: it is how a handed-off reply is attributed to its carrier.
+- Set `SBC_PEER_INTERNAL_IP` on both SBCs, each pointing at the other. Unset renders byte-identical.
 
-**Liveness gate.** Dispatcher group 10 (`sip:SBC_PEER_IP:5060`, NIC-sourced OPTIONS, same probing as group 1) is mirrored into `peerhealth=>up` by `event_route[dispatcher:dst-up|dst-down]` exactly like `fshealth` (matched on `$ru` — the 5.8 event-route gotcha; exact-URI match; seeded 1 at mod-init). A UDP send to a dead host does not fail, so without the gate a reply would simply vanish; peer DOWN ⇒ fall through to today's stateless via2 forward — the raw copy that lets a setup survive an SBC death mid-INVITE. Residual: the probe detection window after a SILENT peer death (~40-45s, fr_timer-bound; ~10-15s if it answers with an error) still hands those replies to the dead peer. The peer answers our OPTIONS from an internal source with 200 regardless of its own FS health (the FS-aware 503 arm is `!IS_INTERNAL_SOURCE`) — correct, its tm is what must be alive. Group 10 is NOT a carrier: carrier-monitor `CARRIER_SETIDS` excludes it; its flaps only bump the `dsmon` gen counter (one extra snapshot).
-
-**Loop safety.** The copy reaches the peer from our `SBC_INTERNAL_IP` ⇒ `IS_INTERNAL_SOURCE` ⇒ the guard cannot fire again (and `$Ri` there is the NIC bind, not the VIP); a peer with no transaction either does today's via2 forward. A `send_data` failure also falls through (WARN).
-
-**Receiver-side classification — `route[REPLY_SRC]` (2026-10-30).**
-
-- What broke: on the owner, a handed-off reply arrives with `$si` = the peer's VPC IP, which `route(IS_INTERNAL_SOURCE)` matches. `onreply_route[REPLY_HANDLER]` therefore treated every handed-off **carrier** reply as a FreeSWITCH reply: Contact rewritten to the VIP, RFC1918 SDP scrubbed to `FS_PUBLIC_IP`, the Verizon scrub gate (§8.15 item 8) and the `X-Stir-Outcome` hand-back (§8.14) skipped.
-- Why it went unnoticed: for Bandwidth the WITHINDIALOG self-loop reroute masked it. For a Verizon dialog in the failback window it led to the §8.15 item-12 `481` path.
-- The rule: both onreply routes (`REPLY_HANDLER`, `PBX_REPLY_HANDLER`) call `route[REPLY_SRC]` first, and **every direction test reads its two variables**. `$si` is used only in wire-source log lines.
-
-| Variable | Value |
-|---|---|
-| `$var(reply_src)` | The original sender. `$si`, except when `$si == SBC_PEER_IP`: then `$avp(carrier_ip)`, else `$T_req($rd)`. A null fallback leaves `0`: an external carrier of unknown address, never FreeSWITCH. |
-| `$var(reply_internal)` | `1` when `route(IS_INTERNAL_SOURCE)` matches `$si`; forced to `0` for a hand-off (the sender only hands off replies from an external source, so the peer's VPC IP can never be the real origin). |
-
-- `$avp(carrier_ip)` is transaction-scoped. `route[TO_CARRIER]` stamps it right before `t_relay()`, and `failure_route[CARRIER_FAILURE]` refreshes it on every PoP flip.
-- `$T_req($rd)` (tmx: the R-URI host of the transaction's request) covers transactions `route[TO_CARRIER]` did not create: FreeSWITCH-originated in-dialog re-INVITEs relayed by `route[RELAY]`, and the `X-PBX-Dest` leg.
-- Consumers: the 183/200 pass-through log guard, the SDP scrub direction (FreeSWITCH → `FS_PUBLIC_IP`, Verizon → none, carrier → `ADVERTISE_IP`), the FreeSWITCH Contact rewrite, the narrow session-timer exemption, and both `X-Stir-Outcome` guards. A handed-off carrier reply now carries the hand-back too (§8.14 blind spot 2 is closed).
-- A reply from the peer's VPC IP on a transaction this SBC owns can only be a hand-off: the peer's stateless via2 forward goes to FreeSWITCH's Via, and group-10 probe replies are local transactions with no named onreply route.
-- One INFO line per handed-off reply: `handed-off reply from peer <peer> for carrier <ip>: <code> <reason> for <method> (<callid>)`.
-- The sending side is unchanged. Without `SBC_PEER_HANDOFF` the helper reduces exactly to `$si` / `IS_INTERNAL_SOURCE` and the three `$avp(carrier_ip)` stamps compile out. The helper itself renders in every mode.
-- Verified on a docker harness (2026-10-30, 5.8.8 image, Verizon on, peer IP on `lo`; harness not in this repo):
-  - a Verizon 200 OK (RFC1918 SDP, `Session-Expires: 30`) delivered from the peer IP reaches FreeSWITCH with SDP and Contact intact and SE 1800, the same as the direct case;
-  - a handed-off Bandwidth 200 OK is byte-identical (ids canonicalised) to the direct relay;
-  - a handed-off 200 to a FreeSWITCH-originated in-dialog re-INVITE resolves the carrier through the `$T_req($rd)` fallback (carrier SE 600 kept, Contact intact);
-  - the pre-fix config fails the same checks.
-
-**Dark when unset.** `SBC_PEER_INTERNAL_IP` unset, non-IPv4, or `== SBC_INTERNAL_IP` (WARNING) ⇒ every `#!ifdef SBC_PEER_HANDOFF` block compiles out, no `peerhealth` htable, the group-10 line renders as a comment — byte-identical config (render-diffed against pristine). Works in dedicated AND legacy signaling-VIP modes (the guard keys on the external VIP bind, present in both).
-
-**Verify (passive).** Once live on both SBCs: the STANDBY's `kamcmd dispatcher.list` shows Sinch orig groups 6/7 `AP` (Active) instead of the documented Inactive-forever; group 10 is `AP` on both SBCs. The active logs `peer hand-off: … handed raw to peer` at INFO for INVITE/CANCEL (DBG for OPTIONS). Homer: a handed-off reply is traced twice by design — the stateless-residue `sip_trace()` on the receiver plus `TMCB_RESPONSE_IN` on the owner. Drill: with both SBCs up, a call whose B-leg INVITE was VIP-sourced on the standby (failback window) completes with ONE carrier INVITE — no `VIP_EGRESS tripwire`, no alternate-PoP re-INVITE.
+Full reference: `docker/kamailio/docs/INDIALOG.md` §8.12 (what breaks without it, the guard, the liveness gate, loop safety, `route[REPLY_SRC]`, passive verification).
 
 ### 8.13 STIR/SHAKEN Identity handling — Kamailio owns Identity at every egress (2026-09-10)
 
@@ -1391,7 +1230,7 @@ File: `docker-compose.sbc.yml`, service `kamailio`.
 - `kamailio.cfg` and `dispatcher.list` are mounted read-only as templates.
 - The `kamailio_ctl` volume shares the control socket with the `carrier-monitor` sidecar.
 - Limits: 4 CPU / 2 GB (reservation 2 CPU / 512 MB); file descriptors 65536; `restart: unless-stopped`.
-- **Never use `--remove-orphans`** with an overlay set: name the `kamailio` service on `up -d`.
+- **Never use `--remove-orphans`** (Start here, Gotcha 19): name the `kamailio` service on `up -d`.
 
 ### Tuning for Scale
 
@@ -1416,7 +1255,7 @@ Found while checking this guide against the code (2026-12). None is fixed here.
 |---|---|---|
 | `kamailio.cfg`, `X-PBX-Dest` branch of `request_route` | The From/PAI `subst()` and the SDP `subst_body()` match the literal `10\.142\.` (East VPC range), not `INTERNAL_SUBNET`. | In West and Central a `10.138.x` / `10.128.x` address in those fields would not be rewritten on the trunk-delivery leg. Whether FreeSWITCH ever puts one there is not verified. |
 | `kamailio.cfg` | `#!define SCANNER_THRESHOLD`, `#!define HTABLE_AUTOEXPIRE` and the `failedauth` htable are never used. | None; misleading when tuning. |
-| `.env.sbc.example` | The comment on `EXTERNAL_SIP_IP` says "This SBC's public IP". | In production it is the zone's NLB VIP. It also omits most optional variables (`SBC_SIGNALING_VIP`, `SBC_PEER_INTERNAL_IP`, `FREESWITCH_IP_2`, …). |
+| `.env.sbc.example` | Corrected 2026-12-22 (comments only): `EXTERNAL_SIP_IP` is the NLB VIP, the Bandwidth variable names, the missing optional variables. `EVENT_CHECK_INTERVAL` is marked as not passed by compose. | The carrier-monitor reads `EVENT_CHECK_INTERVAL` from its environment, but `docker-compose.sbc.yml` does not pass it, so the code default (3 s) always applies. |
 | `dispatcher.list` groups 2 and 3 | Fixed IPs and duids `bw-dallas-primary` / `bw-la-secondary`. | In West, where LA is the primary PoP, the duid names do not match the zone's order. Names only. |
 | Harness suites `kamcheck/test_422.py`, `test_u1.py`, `test_vzopts.py` | Named as verification in §4.8 and `docker/kamailio/docs/VERIZON.md` but not in the repo. | Those results cannot be re-run from this repo. |
 

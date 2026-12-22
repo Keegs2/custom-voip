@@ -30,7 +30,7 @@ The customer and staff web portal: a React single-page app built by Vite and ser
 
 ```bash
 npm ci                                                   # install exactly package-lock.json
-VITE_API_PROXY_TARGET=http://localhost:8088 npm run dev  # dev server on :5173 against the compose API
+npm run dev                                              # dev server on :5173, proxying /api/ to the compose API on :8088
 npm run build                                            # THE check: tsc -b && vite build (Docker and CI run this)
 node scripts/check-theme-tokens.mjs                      # every --t-* token defined in both themes
 ```
@@ -145,8 +145,9 @@ Rules that must survive any edit:
 
 ### Local development
 
-- `VITE_API_PROXY_TARGET=http://localhost:8088 npm run dev` serves `http://localhost:5173` against the compose API. Use `http://localhost:8000` for an API you started yourself.
-- The proxy strips `/api` only when `VITE_API_PROXY_TARGET` is set. Unset, it keeps the prefix, which the API does not serve.
+- `npm run dev` serves `http://localhost:5173` and proxies `/api/` to `http://localhost:8088`, the API from `docker compose up`.
+- Another API: `VITE_API_PROXY_TARGET=http://localhost:8000 npm run dev` (for example a bare uvicorn).
+- The proxy always strips `/api`, as production nginx does.
 - The proxy key is `/api/` with the trailing slash, so the SPA route `/api-dids` is not captured (`vite.config.ts`).
 - Full detail: `docs/agents/LOCAL_DEV.md` → "UI dev server".
 
@@ -310,8 +311,8 @@ One context owns all auth state, exposed through `useAuth()`.
 
 - The toggle is in the sidebar footer, for `isActualAdmin` only.
 - The amber banner holds `components/preview/CustomerPreviewPicker.tsx`: the shared `AdminCustomerPicker` without "All customers" (§8). It reads `GET /customers`, key `['customers-dropdown']`.
-- Entering customer view with no pick defaults to the admin's own account, else the first `rcf` / `hybrid` customer by name.
-- Until a customer is picked, `/dashboard`, `/rcf`, `/voicemail`, `/ivr` and `/reporting` show `pages/dashboard/PreviewPrompt.tsx` (the same picker).
+- **Default pick** (`components/preview/usePreviewCustomers.ts`). Entering customer view with nothing picked, the hook picks one as soon as the customer list loads: the admin's own account if the admin user has a `customer_id`; else the first `rcf` / `hybrid` customer by name; else the first customer in the list. A pick made earlier in the session is kept.
+- While no customer is picked (the list is still loading, failed, or is empty), `/dashboard`, `/rcf`, `/voicemail`, `/ivr` and `/reporting` show `pages/dashboard/PreviewPrompt.tsx` (the same picker).
 - Customer pages key their view component on `effectiveCustomer.id`. A switch remounts the view, so hook order never changes.
 
 ### Guard components (`src/components/auth/`)
@@ -591,15 +592,34 @@ Run everything from `docker/ui/app`. There is no JS test runner; each self-test 
 | Colour literals in files | `node scripts/check-theme-tokens.mjs --literals <files>` | Node only | No |
 | Voicemail WAV transcoder | `node src/pages/voicemail/audio/wav.assert.ts` | A Node that strips types | No |
 | IVR builder suites | `node scripts/run-ivr-tests.mjs` | `npm ci`; a Node that strips types | No |
-| SIP ladder layout fixture | `node scripts/run-layout-test.mjs` | `npm ci` | No |
+| SIP ladder layout fixture | `node scripts/run-layout-test.mjs` | `npm ci`. Fails today (1 of 24) | No |
 | Grade boundaries, call grouping, ladder column order, ladder fidelity | `npm run dev`, then open the page (table below) and read the browser console | `npm ci`, a browser | No |
 
-What an agent can run today:
+What ran on 2026-12-22 (Node 24.22, after `npm ci`, from `docker/ui/app`):
 
-- **Always, with Node alone:** the two `check-theme-tokens.mjs` commands. Verified 2026-12-22: 157 tokens, 0 problems.
-- **With a type-stripping Node** (verified on Node 24; Node 20, which the Docker image and CI use, cannot run `.ts` files directly): `wav.assert.ts`. Verified 2026-12-22: 43 checks passed.
-- **After `npm ci`:** `npm run build`, ESLint, `run-ivr-tests.mjs`, `run-layout-test.mjs`. These were not run when this guide was written.
-- **Dev-only asserts have no command-line runner in this repo.** They load through a dynamic import guarded by `import.meta.env.DEV`, so they run in the browser under `npm run dev` and are removed from production builds. Their file headers suggest `npx esbuild <file> --bundle --format=cjs | node`, but esbuild is not in `package-lock.json`: that command downloads it from the npm registry, so it needs network access and is not a pinned tool.
+| Command | Result |
+|---|---|
+| `npm run build` | Passes (one chunk-size warning) |
+| `npm run lint` | **Fails: 13 errors, 0 warnings.** None is in code a live page renders (below) |
+| `node scripts/check-theme-tokens.mjs` | Passes: 157 tokens, 0 problems |
+| `node scripts/run-ivr-tests.mjs` | Passes: 50 + 30 + 140 + 113 checks |
+| `node scripts/run-layout-test.mjs` | **Fails: 23 passed, 1 failed** ("rows are in seq order") |
+| `node src/pages/voicemail/audio/wav.assert.ts` | Passes: 43 checks |
+
+The 13 lint errors:
+
+| File | Errors | Rule | Note |
+|---|---|---|---|
+| `docker/ui/app/scripts/sipLadderLayout.fixture.test.ts` | 3 | `no-loss-of-precision` | Nanosecond timestamps in the fixture |
+| `src/components/layout/AnimatedGridBackground.tsx` | 9 | react-hooks purity ("Cannot call impure function during render") | Used only by the orphaned `pages/LoginPage.tsx` |
+| `src/pages/TrunkCard.tsx:136` | 1 | `react-hooks/rules-of-hooks` (a `useState` called conditionally) | Imported nowhere. Fix it before reviving the file (§13) |
+
+What an agent can run:
+
+- **With Node alone:** the two `check-theme-tokens.mjs` commands.
+- **With a type-stripping Node** (Node 24 works; Node 20, which the Docker image and CI use, cannot run `.ts` files directly): `wav.assert.ts`.
+- **After `npm ci`:** everything else in the first table. Lint the files you touch with `npx eslint <files>` and add no new errors.
+- **Dev-only asserts have no command-line runner in this repo.** They load through a dynamic import guarded by `import.meta.env.DEV`, so they run in the browser under `npm run dev` and are removed from production builds. Their file headers suggest `npx esbuild <file> --bundle --format=cjs | node`, but esbuild is not in `package-lock.json`: that command downloads it from the npm registry, so it needs network access and is not a pinned tool. They were not run for this guide.
 
 | Dev-only assert | Loads when |
 |---|---|
@@ -609,7 +629,7 @@ What an agent can run today:
 
 - **There is no visual harness in this repository.** Older notes mention a screenshot harness and its slugs; it was a scratch tool and cannot be run. Check pages by hand with `npm run dev`: both themes; tenant, readonly, admin and admin "View as Customer"; 1440, 820 and 390 px wide.
 - **CI runs only `npm ci && npm run build`** for the portal (`.github/workflows/ci.yml`, job `ui-build`).
-- **`npm run lint` fails on existing code**, which is why it is not in CI. The root `CLAUDE.md` records 19 errors as of 2026-10-21; that count was not re-run here. Lint the files you touch and add no new errors.
+- **`npm run lint` is not in CI** because it fails on the three files above.
 - `docker/ui/app/scripts/sipLadderLayout.fixture.test.ts` replays a real production call (`tests/fixtures/homer_ground_truth_20260610.md`) through `computeLayout`.
 
 ---

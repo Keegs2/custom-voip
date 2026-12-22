@@ -4,6 +4,8 @@ A carrier-grade voice platform built for Granite Telecommunications. Its core pr
 
 You are on `RCF-V1`, the production branch. It runs live calls in three Google Cloud zones.
 
+> New to the repository? Start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
+>
 > Using a coding agent? It should start at [`CLAUDE.md`](CLAUDE.md) (also reachable as `AGENTS.md`). This page is the same picture for people.
 
 ## Contents
@@ -102,12 +104,13 @@ You need Docker.
 ```bash
 git clone https://github.com/Keegs2/custom-voip.git
 cd custom-voip
-cp .env.example .env                               # then add JWT_SECRET_KEY, see the guide
-docker compose up -d postgres redis api tts ui     # API and portal only
-docker compose up -d                               # everything, including FreeSWITCH and Kamailio
+cp .env.example .env
+docker compose up -d --build postgres redis api ui   # API, database and portal
 ```
 
-The local stack is for development only and differs from production in several ways. It also has known rough edges on a fresh machine. Read the guide before your first run: [`docs/agents/LOCAL_DEV.md`](docs/agents/LOCAL_DEV.md).
+Then open `http://localhost:8080`. This is enough for most work. New here? Follow [`CONTRIBUTING.md`](CONTRIBUTING.md) step by step.
+
+The local stack is for development only and differs from production in several ways. Running FreeSWITCH and Kamailio locally, ports, and the development login: [`docs/agents/LOCAL_DEV.md`](docs/agents/LOCAL_DEV.md).
 
 ## Run the tests
 
@@ -155,6 +158,7 @@ There is no staging environment. The exact command for each case, and the traps:
 
 ## Rules
 
+- **Never use `--remove-orphans` with `docker compose`.** On a production VM it deletes the container that serves our STIR/SHAKEN certificate, or the whole services stack. Ignore Compose's "orphan containers" warning; it is harmless. See [Gotcha 19](docs/agents/GOTCHAS.md).
 - **Only the owner touches production.** Nobody else runs `gcloud`, `tofu` or `ssh` against it. The cloud project is shared with other teams.
 - **No secrets in git.** This repository is public. Secrets live in each VM's `/opt/revup/.env`.
 - **Customers never see** rates, costs, exact call durations or how calls are routed.

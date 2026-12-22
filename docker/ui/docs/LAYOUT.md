@@ -39,7 +39,7 @@ Part of the portal guide (`docker/ui/CLAUDE.md`). Holds §20.
 
 **What you can run.** There is no visual harness in this repository. Check a page with `npm run dev` (from `docker/ui/app`) at 1440 × 900, 820 × 1180 and 390 × 844 in both themes, using the browser's device toolbar. The scratch screenshot tool that older notes call "the harness" is not available.
 
-Pixel sizes, breakpoints and row counts in this section are carried over from the previous guide; they were not re-verified on 2026-12-22. `src/styles/layout-kit.css` and the kit components are the source of truth.
+Verified 2026-12-22 against `src/styles/layout-kit.css` and the kit components: the kit variables (`--lk-gap` 16px, `--lk-card-cap` 440px, `--lk-follow-min` 200px), the `BalancedGrid` stack widths (560 / 760 / 960px), the `CompactHeader` wrap points (760 / 420px), and the `MasterDetail` defaults (list `minmax(280px, 360px)`, min height 460px, bottom gap 24px, stacks below 720px with the list capped at `min(50vh, 440px)`). The height budgets in §20.2 (header ≤ 110px, scope bar ≤ 56px, tabs ≤ 48px, KPI row ≤ 140px) and the content-column widths in §20.6 are design targets, not values in the code; they can only be checked in a browser.
 
 Section numbers are the ones code comments cite as "`docker/ui/CLAUDE.md` §N". Do not renumber them. The entry guide is `docker/ui/CLAUDE.md`.
 
@@ -189,9 +189,9 @@ never viewport media queries, never Tailwind `md:*`.
 - **Followers need a leader.** `contain: size` gives a follower no height of
   its own (only `--lk-follow-min`); a row of followers collapses to the
   floor. Turn followers off where the layout stacks (`--lk-follow: none`).
-- **Nested auto-fit grids inside a Disclosure** used to overflow the row
-  (an implicit `auto` grid column sizes to the content's min-content); the
-  kit pins the disclosure's column to `minmax(0, 1fr)` — keep it.
+- **Nested auto-fit grids inside a Disclosure** overflow the row unless the
+  disclosure's column is pinned (an implicit `auto` grid column sizes to the
+  content's min-content). The kit pins it to `minmax(0, 1fr)` — keep it.
 - **Clamp padding:** padding on a `-webkit-line-clamp` element lets the next
   line peek out; pad the wrapper (`ClampText wrapperClassName`).
 - **Class names:** kit classes are `lk-*`; page classes keep their page
@@ -239,4 +239,4 @@ never viewport media queries, never Tailwind `md:*`.
 |---|---|
 | 2026-10 | Owner direction: every signed-in page even and compact, with expandable detail. |
 | 2026-10-26 | The layout kit and this rulebook. Pilots: Visual Voicemail and the dashboards. Then every signed-in page (RCF, Reporting, My Account, Calls & Quality, Troubleshooting, Guides, API Reference, IVR). |
-| 2026-12-22 | Moved here from `docker/ui/CLAUDE.md` unchanged in substance; harness wording replaced with what can be run. |
+| 2026-12-22 | Moved here from `docker/ui/CLAUDE.md`; harness wording replaced with what can be run; kit values verified against the CSS. |

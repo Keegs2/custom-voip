@@ -22,7 +22,7 @@ Every environment variable the production stack reads, per VM role, with its def
 | `docker-compose.db.yml` | Zone DB replica VMs (`west-db`, `central-db`): exporters and `vmagent` only. |
 | `docker-compose.x5u.yml` | STIR certificate endpoint (Caddy) on the services VM. |
 | `docker-compose.stir-cafile.yml` | Kamailio overlay: mounts the STIR verify CA directory. |
-| `.env.sbc.example`, `.env.media.example`, `.env.services.example` | Templates. They are incomplete and partly stale (see [Template drift](#template-drift)). There is no `.env.db.example`. |
+| `.env.sbc.example`, `.env.media.example`, `.env.services.example`, `.env.db.example` | Templates, one per role. Each lists every variable its compose file passes (see [Template drift](#template-drift)); `.env.db.example` lists every variable `docker-compose.db.yml` reads. |
 | `docker/kamailio/entrypoint.sh` | Validates SBC variables and renders `kamailio.cfg` and `dispatcher.list` from them. |
 | `docker/freeswitch/conf/freeswitch.xml` | Turns environment variables into FreeSWITCH `$${...}` globals with `exec-set`. |
 | `docker/api/src/config.py` | API feature flags. Other API variables are read where they are used. |
@@ -280,7 +280,7 @@ Off by default. The container starts only when the `cdr-export` profile is selec
 |---|---|---|
 | `CDR_EXPORT_ENABLED` | `false` | Master switch. Off: `run-once` and `run-loop` do nothing. |
 | `CDR_EXPORT_IVR_COLUMNS` | `false` | Adds six IVR columns. Off until the billing system confirms them. |
-| `CDR_EXPORT_FTP_HOST`, `CDR_EXPORT_FTP_PORT` | `10.142.0.71`, `21` | FTP gateway. |
+| `CDR_EXPORT_FTP_HOST`, `CDR_EXPORT_FTP_PORT` | `10.142.0.71`, `21` | FTP gateway. The default host is not a platform VM (it is in no inventory); confirm the real address with the owner. |
 | `CDR_EXPORT_FTP_USER`, `CDR_EXPORT_FTP_PASSWORD` | empty | FTP login. Required to send. (secret) |
 | `CDR_EXPORT_FTP_DIR`, `CDR_EXPORT_FTP_PASSIVE`, `CDR_EXPORT_FTP_TLS`, `CDR_EXPORT_FTP_TIMEOUT` | `/`, `true`, `false`, `30` | FTP options. |
 | `CDR_EXPORT_BATCH_SIZE`, `CDR_EXPORT_LAG_SECONDS`, `CDR_EXPORT_SKIP_EMPTY` | `5000`, `120`, `true` | Batch and watermark behaviour. |
@@ -368,19 +368,9 @@ The code reads these, but no production compose file passes them. Setting them i
 
 ## Template drift
 
-The `.env.*.example` files lag the compose files. Trust the tables above.
+The `.env.*.example` files were brought in step with the compose files on 2026-12-22: each lists every variable its compose file passes, optional ones commented out with the default. Trust the tables above if the two ever disagree, and fix the template.
 
-| Template says | Correct | Evidence |
-|---|---|---|
-| `.env.sbc.example:10`: `EXTERNAL_SIP_IP` is "this SBC's public IP". | It is the zone NLB VIP. | `docker/kamailio/entrypoint.sh:775`, `docker-compose.sbc.yml:18` |
-| `.env.sbc.example:193`: names `BANDWIDTH_IP_1` / `BANDWIDTH_IP_2`. | The variables are `BANDWIDTH_PRIMARY_IP` / `BANDWIDTH_SECONDARY_IP`. | `docker-compose.sbc.yml:63-64` |
-| `.env.sbc.example:72`: `EVENT_CHECK_INTERVAL=3`. | Not passed to the container. | `docker-compose.sbc.yml` has no such line |
-| `.env.sbc.example`: no `FREESWITCH_IP_2`, `SBC_SIGNALING_VIP`, `TF_*`, `E164_EGRESS`, `UDP_MTU`, `FS_AWARE_OPTIONS`, `BW_CPS_LIMIT`, Sinch, TC1/TC2 or Verizon variables. | All are passed by compose. | `docker-compose.sbc.yml:32-240` |
-| `.env.media.example:81`: `FS_NODE_ID=fs-media-v2`. | `<zone>-fs-1` / `<zone>-fs-2` (`east-fs-1` on that VM). | root guide Gotcha 17 |
-| `.env.media.example`: no `SBC_PROXY_IP_FAILOVER`, `FS_ZONE`, `HEP_CAPTURE_ID`, `BRIDGE_PROGRESS_TIMEOUT`, `API_CALLING_ENABLED`, `IVR_ENABLED`. | All are passed by compose. | `docker-compose.media.yml:33-79` |
-| `.env.services.example:13`: `DATABASE_URL` host `127.0.0.1`. | `host.docker.internal`. The API runs on a bridge network. | `docker-compose.services.yml:27` |
-| `.env.services.example:42`: `HOMER_DB_PASS`. | Nothing in production reads it. Only the local `docker-compose.yml` does. | grep |
-| `.env.services.example:57`: `GCM_SA_EMAIL`. | Nothing reads it. Grafana auth is keyless. | `docker-compose.services.yml:428`, `secrets/README.md` |
-| `.env.services.example`: no `GRAFANA_ADMIN_PASSWORD`, `API_CALLING_ENABLED`, `VOICEMAIL_SPOOL_PRIVATE_KEY_B64`, `VOICEMAIL_TRANSCRIPTION_ENABLED`, `VOICEMAIL_STT_*`, `IVR_TTS_*`. | All are passed by compose. | `docker-compose.services.yml:44-100,410` |
-
-One default differs between compose and code and is harmless: `DB_PORT` is `6432` in `docker-compose.sbc.yml:35` and `5432` in `docker/kamailio/entrypoint.sh:19`. Compose always sets it, so `6432` applies.
+| Known leftover | Detail |
+|---|---|
+| `EVENT_CHECK_INTERVAL` in `.env.sbc.example` | `docker/carrier-monitor/carrier_monitor.py` reads it, but `docker-compose.sbc.yml` does not pass it, so setting it has no effect. The template says so. |
+| `CDR_EXPORT_FTP_HOST` default `10.142.0.71` | It is the compose default and the template's example, but that address is in no inventory in this repo. Confirm it with the owner before relying on it. |

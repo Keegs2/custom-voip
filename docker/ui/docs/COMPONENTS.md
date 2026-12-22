@@ -35,6 +35,8 @@ Part of the portal guide (`docker/ui/CLAUDE.md`). Holds §8.
 | Colours and tokens | `docker/ui/docs/THEMING.md` |
 | Page structure, the layout kit | `docker/ui/docs/LAYOUT.md` §20 |
 
+Verified 2026-12-22 against `src/components/ui/Select.tsx` and `src/styles/select.css`: menu z-index 1300, max height 320px, max width 420px, 8px viewport margin, 10px radius, 4px padding, 40px rows on touch, search box past 10 options, PageUp / PageDown step 10. Also verified: sidebar width 240px and the 768px mobile breakpoint (`src/index.css`, `src/styles/app-shell.css`), toast lifetime 4 s.
+
 Section numbers are the ones code comments cite as "`docker/ui/CLAUDE.md` §N". Do not renumber them. The entry guide is `docker/ui/CLAUDE.md`.
 
 Paths that start with `src/`, `scripts/` or `public/` are relative to `docker/ui/app/`. Paths that start with `pages/`, `components/`, `styles/`, `flow/`, `api/`, `types/` or `utils/` are relative to `docker/ui/app/src/`.
@@ -282,7 +284,7 @@ Named wrappers around `lucide-react` icons. All accept `size?: number` (default 
 | `TrunkCard` | `pages/TrunkCard.tsx` | Imported nowhere (`TrunksPage` does not use it). Not converted to theme tokens (§18.8). |
 | `ApiDidCard` | `pages/ApiDidCard.tsx` | Imported nowhere (`ApiDidsPage` does not use it). Not converted to theme tokens (§18.8). |
 
-These files no longer exist: `pages/RcfCard.tsx`, and everything under `pages/admin/` (`CarrierCard`, `TierCard`, `CustomerExpandedView`, `SbcDistribution`, `CustomerUcaasSection`, the SIPp pages). Do not reference them.
+These files do not exist: `pages/RcfCard.tsx`, and everything under `pages/admin/` (`CarrierCard`, `TierCard`, `CustomerExpandedView`, `SbcDistribution`, `CustomerUcaasSection`, the SIPp pages). Do not reference them.
 
 ### Admin customer pickers (`AdminCustomerPicker`)
 
@@ -353,4 +355,4 @@ Both override `.x.ui-select-trigger--open` with their own focus look, using one 
 | 2026-10-19 | Sidebar reorganised: Dashboard top-level, Insights group. |
 | 2026-10-24 | Sidebar themed. The mobile topbar, hidden by an inline `display:none` since April, works again. |
 | 2026-10-27 | One themed `Select` for every dropdown, with the ESLint guard. One `AdminCustomerPicker` with "All customers" on top. |
-| 2026-12-22 | Moved here from `docker/ui/CLAUDE.md`; `Select` and picker text restructured; primitive usage checked against imports. |
+| 2026-12-22 | Moved here from `docker/ui/CLAUDE.md`; `Select` and picker text restructured; primitive usage checked against imports; `Select` sizes verified against the code. |

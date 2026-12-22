@@ -1,5 +1,7 @@
 # On‑Net (Internal) Routing — Design & Implementation Spec
 
+> **Status (2026-12-22):** delivered. On-net routing is live on `RCF-V1` (migrations 22/23, `docker/freeswitch/scripts/inbound_router.lua`, `docker/freeswitch/scripts/lib/db_client.lua`); the current reference is `docker/freeswitch/scripts/CLAUDE.md`. Later products (voicemail, IVR) added their own `number_routing` arms after this design was written.
+
 **Status:** APPROVED for build on **`RCF-V1`** (2026‑07‑26). Cross‑customer settlement policy deferred.
 **Branch:** `RCF-V1` (production). Do **NOT** build on `unified`.
 **Author:** telephony‑systems‑expert review + operator decisions.

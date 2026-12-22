@@ -44,7 +44,7 @@ node scripts/check-theme-tokens.mjs --literals <files> # list colour literals le
 
 To look at a page in both themes, run `npm run dev` and use the sidebar's theme switch. The "screenshot harness" that older notes mention is not in this repository.
 
-Token values in §18.2 and the contrast figures in §18.3 rule 10 are carried over from the previous guide; they were not re-measured on 2026-12-22. `src/styles/theme.css` is the source of truth.
+Verified 2026-12-22: every value in the §18.2 tables was compared with `src/styles/theme.css` (157 tokens, each in both themes) and matches. The contrast figures in §18.3 rule 10 were recomputed by hand from those values; no script in the repo computes contrast.
 
 Section numbers are the ones code comments cite as "`docker/ui/CLAUDE.md` §N". Do not renumber them. The entry guide is `docker/ui/CLAUDE.md`.
 
@@ -197,7 +197,7 @@ Light values are exactly the `quality.ts` tones (`callOutcome.ts`'s
 |---|---|---|---|
 | `highlight` | shadow: inner top highlight alone | white 90 % | white 5 % |
 | `shadow-xs` | shadow: hairline lift (inputs, chips) | ink 5 % | black 45 % |
-| `shadow-card` | shadow: panels (= the old `--ad-shadow`) | highlight + soft cool drop | highlight + deep drop |
+| `shadow-card` | shadow: panels (`--ad-shadow` aliases it) | highlight + soft cool drop | highlight + deep drop |
 | `shadow-card-hover` | shadow: interactive panel lift | + azure-deep tint | + azure tint |
 | `shadow-pop` | shadow: menus, popovers, toasts | soft cool | highlight + deep |
 | `shadow-modal` | shadow: dialogs | soft cool, large | highlight + very deep |
@@ -253,104 +253,111 @@ uses ordinary dark tokens (and band-only constants are `--adh-*`, §18.5).
 | `sb-scrollbar`, `sb-field-*` | nav scrollbar; sidebar sign-in form | daylight | original dark |
 | `sb-banner-*` | amber customer-view banner, View-as "ON", preview picker (`cvp--dark`) | `#fff6e5` bg, `#92400e` text | amber 12 % bg, `#f59e0b` text |
 
-The dark sidebar keeps today's background, border and accents exactly; only
-label colours that failed AA were lifted (rows `#64748b→#74839b`, headers
-`#475569→#6e7d95`, Coming Soon `#3f4b5e→#56647b`, footer meta
-`#334155→#6e7d95`).
+The dark sidebar's row, header, Coming Soon and footer-meta label colours are lighter than the rest of its original palette on purpose: they are the values that pass AA (`#74839b`, `#6e7d95`, `#56647b`, `#6e7d95`). Do not darken them.
 
 ### 18.3 Rules for page authors
 
-1. **No colour literals** — no `#hex`, `rgb()/rgba()`, `hsl()` or Tailwind
-   palette colours in page CSS or TSX. Use `--t-*` tokens (CSS) or `T.*`,
-   `TONE.*`, `CHART.*`, `tMix()` (TSX, from `styles/theme.ts`).
-2. **Page-scoped tokens are allowed** in page CSS (`--ad-*`, `--vm-*`… —
-   the full list is §18.5) but must resolve in BOTH themes. Prefer aliasing
-   a theme token (`--ad-slate: var(--t-text-faint);`). If a page truly
-   needs its own colour, its LIGHT value may be a literal (the old daylight
-   value, kept for pixel parity) and its DARK value must point at a token.
-   Preferred shape — the one `--dl-*`, `--cq-*`, `--ts-*`, `--rpt-*`,
-   `--ladder-*`, `--ad-*` and `--rcfd-*` use:
-   ```css
-   :root,
-   [data-force-theme='light'] { --x-ring: #c3d0e4; }          /* light value */
-   :root[data-theme='dark'],
-   [data-force-theme='dark']  { --x-ring: var(--t-line-strong); }
-   ```
-   Declared on `:root`, the token also reaches portals and modals that sit
-   outside the page scope, and it follows a `data-force-theme` pin. The
-   shorter scope-keyed form (`.x-scope { … }` + `:root[data-theme='dark']
-   .x-scope { … }`, used by `--vm-*` and `--dlx-*`) is fine for content that
-   is never pinned — it does NOT follow `data-force-theme` (§18.7).
-   A colour more than one page needs belongs in `styles/theme.css` (or the
-   `--dl-*` palette) — add it to BOTH blocks, to `THEME_TOKENS` in
-   `styles/theme.ts` when it is a `--t-*` token, and to the tables here;
-   `node scripts/check-theme-tokens.mjs` must pass.
-3. **`--rcf-*` still works** — `.rcf-scope`/`.dl-scope` declare them as
-   aliases (`--rcf-ink` → `--t-text`, `--rcf-card` → `--t-surface`,
-   `--rcf-azure` → `--t-accent`, `--rcf-azure-deep` → `--t-accent-text`,
-   …), so those uses flip already. Prefer `--t-*` in new code.
-   **`--rcf-azure-deep` is now accent TEXT** (azure-bright on dark): a fill
-   that carries white text must use `--t-accent-hover` instead.
-4. **Status colours:** `--t-{ok,warn,danger,info,neutral}-{fg,bg,border,solid}`
-   (TS `TONE`). A pill = `fg` on `bg` with a `border`; a dot/bar = `solid`.
-   Grade logic stays in `quality.ts`; only its colour constants move to
-   tokens (keep its hex for the PDF — rule 8).
-5. **Charts and SVG:** series from `CHART.*` / `--t-chart-*`; gridlines,
-   axes, labels, hover band and tooltip from the chart tokens. **Paint SVG
-   through `style`** (`<rect style={{ fill: CHART.primary }} />`) or
-   `currentColor` — not the `fill=`/`stroke=` attributes, which do not
-   reliably resolve `var()`. Never dim a series below 3:1 against the panel.
-6. **Modals, portals, overlays:** tokens live on `<html>`, so a portal needs
-   no scope class for colour. Backdrop `--t-scrim`; panel
-   `--t-surface-raised` + 1px `--t-line` + `--t-shadow-modal`; optional
-   `--t-keyline` on the top edge. (A portal root may still carry
-   `.rcf-scope`/`.dl-scope` for the daylight *primitives*' class rules.)
-7. **Images and logos:** use transparent assets (`/crag-mark.*` — never the
-   dark-square `/crag.png` on a surface). Raster art that only works on one
-   ground needs a theme-aware swap or a token-coloured plate behind it.
-   Inline SVG icons use `currentColor`.
-8. **The Reporting PDF stays light** — `ReportPdfDocument` (@react-pdf) is
-   print: it keeps its own hex palette (`INK`, `LINE`… in the file) and the
-   print twins `GRADE_TONE_PRINT` (`reportFormat.ts`) / `QUALITY_PRINT_HEX`
-   (`quality.ts`); `styles/brand.ts` hex is the same kind of constant.
-   Never feed it `var()` strings (react-pdf can't resolve them). Same for
-   anything rendered to a file or `<canvas>` — resolve with
-   `useResolvedToken()` / `readToken()` first.
-9. **Focus rings:** `outline: 2px solid var(--t-focus); outline-offset: 2px`
-   (the global `:focus-visible` already does this); fields add
-   `box-shadow: var(--t-focus-halo)`. Never remove a ring without a visible
-   replacement.
-10. **Contrast targets:** WCAG AA — 4.5:1 for body/label text, 3:1 for large
-    text, UI component boundaries, icons and chart marks — in BOTH themes.
-    Measured on `surface`: light text/soft/dim 18.0/7.4/5.1, dark
-    16.6/11.9/7.5; accent-text 5.4 (L) / 5.9 (D); status fg ≥ 5.0 (L) /
-    ≥ 6.5 (D). Known, kept-as-is light values: `text-faint` 2.9:1 and
-    `field-placeholder` 2.4:1 (decorative/hint only — never the only carrier
-    of information), light ok/warn pills 4.4–4.5:1 (keep pill text ≥ 600),
-    light `chart-neutral` 1.6:1 (the de-emphasised "missed" series — pair it
-    with a legend + value labels).
-11. **Fonts are not theme-dependent**; neither is layout. Don't fork
-    markup per theme — a component reads `useTheme()` only for things CSS
-    can't express (e.g. which icon a toggle shows).
-12. **Elevation recipe (dark = the landing's panels):** canvas
-    `--t-canvas-bg` → panel `background: var(--t-panel-bg); border: 1px
-    solid var(--t-line); box-shadow: var(--t-shadow-card)` → hover
-    `border-color: var(--t-accent-border); box-shadow:
-    var(--t-shadow-card-hover)` → raised `--t-surface-raised` +
-    `--t-shadow-pop`. Primary actions use the `--brand-btn-*` recipe (same in
-    both themes); add `var(--t-glow)` for the dark bloom.
+Each rule: the rule, why, and where it is enforced or shown. "The literal scan" is `node scripts/check-theme-tokens.mjs --literals <files>`; "the sync check" is the same script with no arguments. Neither runs in CI.
 
-**Decisions already made in the foundation** (do not undo them):
-- Tailwind `@theme` `--color-*` / `--shadow*` are now `@theme inline`
-  aliases of `--t-*` (`bg-surface`, `text-muted`… flip with the theme;
-  nothing in `src/` uses them). Don't add hex there.
-- The old `glass-*` classes (`.glass-surface`, `.glass-hover`,
-  `.glass-header`, `.glass-row-hover`), `.form-control` and `.toggle` are
-  theme panels/fields now (landing panel recipe, no backdrop blur).
-- `styles/brand.ts` hex (`BRAND_*`, `brandAzureAlpha`, `CHART_SERIES`) is
-  print/theme-less only; screen code uses `T` / `tMix` / `CHART`.
-- The global `input[type=date…] { color-scheme: dark }` rule is gone —
-  date pickers follow `<html>`'s color-scheme.
+1. **No colour literals in page CSS or TSX.**
+   - No `#hex`, `rgb()` / `rgba()`, `hsl()` or Tailwind palette colours. Use `--t-*` tokens in CSS, and `T.*`, `TONE.*`, `CHART.*`, `tMix()` from `src/styles/theme.ts` in TSX.
+   - Why: a literal cannot follow the theme.
+   - Enforced by: the literal scan. Allowed exceptions: §18.8.
+
+2. **A page-scoped token must resolve in BOTH themes.**
+   - Page tokens (`--ad-*`, `--vm-*`…; full list in §18.5) are allowed in page CSS.
+   - Prefer aliasing a theme token (`--ad-slate: var(--t-text-faint);`).
+   - If a page truly needs its own colour, its LIGHT value may be a literal (the daylight value, kept for pixel parity) and its DARK value must point at a token.
+   - Preferred shape, used by `--dl-*`, `--cq-*`, `--ts-*`, `--rpt-*`, `--ladder-*`, `--ad-*` and `--rcfd-*`:
+     ```css
+     :root,
+     [data-force-theme='light'] { --x-ring: #c3d0e4; }          /* light value */
+     :root[data-theme='dark'],
+     [data-force-theme='dark']  { --x-ring: var(--t-line-strong); }
+     ```
+   - Why this shape: declared on `:root`, the token also reaches portals and modals outside the page scope, and it follows a `data-force-theme` pin.
+   - The shorter scope-keyed form (`.x-scope { … }` + `:root[data-theme='dark'] .x-scope { … }`, used by `--vm-*` and `--dlx-*`) is fine only for content that is never pinned. It does NOT follow `data-force-theme` (§18.7).
+   - A colour more than one page needs belongs in `src/styles/theme.css` (or the `--dl-*` palette in `src/index.css`). Add it to BOTH blocks, to `THEME_TOKENS` in `src/styles/theme.ts` when it is a `--t-*` token, and to the tables in §18.2.
+   - Enforced by: the sync check (for `--t-*` tokens only).
+
+3. **`--rcf-*` aliases still work; prefer `--t-*` in new code.**
+   - `.rcf-scope` / `.dl-scope` declare them as aliases: `--rcf-ink` → `--t-text`, `--rcf-card` → `--t-surface`, `--rcf-azure` → `--t-accent`, `--rcf-azure-deep` → `--t-accent-text`, …
+   - **`--rcf-azure-deep` is accent TEXT** (azure-bright on dark). A fill that carries white text must use `--t-accent-hover` instead.
+   - Why: on dark, azure-bright under white text fails contrast.
+   - Where: the alias block in `src/index.css`.
+
+4. **Status colours come from the status tokens.**
+   - `--t-{ok,warn,danger,info,neutral}-{fg,bg,border,solid}`; in TS `TONE`. A pill = `fg` on `bg` with a `border`. A dot or bar = `solid`.
+   - Grade logic stays in `pages/calls/quality.ts`; only its colour constants are tokens. Its hex twin `QUALITY_PRINT_HEX` is for the PDF (rule 8).
+   - Why: one meaning per colour in both themes.
+
+5. **Charts and SVG paint through `style` or `currentColor`.**
+   - Series from `CHART.*` / `--t-chart-*`. Gridlines, axes, labels, hover band and tooltip from the chart tokens.
+   - Write `<rect style={{ fill: CHART.primary }} />`, not the `fill=` / `stroke=` attributes.
+   - Never dim a series below 3:1 against the panel.
+   - Why: the SVG attributes do not reliably resolve `var()`.
+   - Examples: `pages/reporting/CallsTrendChart.tsx`, `flow/canvas/edges.tsx`, `components/sip-ladder/`.
+
+6. **Modals, portals and overlays need no scope class for colour.**
+   - Backdrop `--t-scrim`. Panel `--t-surface-raised` + 1px `--t-line` + `--t-shadow-modal`. Optional `--t-keyline` on the top edge.
+   - A portal root may still carry `.rcf-scope` / `.dl-scope` for the daylight primitives' class rules.
+   - Why: the tokens live on `<html>`, so a portal inherits them.
+   - Example: `pages/voicemail/VmDialog.tsx`.
+
+7. **Images and logos work on both grounds.**
+   - Use transparent assets (`public/crag-mark.*`). Never the dark-square `public/crag.png` on a surface.
+   - Raster art that only works on one ground needs a theme-aware swap or a token-coloured plate behind it.
+   - Inline SVG icons use `currentColor`.
+
+8. **The Reporting PDF stays light and takes hex, never `var()`.**
+   - `pages/reporting/ReportPdfDocument.tsx` (@react-pdf) is print. It keeps its own hex palette (`INK`, `LINE`… in the file) and the print twins `GRADE_TONE_PRINT` (`pages/reporting/reportFormat.ts`) and `QUALITY_PRINT_HEX` (`pages/calls/quality.ts`). `src/styles/brand.ts` hex is the same kind of constant.
+   - The same goes for anything rendered to a file or a `<canvas>`: resolve the colour first with `useResolvedToken()` / `readToken()`.
+   - Why: react-pdf and canvas cannot resolve custom properties.
+
+9. **Never remove a focus ring without a visible replacement.**
+   - The ring: `outline: 2px solid var(--t-focus); outline-offset: 2px`. The global `:focus-visible` rule already does this. Fields add `box-shadow: var(--t-focus-halo)`.
+
+10. **Contrast target: WCAG AA in BOTH themes.**
+    - 4.5:1 for body and label text. 3:1 for large text, UI component boundaries, icons and chart marks.
+    - No script in the repo computes contrast. The figures below were recomputed on 2026-12-22 from the values in `src/styles/theme.css`, with the WCAG relative-luminance formula, against `surface` (`#ffffff` light, `#0f1727` dark):
+
+      | Token | Light | Dark |
+      |---|---|---|
+      | `text` / `text-soft` / `text-dim` | 18.0 / 7.4 / 5.1 | 16.6 / 11.9 / 7.4 |
+      | `accent-text` | 5.4 | 5.9 |
+      | status `fg` (lowest of the five) | 5.0 | 6.5 |
+
+    - Known light values below target, kept on purpose:
+
+      | Token | Light ratio | Rule that goes with it |
+      |---|---|---|
+      | `text-faint` | 2.9 | Decorative or disabled only. Never the only carrier of information |
+      | `field-placeholder` | 2.4 | Hint only. Never the only carrier of information |
+      | `chart-neutral` | 1.6 | The de-emphasised "missed" series. Pair it with a legend and value labels |
+
+    - Light ok / warn pills (status `fg` on its translucent `bg`) sit at about the 4.5:1 line: keep pill text at weight ≥ 600. That ratio was not recomputed here, because it depends on the surface under the translucent fill.
+
+11. **Fonts and layout are not theme-dependent.**
+    - Do not fork markup per theme. A component reads `useTheme()` only for what CSS cannot express, such as which icon a toggle shows.
+
+12. **Elevation recipe** (dark = the landing's panels).
+
+    | Level | Recipe |
+    |---|---|
+    | Canvas | `--t-canvas-bg` |
+    | Panel | `background: var(--t-panel-bg); border: 1px solid var(--t-line); box-shadow: var(--t-shadow-card)` |
+    | Panel hover | `border-color: var(--t-accent-border); box-shadow: var(--t-shadow-card-hover)` |
+    | Raised | `--t-surface-raised` + `--t-shadow-pop` |
+    | Primary action | The `--brand-btn-*` recipe (same in both themes); add `var(--t-glow)` for the dark bloom |
+
+**Foundation decisions that still bind**
+
+| Area | State | Rule |
+|---|---|---|
+| Tailwind `@theme` `--color-*` / `--shadow*` | `@theme inline` aliases of `--t-*` (`bg-surface`, `text-muted`… flip with the theme). Nothing in `src/` uses them | Do not add hex there |
+| `glass-*` classes (`.glass-surface`, `.glass-hover`, `.glass-header`, `.glass-row-hover`), `.form-control`, `.toggle` | Theme panels and fields (landing panel recipe, no backdrop blur) | |
+| `src/styles/brand.ts` hex (`BRAND_*`, `brandAzureAlpha`, `CHART_SERIES`) | Print / theme-less only | Screen code uses `T` / `tMix` / `CHART` |
+| Date inputs | Follow `<html>`'s color-scheme | Do not add a global `color-scheme` rule for them |
 
 ### 18.4 Checklists
 
@@ -506,7 +513,7 @@ only these kinds (anything else is a bug):
 | Date | Change |
 |---|---|
 | 2026-10-24 | Theme foundation: tokens, toggle, themed sidebar and shell. `glass-*`, `.form-control`, `.toggle` became theme panels and fields; Tailwind `@theme` colours became aliases of `--t-*`; the global `color-scheme: dark` rule for date inputs was removed. |
-| 2026-10-24/25 | Every signed-in page converted to tokens; the page palettes of §18.5 built. Dark sidebar labels that failed AA were lifted. |
+| 2026-10-24/25 | Every signed-in page converted to tokens; the page palettes of §18.5 built. Dark sidebar labels that failed AA were lifted: rows `#64748b→#74839b`, headers `#475569→#6e7d95`, Coming Soon `#3f4b5e→#56647b`, footer meta `#334155→#6e7d95`. `--rcf-azure-deep` became accent text (azure-bright on dark). |
 | 2026-10-25 | `--ivr-*` palette added with the IVR builder. |
 | 2026-10-27 | `--ui-select-*` added with the themed `Select`. |
-| 2026-12-22 | Moved here from `docker/ui/CLAUDE.md`; §15 and §18.1 restructured as tables. |
+| 2026-12-22 | Moved here from `docker/ui/CLAUDE.md`; §15, §18.1 and §18.3 restructured. §18.2 values verified against `theme.css`; rule 10 ratios recomputed (dark `text-dim` 7.5 → 7.4). |

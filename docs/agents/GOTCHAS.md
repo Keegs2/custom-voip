@@ -13,7 +13,8 @@ Read the rows for the area you are about to touch.
 | API and database | 3, 11, 12, 16 |
 | UI | 4 |
 | Homer / ClickHouse | 18 |
-| Deploying | 13, 14, 15, 16, 18 |
+| Deploying | 13, 14, 15, 16, 18, 19 |
+| STIR/SHAKEN signing | 15, 19 |
 
 ## The list
 
@@ -37,6 +38,28 @@ Read the rows for the area you are about to touch.
 | 16 | A migration is missing, or re-applying an old one silently reverts a newer view or function. | Migrations are applied by hand after the first initdb. Before any deploy run `sudo -u postgres psql -d voip -f /opt/revup/scripts/db/check_migrations.sql`. Details and the re-apply hazards are below. |
 | 17 | Dashboards miss a node. | FS-1 VMs report `freeswitch_node` as `<zone>-fs-1` (`FS_NODE_ID` in `.env`; `east-fs-1` on `fs-media-v2`), FS-2 as `<zone>-fs-2`. Dashboards match old and new names. Carrier B-leg CDR rows still say `<zone>-fs` (known follow-up). |
 | 18 | SIP capture stops (ClickHouse insert errors, Code 60). | The Homer number index is ClickHouse DDL applied by hand. On rollback, drop the materialized view first, alone, and verify it is gone before dropping its target table. Details are below. |
+| 19 | The STIR certificate endpoint, or the whole services stack, is deleted by one flag. | **Never pass `--remove-orphans` to any `docker compose` command on any VM.** Details are below. |
+
+## Gotcha 19 in detail: `--remove-orphans`
+
+This is the one Docker flag that is never used on this platform.
+
+| Where | Command shape | What it destroys |
+|---|---|---|
+| Services VM | `docker compose -f docker-compose.services.yml up -d --remove-orphans` | The `x5u` Caddy container. That container serves our public STIR/SHAKEN certificate. Without it other carriers cannot fetch the certificate, and every call we sign fails verification on their side. |
+| Services VM | `docker compose -f docker-compose.x5u.yml up -d --remove-orphans` | The entire services stack: API, portal, Homer, metrics. |
+| Any VM | any `up --remove-orphans` that names only some of the compose files running there | Every container of the project that is not defined in the files you named. On an SBC that can be the sidecars (`vmagent`, `node-exporter`, `carrier-monitor`). |
+
+Why it happens:
+
+- `docker-compose.x5u.yml` and `docker-compose.services.yml` are separate files that share one Compose project (the directory name). Each sees the other's containers as "orphans".
+- Compose prints an orphan warning on every `up`. The warning is harmless. Ignore it.
+- `--remove-orphans` turns that warning into a deletion.
+- Reproduced on 2026-12-22 with throwaway containers: each file's `up --remove-orphans` removed the other file's containers, in both directions.
+
+Related: never run `docker compose down -v` or `docker volume rm` against the x5u volumes. They hold the Let's Encrypt certificate, and re-issuing it repeatedly hits rate limits.
+
+The second way to stop signing is Gotcha 15: recreating Kamailio without its key overlay. Exact safe commands are in `docs/agents/DEPLOY.md`.
 
 ## Gotcha 16 in detail: migrations
 

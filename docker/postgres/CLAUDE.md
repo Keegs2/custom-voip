@@ -90,7 +90,7 @@ Local dev differences, from the files:
 - **The image tag is not pinned** (`timescale/timescaledb:latest-pg16`). Production's TimescaleDB version is recorded as 2.26.3 (source: `PRODUCTION_ARCHITECTURE.md` §8; not checkable from this repo).
 - `init/01_extensions.sql` sets small memory limits with `ALTER SYSTEM` (for Docker Desktop). They are not production settings.
 - `init/` is both copied into the image and bind-mounted read-only by `docker-compose.yml:27`. The bind mount wins, so editing a file needs no image rebuild, only an empty volume.
-- **Known problem on a fresh local volume:** `init/11a_schema_did_assignment.sql` runs `ALTER TABLE extensions`, and no file on this branch creates `extensions`. See the `11a` row below.
+- A fresh local volume applies every file in `init/` through 65 (run 2026-12-22). `init/11a_schema_did_assignment.sql` targets the UCaaS `extensions` table, which exists only on the `unified` branch; it is guarded and does nothing here.
 
 ## Migration process
 
@@ -206,7 +206,7 @@ One row per file; each has a section below. Two tests read these rows (`tests/te
 | `07_cps_tiers.sql` | `cps_tiers`, `cps_usage_log`, `cps_tier_changes` (audit), `call_path_packages`, view `customer_tiers`. Triggers assign a default tier and log tier changes. Carries the final prices of `28`/`29` for fresh installs. |
 | `08_carrier_gateways.sql` | `carrier_gateways` (display metadata for the carrier cards). Seeds Bandwidth Dallas and LA. Nothing on the call path reads it (`46` header). |
 | `09_schema_users.sql` | `users` for JWT login. Seeds a platform admin with a well-known dev password: local use only. |
-| `11a_schema_did_assignment.sql` | UCaaS DID-to-extension mapping. **Broken on this branch:** it runs `ALTER TABLE extensions`, and `extensions` is created by `10_schema_ucaas.sql`, which exists only on the `Full-System` branch. The image's init runner stops on the first SQL error, so a fresh local volume is expected to stop here (not run during this docs pass; see `docs/agents/LOCAL_DEV.md`). |
+| `11a_schema_did_assignment.sql` | UCaaS DID-to-extension mapping. Guarded: a no-op on this branch, where no `extensions` table exists (it belongs to `unified`). Before 2026-12-22 the bare `ALTER TABLE` stopped a fresh initdb at this file. |
 | `14_granite_accounts.sql` | Seed: the Granite Telephony customer, its users, and RCF DID +16174544217 → +17744045256. |
 | `16_cdr_detail_columns.sql` | Idempotent `ALTER` adding SIP detail columns to `cdrs`. |
 | `17_did_inventory.sql` | `did_inventory`: every DID and its assignment. Inventory only; routing never reads it (`22` header). |

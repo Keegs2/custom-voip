@@ -46,7 +46,7 @@ This is section §8.15 of `docker/kamailio/CLAUDE.md`. Code comments and other g
 | What still has to be proved on the real path | [Unverified](#unverified-in-the-lab-prove-in-the-zone-before-turn-up) |
 | Dispatcher group 13 | `docker/kamailio/CLAUDE.md` §5 |
 
-Source-line citations into Kamailio source in this file are carried over from the original text and were **not re-checked on 2026-12-22**.
+Checked against this repo on 2026-12-22: the entrypoint validation and forced-off rules, the listen/alias lines, the Step 1b guard and its 503, the `$fs` pins, `route[VZ_TCP_EGRESS]` call sites, the `reply_route` guard, and the MTU routes. Source-line citations into upstream Kamailio source are carried over from the original text and were **not re-checked** (that source is not in this repo).
 
 ## 8.15 Verizon mode — SIP Gateway (2-Way) + ATF-IP over self-built IPsec (`VERIZON_*`, default off)
 

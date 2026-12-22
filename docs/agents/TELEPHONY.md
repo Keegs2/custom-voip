@@ -163,7 +163,7 @@ fsn=1|2  which FreeSWITCH owns the call (added when the zone has FS-2)
 
 - Because the port and the FreeSWITCH node are in the request itself, **either SBC can route any carrier in-dialog request with no dialog state**. This is what lets established calls survive an SBC flip.
 - Requirements on the SBC: `alias=` for the inner address, and `SBC_INTERNAL_IP` / `SBC_SIGNALING_VIP` set per SBC.
-- Full analysis, the failed earlier designs and the live test matrix: `docker/kamailio/CLAUDE.md` §8.7 and §8.10.
+- The presets: `docker/kamailio/CLAUDE.md` §8.7. Full analysis, the failed earlier designs and the live test matrix: `docker/kamailio/docs/INDIALOG.md` (§8.10 of the Kamailio guide).
 
 ## SBC and carrier failover
 
@@ -411,7 +411,7 @@ LIVE in all zones since 2026-08-27. Runbook: `docs/SBC_ACTIVE_STANDBY_RUNBOOK.md
 - **Peer reply hand-off (optional, default off):** a carrier reply that lands on the SBC without the transaction is handed to the peer. It removes the duplicate ring after a failback.
 - **Side effects of one active SBC:** dedup is deterministic across carrier edges; CPS and pike counters see the full zone load; dialog gauges are accurate on the active SBC.
 
-Detail: `docker/kamailio/CLAUDE.md` §3.3, §3.4, §8.11, §8.12. Alerting: `infra/monitoring/sbc_failover.tf`.
+Detail: `docker/kamailio/CLAUDE.md` §3.3, §3.4; `docker/kamailio/docs/INDIALOG.md` (§8.11, §8.12 of the Kamailio guide). Alerting: `infra/monitoring/sbc_failover.tf`.
 
 ## FreeSWITCH media HA
 

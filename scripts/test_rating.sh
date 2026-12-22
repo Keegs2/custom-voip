@@ -1,4 +1,10 @@
 #!/bin/bash
+# ==========================================================================
+# OBSOLETE (marked 2026-12-22) - DO NOT RUN; it no longer works.
+# Why: it calls the API without an Authorization header. The endpoints it uses
+# now require a login, so every request is rejected.
+# Use instead: docs/agents/TESTING.md - `python3 -m pytest tests -q -rs`.
+# ==========================================================================
 # Test Call Rating System
 #
 # Tests:

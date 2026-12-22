@@ -25,7 +25,7 @@ Every document in this repository outside the per-directory guides, with what it
 **Rules**
 
 - Code and migrations win over any document. If a document disagrees with `docker/postgres/init/`, the compose files or the source, the document is wrong.
-- Many delivered plans still say "NOT built" in their own header. The status in this index was checked against the code; the entry says "header stale" where they differ.
+- Every plan and design document opens with a `> **Status (2026-12-22):** ...` line checked against the code. Older status lines further down a document are its design-time state; the top line wins.
 - A maintenance record is pinned to one commit. Use `docs/agents/DEPLOY.md` for how to deploy today.
 - When you add, finish or retire a document, update its line here in the same PR.
 
@@ -78,7 +78,7 @@ Every document in this repository outside the per-directory guides, with what it
 | File | What it is | Status |
 |---|---|---|
 | `PRODUCTION_ARCHITECTURE.md` | Master reference for the live platform: inventory, per-layer design, carriers, data, drift register (§12). | current; last verified against production 2026-09-04, edited 2026-11-03 |
-| `docs/ONNET_ROUTING_DESIGN.md` | Design of on-net (internal) routing through the `number_routing` view. | delivered (migrations 22/23). Header still says "APPROVED for build" (2026-07-26): stale |
+| `docs/ONNET_ROUTING_DESIGN.md` | Design of on-net (internal) routing through the `number_routing` view. | delivered (migrations 22/23) |
 | `docs/VOICEMAIL_OUTAGE_RESILIENCE.md` | Design and threat model for voicemail surviving an East outage (sealed spool, `vm-forwarder`). | delivered; built 2026-10-25 (migration 58) |
 | `docs/SERVICES_VM_32GB_TUNING.md` | Memory budget and tuning for the 32 GB services VM. | delivered 2026-09-01; still the reference for the limits in `docker-compose.services.yml` |
 | `docs/LOCAL_RCF_TESTING.md` | Local RCF test with softphones against `docker-compose.yml`. | current per the doc itself; body dates from the initial commit, last touched 2026-11-03. Not re-tested in this pass |
@@ -121,21 +121,21 @@ Each is pinned to one commit and one window. Do not reuse the commands without r
 | File | What it is | Status |
 |---|---|---|
 | `GCP_DEPLOYMENT_PLAN.md` | Multi-zone GCP architecture and zone bring-up procedure. | delivered (3 zones LIVE 2026-07-23); partly historical per its own header of 2026-10-24 |
-| `docs/NATIONWIDE_PRODUCTION_ROLLOUT_PLAN.md` | Phased rollout from one zone to three with HA/DR. | in progress. Header (2026-07-23) is stale: Phase 6 media HA was delivered 2026-08-31. Open: Phase 4 DR testing, Phase 5 IaC import, Phase 7 gate |
+| `docs/NATIONWIDE_PRODUCTION_ROLLOUT_PLAN.md` | Phased rollout from one zone to three with HA/DR. | partly delivered: Phases 0–3 (2026-07-23) and Phase 6 media HA (2026-08-31) done. Open: Phase 4 DR testing, Phase 5 IaC import, Phase 7 gate |
 | `infra/OPENTOFU_PLAN.md` | Blueprint for bringing the fleet under OpenTofu and Ansible; §18/§19 describe the SBC and FS pairs. | in progress: live roots are `infra/monitoring`, `infra/backups`, `infra/voicemail`. Fleet import and Ansible not built. Last changed 2026-11-03 |
 | `infra/INFRASTRUCTURE_PLAN.md` | Early short version of the OpenTofu + Ansible plan. | superseded by `infra/OPENTOFU_PLAN.md`; the directory layout it describes does not exist. 2026-07-28 |
-| `infra/WEST_ZONE_BUILDOUT.md` | Step record of the West zone build with the import map. | delivered (West LIVE 2026-07-23). Its checklist stopped at 2026-06-10 and still shows steps 5 and 7–10 pending: stale |
-| `docs/OBSERVABILITY_METRICS_PLAN.md` | Design of the metrics plane (VictoriaMetrics + per-zone vmagent). | delivered (`docker/vmagent/`, `docker/vmalert/rules/`). Header still says "NOT built": stale. Use `docs/agents/OBSERVABILITY.md` |
+| `infra/WEST_ZONE_BUILDOUT.md` | Step record of the West zone build with the import map. | historical record (West LIVE 2026-07-23). Its checklist stopped at 2026-06-10; the Geo LB steps were never done. Do not run its commands |
+| `docs/OBSERVABILITY_METRICS_PLAN.md` | Design of the metrics plane (VictoriaMetrics + per-zone vmagent). | delivered (`docker/vmagent/`, `docker/vmalert/rules/`). Use `docs/agents/OBSERVABILITY.md` |
 | `docs/STIR_SHAKEN_IMPLEMENTATION_PLAN.md` | Plan for signing and verifying at Kamailio. | in progress: signing LIVE; own-crypto verify dark, canary pending. Status block dated 2026-08-19 |
 | `docs/STIR_X5U_HOSTING_PLAN.md` | Hosting the public STIR certificate. | delivered with a changed approach (2026-08-05): Caddy on the services VM, not a public bucket. The bucket URLs in the body are obsolete; see `infra/stir/README-x5u.md` |
-| `docs/CDR_BILLING_REMEDIATION_PLAN.md` | Plan to make ring time unbillable and split CDR legs. | delivered 2026-09-23 through `docs/CDR_LEG_SPLIT_CONTRACT.md`. Header still says "NOT executed": stale |
+| `docs/CDR_BILLING_REMEDIATION_PLAN.md` | Plan to make ring time unbillable and split CDR legs. | delivered 2026-09-23 through `docs/CDR_LEG_SPLIT_CONTRACT.md` |
 | `docs/CUSTOMER_NUMBERS_HOLISTIC_PLAN.md` | Plan for one product-agnostic list of a customer's numbers. | delivered 2026-10-23 (#152, `docker/api/src/services/customer_numbers.py`, migration 57) |
 | `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md` | Plan of record for encrypted voicemail v1, decisions D1–D8. | delivered; merged 2026-10-23 |
 | `ENCRYPTED_VOICEMAIL_PLAN.md` | First voicemail plan (HSM keys). | superseded 2026-10-20 by `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md` |
-| `docs/VISUAL_VOICEMAIL_PORT_PLAN.md` | Survey for porting voicemail from the `unified` branch. | superseded 2026-10-20 by `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md`. Header still says "NOT started": stale |
-| `docs/VOICEMAIL_TRANSCRIPTION_PLAN.md` | Design of transcription v1.1. | delivered 2026-10-23 (#151, migration 56). Header still says "Nothing is built yet": stale |
-| `docs/IVR_PRODUCT_PLAN.md` | Plan of record for Visual IVR, decisions D1–D11. | delivered; built 2026-10-25 (migrations 59/60). Header still says "build is in progress": stale. Pricing and the owner's live test are open per the root guide |
-| `docs/VERIZON_IPSEC_TRUNKS_PLAN.md` | Design, as-built inventory (§4.1) and remaining steps for Verizon trunks over IPsec. | in progress: gateways and repo side built 2026-10-30 (migration 62, `infra/vz-ipsec/`, `infra/vz-ipsec-gcp/`), all dark. Header still says "Nothing built": stale |
+| `docs/VISUAL_VOICEMAIL_PORT_PLAN.md` | Survey for porting voicemail from the `unified` branch. | superseded 2026-10-20 by `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md` |
+| `docs/VOICEMAIL_TRANSCRIPTION_PLAN.md` | Design of transcription v1.1. | delivered 2026-10-23 (#151, migration 56) |
+| `docs/IVR_PRODUCT_PLAN.md` | Plan of record for Visual IVR, decisions D1–D11. | delivered; built 2026-10-25 (migrations 59/60). Pricing and the owner's live test are open per the root guide |
+| `docs/VERIZON_IPSEC_TRUNKS_PLAN.md` | Design, as-built inventory (§4.1) and remaining steps for Verizon trunks over IPsec. | partly delivered: gateways and repo side built 2026-10-30 (migration 62, `infra/vz-ipsec/`, `infra/vz-ipsec-gcp/`), all dark. Tunnels, routes and traffic are still to do |
 | `docs/UCAAS_PLAN.md` | Plan for WebRTC, conferencing, chat. | parked for this branch; not on `RCF-V1`. 2026-04-10 |
 
 ## 7. Other files
@@ -145,12 +145,20 @@ Each is pinned to one commit and one window. Do not reuse the commands without r
 | `MVP_Voice_Platform_Full_Spec.docx` (root) | The original MVP specification. Historical; not Markdown and not maintained. |
 | `infra/*/README.md`, `scripts/backup/README.md`, `secrets/README.md` | Component READMEs. Indexed from `infra/CLAUDE.md` and `scripts/CLAUDE.md`. |
 
+## For people
+
+| File | What it is |
+|---|---|
+| `README.md` | The platform for a human engineer. |
+| `CONTRIBUTING.md` | First day: clone, run, test, make a change, what never to do. |
+
 ## Component deep references
 
 Long sections split out of a directory guide. Start from the directory's `CLAUDE.md`; its numbered stubs link here.
 
 | File | Holds |
 |---|---|
+| `docker/kamailio/docs/INDIALOG.md` | Carrier-side in-dialog routing, post-failover teardown, peer reply hand-off (Kamailio guide §8.10, §8.11, §8.12) |
 | `docker/kamailio/docs/STIR.md` | STIR/SHAKEN Identity handling and the `X-Stir-Outcome` hand-back (Kamailio guide §8.13, §8.14) |
 | `docker/kamailio/docs/VERIZON.md` | Verizon mode (Kamailio guide §8.15). Dark. |
 | `docker/ui/docs/PAGES.md` | Per-page reference, product scope, Voicemail and Visual IVR pages (portal guide §7, §12, §16, §17, §19) |

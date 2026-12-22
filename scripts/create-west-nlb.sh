@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
+# ==========================================================================
+# OBSOLETE (marked 2026-12-22) - DO NOT RUN.
+# Why: one-off from the 2026-06 West build. It runs gcloud against the SHARED
+# GCP project and creates a TCP :5060 health check (west-sbc-health-check). The
+# live West load balancer already exists and was changed on 2026-08-26 to an
+# HTTP :8080 /healthz check (west-sbc-healthz-hc) with failover backends.
+# Re-running would create stray resources beside the live ones.
+# Use instead: docs/agents/GCP.md (what exists) and infra/OPENTOFU_PLAN.md s18
+# (how the HA load balancers were built). Only the owner runs gcloud.
+# ==========================================================================
 # Create the West (us-west1) regional external passthrough NLB — mirrors East's
 # sbc-health-check / sbc-group / sbc-backend / sbc-vip-{udp,tcp}.
 #

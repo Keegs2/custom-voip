@@ -133,7 +133,7 @@ Working directory `docker/ui/app`, Node 20 with the npm cache keyed on `package-
 1. `npm ci`
 2. `npm run build` (`tsc -b && vite build`, the same command the Docker image build runs). An unused import fails it.
 
-`npm run lint` is not in CI: it fails on existing code (19 errors as of 2026-10-21, per the root guide; not re-counted in this pass).
+`npm run lint` is not in CI: it fails on existing code (13 errors as of 2026-12-22, none in code a live page renders; the breakdown is in `docker/ui/CLAUDE.md` §21, per the root guide; not re-counted in this pass).
 
 ## CI security rules
 

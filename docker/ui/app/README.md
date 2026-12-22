@@ -2,7 +2,7 @@
 
 The React single-page app behind the customer and staff portal. Vite builds it; the nginx image in `docker/ui/` serves it and proxies `/api/` to the API.
 
-The full guide is [`docker/ui/CLAUDE.md`](../CLAUDE.md). Start there before changing code.
+The guide is [`docker/ui/CLAUDE.md`](../CLAUDE.md): rules, routes, roles and how to add a page. Start there before changing code. The deep reference is in [`docker/ui/docs/`](../docs/): `PAGES.md` (every page), `COMPONENTS.md` (Sidebar, `Select`, pickers), `THEMING.md` (colour tokens), `LAYOUT.md` (layout kit), `DATA.md` (API client, state, types).
 
 ## Stack
 
@@ -14,15 +14,15 @@ Run from this directory.
 
 ```bash
 npm ci                                                   # install exactly package-lock.json
-VITE_API_PROXY_TARGET=http://localhost:8088 npm run dev  # dev server on http://localhost:5173, against the compose API
+npm run dev                                              # dev server on http://localhost:5173, against the compose API on :8088
 npm run build                                            # type-check and bundle (tsc -b && vite build)
-npm run lint                                             # ESLint (not in CI; fails on some existing code)
+npm run lint                                             # ESLint (not in CI; 13 errors in unused files as of 2026-12-22)
 node scripts/check-theme-tokens.mjs                      # light and dark colour tokens are in sync
 node scripts/run-ivr-tests.mjs                           # IVR builder self-tests
 node scripts/run-layout-test.mjs                         # SIP ladder layout test
 ```
 
-- Set `VITE_API_PROXY_TARGET`. Without it the dev proxy keeps the `/api` prefix, which the API does not serve.
+- The dev proxy sends `/api/` to `http://localhost:8088` and strips the prefix. Point it at another API with `VITE_API_PROXY_TARGET=http://localhost:8000 npm run dev`.
 - `npm run build` is the check that the Docker image and CI run. Do not use `tsc --noEmit`: `tsconfig.json` is a solution file, so that command checks no files and always passes.
 - Starting the API locally: [`docs/agents/LOCAL_DEV.md`](../../../docs/agents/LOCAL_DEV.md).
 

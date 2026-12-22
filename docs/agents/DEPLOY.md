@@ -45,7 +45,8 @@ The four everyday ones. All run on the VM named, as one line. The full table is 
 - **Guard anything that changes state with the hostname**: `hostname | grep -q '^west-fs-2$' && ...`. A paste on the wrong VM then does nothing.
 - **Never recreate Kamailio with `-f docker-compose.sbc.yml` alone.** It drops the STIR key and calls go out unsigned (Gotcha 15).
 - **Never run `docker compose up -d` on a media VM without `--no-deps <service>`** unless you mean to recreate FreeSWITCH. That drops the node's calls (Gotcha 14).
-- **Never add `--remove-orphans`** to any command. On `services` it deletes the whole stack; on an SBC it removes the sidecars.
+- **Always pass `-f <role file>`.** A bare `docker compose` picks the local-development file.
+- **Never add `--remove-orphans`** to any command (Gotcha 19). On `services` it deletes the STIR certificate endpoint or the whole stack, depending on the file; on an SBC it removes the sidecars. Full list: [Commands that must never be run](#commands-that-must-never-be-run).
 - **Standby first:** SBC-2 before SBC-1, FS-2 before FS-1, one zone at a time.
 - **Flag anything that drops live calls.** Restarts are fine in a window. During the day they need the owner's explicit decision.
 - **Secrets go into `.env` or `/opt/revup/secrets/` by the owner's hand**, never into a command an agent writes with the value in it.
@@ -54,7 +55,7 @@ The four everyday ones. All run on the VM named, as one line. The full table is 
 
 - Which VMs exist → [GCP.md](GCP.md)
 - What a variable does before changing `.env` → [ENVIRONMENT.md](ENVIRONMENT.md)
-- The numbered deploy gotchas (1, 2, 13, 14, 15, 16, 18) → [GOTCHAS.md](GOTCHAS.md)
+- The numbered deploy gotchas (1, 2, 13, 14, 15, 16, 18, 19) → [GOTCHAS.md](GOTCHAS.md)
 - Migrations in detail → [DATABASE.md](DATABASE.md)
 - Checking dashboards and alerts after a deploy → [OBSERVABILITY.md](OBSERVABILITY.md)
 - Writing a window runbook → [Writing a runbook](#writing-a-runbook)
@@ -112,7 +113,7 @@ What `git pull` alone changes:
 | `docker/homer/scripts/ip-alias.lua` | `services` | `sudo docker compose -f docker-compose.services.yml restart heplify-server` | SIP capture pauses for the restart. Calls are not affected. |
 | `docker/vmalert/rules/` | `services` | `sudo docker compose -f docker-compose.services.yml restart vmalert` | Rule evaluation pauses a few seconds. |
 | `docker/vmagent/scrape-*.yml` | every VM of that role | `sudo docker compose -f <role file> up -d --no-deps --force-recreate vmagent` (on an SBC use `-f $F`) | A short metrics gap. The agent buffers to disk. |
-| `infra/stir/Caddyfile` or a new certificate chain | `services` | `sudo docker compose -f docker-compose.x5u.yml up -d` | The certificate endpoint, briefly. |
+| `infra/stir/Caddyfile` or a new certificate chain | `services` | `sudo docker compose -f docker-compose.x5u.yml up -d` exactly as written. It prints an orphan warning: ignore it (Gotcha 19). | The certificate endpoint, briefly. |
 | Metrics sidecars on a replica VM | `west-db`, `central-db` | `sudo docker compose -f docker-compose.db.yml up -d --no-deps` | Nothing. PostgreSQL is not in Docker. |
 | Verizon gateway stack `infra/vz-ipsec/` | the 6 gateways | `sudo infra/vz-ipsec/install.sh` (no Docker on these VMs) | Dark today. See `docs/runbooks/VERIZON_GATEWAY_RUNBOOK.md`. |
 | Anything in GCP, or `infra/*.tf` | none | The owner runs `tofu` or `gcloud` from a workstation. | See [GCP.md](GCP.md). |
@@ -125,12 +126,58 @@ Notes on the table:
 - **`cdr-exporter` is behind a compose profile.** A plain `up -d` never starts or updates it. It shares the `voip-api:latest` image, so rebuild `api` first, then recreate the exporter.
 - **`ui` depends on `api`** in the compose file. Without `--no-deps`, `up -d ui` can recreate the API too.
 
-## The x5u compose trap
+## Commands that must never be run
 
-- `docker-compose.x5u.yml` and `docker-compose.services.yml` share one compose project (the directory name).
-- Running the x5u file prints a warning that the services containers are "orphans". The warning is harmless.
-- **`--remove-orphans` on that command deletes the API, UI, Homer and metrics containers.**
-- The same trap exists on SBCs: an `up --remove-orphans` scoped to the overlays removes `vmagent`, `node-exporter` and `carrier-monitor` (`docker-compose.stir-cafile.yml` header).
+Each of these has a real failure behind it or a warning in a compose file header. If a task seems to need one, stop and ask the owner.
+
+### Why `--remove-orphans` is dangerous here (Gotcha 19)
+
+- No compose file in this repo has a `name:` key, and no template sets `COMPOSE_PROJECT_NAME`. Compose therefore names the project after the directory. On every VM that is `/opt/revup`, so the project is `revup`.
+- On the `services` VM two files share that one project: `docker-compose.services.yml` (API, UI, Homer, metrics) and `docker-compose.x5u.yml` (the STIR certificate endpoint, container `x5u-caddy`).
+- To Compose, a container of the project that is not defined in the files on the command line is an "orphan". Each file's containers are orphans from the other file's point of view. Compose prints a warning about them. **The warning is harmless. Leave it.**
+- `--remove-orphans` deletes those containers.
+
+### The list
+
+| Never run | Where | What it destroys |
+|---|---|---|
+| `docker compose -f docker-compose.services.yml up -d --remove-orphans` (or `down --remove-orphans`) | `services` | Removes `x5u-caddy`. `https://fs-cert.granitevoip.com/stir/8052-2026.pem` stops answering. That URL is the `x5u` in every call we sign, so other carriers can no longer fetch our certificate and our signed calls fail verification (at once for a verifier with no cached copy). Our own SBCs also lose the trust-bundle and CRL downloads. |
+| `docker compose -f docker-compose.x5u.yml up -d --remove-orphans` (or `down --remove-orphans`) | `services` | Removes the whole services stack: API, UI, `tts`, `ops-agent`, ClickHouse, qryn, heplify-server, Grafana, VictoriaMetrics, vmalert, vmagent and the exporters. Portal, provisioning, CDR ingest, voicemail deposit, SIP capture and metrics all stop. |
+| any `docker compose ... --remove-orphans` | an SBC | Removes every project container not defined in the files given. With a partial file list that is `voip-vmagent`, `voip-node-exporter` and `voip-carrier-monitor` (the `docker-compose.stir-cafile.yml` header forbids the flag outright). The zone loses its metrics and its NOC and maintenance agent. |
+| any `docker compose ... --remove-orphans` | a media VM | Same rule. There is never a reason to pass it. |
+| `docker compose -f docker-compose.sbc.yml up -d ... kamailio` (the base file alone, on any Kamailio recreate) | an SBC | Drops the `docker-compose.stir-key.yml` overlay, so the signing key is not mounted. Signing fails open: every call leaves **unsigned**, with no error. This was the 2026-10-15 → 10-23 outage (Gotcha 15). Always build the file list from the running container (table above). |
+| `git pull` on an SBC followed by a Kamailio restart without a rebuild | an SBC | The new config template is rendered by the old baked-in entrypoint. Tokens the old entrypoint does not know stay unrendered and the config can fail to parse (inferred from the image layout in `docs/runbooks/MAINTENANCE_2026-11-03.md`, not reproduced). Pull and `up -d --build kamailio` go in one line. |
+| `docker compose -f docker-compose.x5u.yml down -v`, `docker volume rm` of the `x5u_caddy_data` or `x5u_caddy_config` volume, `docker volume prune` | `services` | Deletes the Let's Encrypt certificate and ACME account. Caddy must obtain a new certificate; repeated re-issues hit Let's Encrypt rate limits, and until one is issued the certificate endpoint has no valid TLS. |
+| `docker compose -f docker-compose.services.yml down -v`, or `docker volume rm` / `prune` of its volumes | `services` | Deletes `clickhouse_data` (all captured SIP), `victoriametrics_data` (12 months of metrics), `grafana_data` and `vmagent_data`. |
+| `docker compose -f docker-compose.media.yml down -v`, or `docker volume rm` / `prune` of its volumes | a media VM | Deletes `vm_spool` (**voicemail messages sealed during an East outage and not yet delivered: lost for good**), `freeswitch_logs` (the on-disk JSON CDRs), `ivr_prompts`, `redis_data`, `vmagent_data`. |
+| `docker compose up -d` or `docker compose down` with **no `-f`** | any production VM | Compose picks `docker-compose.yml`, the local development file, in the same `revup` project. It would start the dev stack beside, or in place of, the production containers. Always pass the role's `-f` file. |
+| `docker compose -f docker-compose.media.yml up -d` without `--no-deps <service>`, when the `freeswitch` definition changed | a media VM | Recreates FreeSWITCH and drops every call on the node (Gotcha 14). |
+| `docker restart voip-clickhouse` (to apply the users file or for any routine reason) | `services` | SIP capture pauses 10 to 60 s and nothing buffers it. Write the users file in place instead (Gotcha 18). |
+| `DROP TABLE qryn.sip_number_index` while `qryn.sip_number_index_mv` exists | `services` (ClickHouse) | Every capture insert fails (Code 60). SIP capture stops until the view is dropped. Drop the view first, alone, and verify (Gotcha 18). |
+| `kamcmd dlg.end_dlg` or `dlg.terminate_dlg` to clear "ghost" dialogs after a flip | an SBC | Sends BYE to live calls. The entries age out by themselves within 2 hours. |
+| Re-running migration 43; re-applying 53 without re-applying 62 after it; re-applying 50 without 55 after it | `services` (primary) | 43 corrupts jitter data a second time. 53 silently drops the Verizon arms of `carrier_trunk_health`. 50 brings back the function that filled the primary's disk on 2026-10-23 (Gotcha 16). |
+| `SELECT pg_drop_replication_slot(...)` to silence a slot page | `services` (primary) | That standby must be re-cloned. For `west_standby` or `central_standby` the zone routes from a replica that gets no more changes until then (`scripts/backup/README.md`). |
+| `gcloud compute scp` or any file copy **to** a VM | any | The VM's tree no longer matches git; the next pull conflicts or silently keeps the stray file. |
+| `tofu destroy`, in any root | workstation | Buckets, KMS keys, reserved IPs. See `infra/CLAUDE.md`. |
+| The "Rollback" block at the end of `GCP_DEPLOYMENT_PLAN.md`, and any script marked `OBSOLETE` in `scripts/` | any | See `scripts/CLAUDE.md`. |
+
+`--remove-orphans` does not delete named volumes, so after the first two rows the data survives and `up -d` with the right file brings the containers back. The outage in between is real.
+
+### If the certificate endpoint was removed by mistake
+
+On `services`, one line: `cd /opt/revup && sudo docker compose -f docker-compose.x5u.yml up -d`
+
+Then check from anywhere: `curl -sI https://fs-cert.granitevoip.com/stir/8052-2026.pem` → `HTTP/2 200`. If the volumes were kept, Caddy reuses its certificate and is back in seconds.
+
+### Proposal for the owner: give the x5u file its own project
+
+Not done. It needs a window and the owner's decision.
+
+- **Change:** add a top-level `name: x5u` to `docker-compose.x5u.yml`. Neither file's `--remove-orphans` could then touch the other's containers.
+- **Catch 1, volumes:** volume names are prefixed with the project. Under a new project Compose would create new, empty Caddy volumes and Caddy would request a new certificate. To keep the current one, declare both volumes `external: true` with their present names (expected `revup_x5u_caddy_data` and `revup_x5u_caddy_config`; confirm with `sudo docker volume ls | grep x5u` first).
+- **Catch 2, the running container:** `x5u-caddy` is labelled as part of `revup`. The new project cannot create a container with the same `container_name` until the old one is removed: `sudo docker rm -f x5u-caddy`, then `up -d`. The endpoint is down for those seconds.
+- **Catch 3:** every runbook line that names the x5u file keeps working, because the project name comes from the file.
+- **Test first** on a workstation with a throwaway domain setting; there is no staging.
 
 ## Rollout order
 

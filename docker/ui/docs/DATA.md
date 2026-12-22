@@ -187,7 +187,7 @@ All types live in `src/types/`. They mirror the FastAPI response and request sha
 | `documents.ts`, `health.ts` | Types for the two dead API modules (§5) |
 
 - Fields added for holistic numbers are optional, because an older API omits them: `MyNumber.enabled?` / `forwards_to?`, `ReportCallRow.product?`, `CdrSearchParams.number?`, `MyCustomer.counts.numbers?`.
-- There are no `carrier.ts`, `rate.ts`, `tier.ts` or `sipp.ts` type files any more.
+- There are no `carrier.ts`, `rate.ts`, `tier.ts` or `sipp.ts` type files.
 - `User.role` and `User.account_type`: see §4.
 
 ### Products catalog (`src/config/products.ts`)

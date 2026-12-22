@@ -1,4 +1,13 @@
 -- ==========================================================================
+-- OBSOLETE (marked 2026-12-22) - DO NOT RUN. DESTRUCTIVE.
+-- Why: one-off from the 2026-04 single-zone cleanup. It DELETEs every customer
+-- whose name is LIKE 'Test %' together with their trunks, DIDs, credentials and
+-- users, on the production primary, with no dry run. Today's database has real
+-- customers and products (voicemail, IVR) this script knows nothing about.
+-- Use instead: remove a test account through the admin API / TED so the product
+-- tables and audit trail stay consistent. Nothing in the repo calls this file.
+-- ==========================================================================
+-- ==========================================================================
 -- cleanup_test_data.sql
 -- Run on LIVE production database to remove test accounts
 -- and update Granite Telephony to hybrid account type.

@@ -60,7 +60,7 @@ These are sections §8.13 and §8.14 of `docker/kamailio/CLAUDE.md`. Code commen
 | Environment variables | `docker/kamailio/CLAUDE.md` §6 |
 | Plan and policy | `docs/STIR_SHAKEN_IMPLEMENTATION_PLAN.md`, `PRODUCTION_ARCHITECTURE.md` §7 |
 
-Source-line citations into Kamailio, tm, libsecsipid and mod_sofia source in this file are carried over from the original text and were **not re-checked on 2026-12-22**.
+Checked against this repo on 2026-12-22: the routes and strip sites in `kamailio.cfg`, the `eff`/`mode` values, the guard expression, and the Lua call sites. Source-line citations into upstream Kamailio, tm, libsecsipid and mod_sofia source are carried over from the original text and were **not re-checked** (that source is not in this repo).
 
 ## 8.13 STIR/SHAKEN Identity handling — Kamailio owns Identity at every egress (2026-09-10)
 

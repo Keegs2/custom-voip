@@ -47,7 +47,7 @@ Routes, guards and roles are not repeated here: `docker/ui/CLAUDE.md` §3 and §
 
 **What you can run.** Self-tests for these pages are listed in `docker/ui/CLAUDE.md` §21. There is no visual harness in this repository: check pages with `npm run dev`.
 
-Blocks marked "values carried over" hold pixel sizes, breakpoints and row counts copied from the previous guide. They were not re-verified against the CSS on 2026-12-22. Check the named file before relying on a number.
+Verified 2026-12-22: the breakpoints, caps, row counts and timings in this file were compared with the page CSS (`src/styles/*.css`) and the constants in the components, and corrected where they differed (History, last row). Two kinds of statement cannot be checked from the repo and are left as the authors wrote them: that a view "fits 1440 × 900" or is "on the first screen", and visual descriptions of the look. Both need a browser.
 
 Section numbers are the ones code comments cite as "`docker/ui/CLAUDE.md` §N". Do not renumber them. The entry guide is `docker/ui/CLAUDE.md`.
 
@@ -172,9 +172,9 @@ The account home: everything at a glance, as cards. No money anywhere.
 | Call volume | Daily answered / missed bars |
 | Call quality | Good-share ring + one-way / poor / graded |
 | Recent calls | Last 6; outcome + quality words from `pages/rcf/callOutcome.ts`. Optional Customer column through `customerNames`; names are buttons to that customer's dashboard |
-| Busiest numbers | Non-forwarding numbers name their product ("Front desk · Voicemail") |
-| Team | Header link optional |
-| Number requests | Optional footer action; optional customer names |
+| Busiest numbers | Top 5 (`BUSIEST`). Non-forwarding numbers name their product ("Front desk · Voicemail") |
+| Team | First 4 (`TEAM_PREVIEW`); every member when it is a follower. Header link optional |
+| Number requests | First 4 (`REQUEST_PREVIEW`); every request when it is a follower. Optional footer action; optional customer names |
 | `QuickActionsCard` | Renders the list built by `quickActions.tsx` (below) |
 
 A call that voicemail answered reads **Voicemail** (INFO tone, `callOutcome.callStatusInfo`) on the dashboard and in the Call activity table. It counts as answered.
@@ -195,7 +195,7 @@ A call that voicemail answered reads **Voicemail** (INFO tone, `callOutcome.call
 | Scope | What shows |
 |---|---|
 | All customers (`AdminOverview`) | KPIs platform-wide: Customers · Numbers (every product, exact, with the mix) · Forwarding / paused · Calls 7d · Answered · Sounded good (calls of every product) |
-| | `CustomersCard`: name / since · type · status · numbers (every product, hover = mix) · paused. A row opens that customer. Search, and show-all above 8 |
+| | `CustomersCard`: name / since · type · status · numbers (every product, hover = mix) · paused. A row opens that customer. Search. The admin dashboard shows the first 5 (`preview={5}`; the component default is 8), then "Show all" |
 | | Call volume, Call quality, Recent calls (+ Customer column) |
 | | Number requests across customers (waiting approval / release pending): the admin's to-dos |
 | | `PausedCard`; `InventoryCard` (pool: available · assigned · one line per visible product · waiting · releasing); admin quick actions |
@@ -234,7 +234,7 @@ How other pages read the scope: `/cdrs` reads `?customer=<id>` (pre-selects the 
 
 Not available without a backend change: per-customer call counts, and a cross-customer "busiest numbers" (there is no cross-customer per-number or per-customer roll-up).
 
-**Layout (§20)** — values carried over.
+**Layout (§20)**.
 
 | View | Rows |
 |---|---|
@@ -258,7 +258,7 @@ Picks one of three views. They are separate components, so toggling customer vie
 
 `GET /rcf` is capped at 100 rows by the server and ignores limit/offset. Both views fetch once, page in the browser, and say so at 100.
 
-Customer view (`CustomerNumbersPage`), layout per §20 — values carried over:
+Customer view (`CustomerNumbersPage`), layout per §20:
 
 - **Header:** a one-row kit `CompactHeader`.
   - Crumb "Dashboard / <account>", plus an amber "Staff preview" tag for the admin preview.
@@ -288,7 +288,7 @@ Shared pieces in `pages/rcf/` (used by the console, the dashboard overlays and t
 | Component | Facts |
 |---|---|
 | `CallActivityTab.tsx` | `scope` prop. `'rcf'` (default, the console): `GET /rcf` picker, `product_type=rcf` + `destination`. `'account'` (the dashboard overlay): `numbers` prop picker, any product, `ad-prodtag` on non-forwarding options; `product_type=all` + `number` on the activity feed, no product + `number` on the table; `GET /rcf` disabled through `enabled:`. Query keys carry the scope. |
-| `RecentCallsTable.tsx` | The call log. Scrolls inside a ~9-row cap with sticky heads (`.rcf-act-tablecap`); the pager sits under it. |
+| `RecentCallsTable.tsx` | The call log. Scrolls inside a 482px cap, about 9 rows, with sticky heads (`.rcf-act-tablecap`); the pager sits under it. |
 | `DidManagement.tsx` (`DIDManagementTab`) | My Numbers and Available Numbers show 8 rows, then "Show all N numbers" (`useShowMore`) opens the rest inside a capped scroll with sticky heads (`.rcf-didwrap-cap`). A new filter collapses it. |
 | `RowEditor.tsx` | Validates ring timeout 5–120 s, the API's own bounds (`docker/api/src/routers/rcf.py`). `isAdmin` shows admin fields such as max channels. |
 
@@ -320,13 +320,13 @@ Every product:
 - The table and PDF sub-line add the product for non-forwarding numbers ("Front desk · Voicemail").
 - The call list shows the server's `outcome_label` ("Answered by voicemail"). The glossary explains it.
 
-Layout (§20) — values carried over:
+Layout (§20):
 
 - **Header:** `CompactHeader` in one row. Crumb (the preview customer's name + amber "Staff preview" / "Staff" tag), title, subtitle. The staff Customer picker as `tools` (not while previewing). Downloads **Spreadsheet (CSV)** and **PDF summary** as `actions` (accessible names "Download …"), shown once a customer is in scope.
 - **Scope bar (`ReportControls`):** one slim row. Period presets · Numbers picker (label inline) · "Oct 1 – Oct 22, 2026 · New York time" (full zone in the tooltip). Custom dates open From/To inline in the same bar, which then wraps to a second line.
 - **Summary | Calls over time:** one `BalancedGrid` row, 1 : 1.6. The summary leads. The chart's `fill` mode takes the row's height (min 190px); its frame is absolutely placed so the SVG never feeds back into the row height.
 - **Busiest · Missed · Quality:** three equal columns, one height. Busiest shares its height between day and hour.
-- **Your numbers:** 8 rows, then "Show all N numbers" opens the rest inside a scroll capped at about 8 rows with sticky heads (`useShowMore`, `.rpt-tablewrap-cap`).
+- **Your numbers:** 8 rows (`INITIAL_ROWS`), then "Show all N numbers" opens the rest inside a scroll capped at 482px, about 8 rows, with sticky heads (`useShowMore`, `.rpt-tablewrap-cap`).
 - **Every call:** filters, the page's rows in a capped scroll (~440px) with sticky heads, one pager under it. A page change scrolls the box to its first row.
 - **Words on this page:** a `Disclosure` card, collapsed, key `reporting:glossary`. Every card's "What does this mean?" is a kit `Disclosure variant="bare"` (`Explainer` in `ReportBits.tsx`).
 - **Breakpoints** are container queries on `.rpt-body`: both grids stack below 960px of content; the bar's range line drops under the pickers below 900px; everything is full width below 560px.
@@ -350,7 +350,7 @@ Whose account:
 | Admin in "View as Customer" with a preview picked | That customer, with an amber "Staff preview" tag. "Your Account" is still the admin's own profile | Staff endpoints: `GET /customers/{id}` (identity fields only), counts from `/reports/my-numbers?customer_id` and `/trunks?customer_id`, `/customers/{id}/billing`, the dashboard's `['dash-team', id]`, `/rcf?customer_id`. Keys suffixed with the customer |
 | Staff with no customer (admin normal view, support) | "No customer account" with an "Open Your Account" button | |
 
-Layout (§20) — values carried over:
+Layout (§20):
 
 - **Header:** one-row `CompactHeader`: crumb, account name, one figure per product from `counts.numbers` (catalog order) plus SIP trunks. Two per row on a phone.
 - **Tab rail:** `dl-tabs` (WAI-ARIA tabs, arrow keys; `.dl-tabs-scroll` below 1024px).
@@ -428,7 +428,7 @@ Slugs and content types are in `pages/docs/guides/guideTopics.ts`. The page does
 | The IVR Flow assistant | Off unless enabled per account |
 | SIP Trunking | Early access; not in the owner's scope for this hub |
 
-**Layout (§20)** — values carried over.
+**Layout (§20)**.
 
 - `CompactHeader`, then `GuideSwitcher`: one row of four link cards (Overview, RCF, Visual Voicemail, IVR) with `aria-current`; 2 × 2 below ~860px of content. Then the guide.
 - A product guide is ONE `BalancedGrid` row (`GuideKit.ProductGuide`): "How to" (tasks as `Disclosure` rows + Expand all) leads; "At a glance" + "Questions & fixes" stack beside it; the FAQ is a `.lk-follow` that scrolls inside.
@@ -478,7 +478,7 @@ Route entry: `pages/docs/ApiDocsPage.tsx`. Body and content: `pages/docs/api/`. 
 - Text is plain; a `` `code` `` span renders as inline code (`RichText`).
 - Shared status lines, `BASE_URL` and the auth header: `pages/docs/api/common.ts`.
 
-**Layout (§20)** — `pages/docs/api/ApiReference.tsx`; values carried over.
+**Layout (§20)** — `pages/docs/api/ApiReference.tsx`.
 
 - `CompactHeader`: crumb Docs / API Reference; stats Endpoints · Token life · Format.
 - Section rail: links in `dl-tabs dl-tabs-scroll`. The current tab scrolls into view on phones.
@@ -496,12 +496,12 @@ The merged CDR search + voice-quality page. Staff = `isAdmin || isSupport`. Grad
 
 **No charts.** The Quality Trends section was removed at the owner's request. Do not re-add graphs to this page.
 
-Top to bottom — values carried over:
+Top to bottom:
 
 | Block | File | Facts |
 |---|---|---|
 | Header | kit `CompactHeader` | One row: crumb Support/Voice, title, role-aware subtitle |
-| Search row | `CallsFilterBar.tsx` | ONE centred row at ≥ 1366px (fields below). The Call-ID chip and range errors sit on a slim line below, only when present |
+| Search row | `CallsFilterBar.tsx` | ONE centred flex row (`.cqf-row`, `styles/dl-platform-b.css`); it fits one line at 1440px for staff and wraps into centred rows when narrower, with no fixed breakpoint (fields below). The Call-ID chip and range errors sit on a slim line below, only when present |
 | KPI row | `CallsKpiStrip.tsx` | ONE row of equal tiles, staff 8, tenant 7: Calls on page · ASR · Avg duration · Graded calls · Good or better · Poor calls (incl. one-way) · Median call MOS · Cost (staff only). Shares and medians only. Wraps 4-up below ~1040px |
 | Records row | `.cq-recordsbar` | ONE slim row: the Records / Summary switch (staff; Summary is tabular and staff-only) with the top pager beside it. Tenants get the pager alone. The pager repeats under the table. The results block is the pagination scroll target |
 | Table | `CallsTable.tsx` | Below |
@@ -572,7 +572,7 @@ A native React SIP-trace search page. Full-screen: outside `AppLayout`, with its
 - The selection is bound to the exact `callGroups` array, so paging or a new search closes it.
 - Shared pills and banners: `pages/troubleshooting/CallBadges.tsx`.
 
-**Layout (§20)** — values carried over.
+**Layout (§20)**.
 
 - A one-row `CompactHeader`: crumb · SIP Trace Search · "Open SIP Dashboard".
 - The search form is ONE row at desktop: omnibox · time-range presets · Search / Clear (all 40px). The live hint sits under the omnibox; the resolved window ("Oct 21, 3:21 PM → Oct 22, 3:21 PM (local)") under the presets.
@@ -724,7 +724,7 @@ Admin console scope:
 | `?customer=all` | Every customer's mailboxes (`staffScope('all')`) |
 | `?customer=<id>` | That customer |
 
-**Body** (`VoicemailWorkspace.tsx`, layout kit §20) — values carried over.
+**Body** (`VoicemailWorkspace.tsx`, layout kit §20).
 
 - **Header:** `CompactHeader` in one row: crumb · Voicemail + `EncryptionBadge` · admin "Viewing" picker · Unread / Messages / Mailboxes · New mailbox for staff.
 - **Mailbox bar:** one slim row, a `Select`. Rows read "Front desk · (617) 555-0134" with "3 new" / "Suspended" as the row hint, grouped under each customer's name on All customers. A suspended banner sits under it.
@@ -821,19 +821,92 @@ validation and the "what callers hear" preview, never sent (plan D2).
 
 | Where | What |
 |---|---|
-| `pages/IvrPage.tsx` | Route entry (lazy, full-bleed OUTSIDE AppLayout with its own `Sidebar` + `SidebarCollapseTab`, like Troubleshooting; `.dl-scope.ivr-canvas`). Picks the persona and provides `IvrWorkspaceContext`; inner routes `/ivr` and `/ivr/flows/:id` (the builder is a second lazy chunk, `flow/FlowBuilderRoute`). Admin console: no `?customer` → header + `AdminScopePrompt`; `?customer=all` → `IvrAllCustomers`; `?customer=<id>` → the workspace (any inner path without a customer redirects to `/ivr`, with `all` to `/ivr?customer=all`). **Focus mode:** inside the builder the app sidebar starts collapsed — session-only state, the saved `sidebar_collapsed` preference is never touched. |
-| `pages/ivr/IvrAllCustomers.tsx` | The admin "All customers" view (`/ivr?customer=all`): `GET /v1/ivr/admin/overview` (key `['ivr','admin-overview']`) → `CompactHeader` (Customers · IVR on · Flows · Numbers on IVR) + ONE compact table — Customer (+ amber status tag when not active) · IVR On/Off · Flows "2 of 3 published" · Numbers on IVR · Last published (relative, absolute in the tooltip). The name is a link and the row a click target to `?customer=<id>`; 10 rows, then "Show all N" in a capped scroll with sticky heads; loading / error (403 wording) / empty states. Styles `ivr-ov-*` in `ivr.css`. |
-| `pages/ivr/IvrContext.ts` | `{ scope, viewer: tenant\|preview\|admin, staff, canEdit, customerName, href() }` — no IVR component reads `user` / `effectiveCustomer` itself. `href()` keeps the admin console's `?customer=`. |
-| `pages/ivr/ivrData.ts` | Scope (tenant `self:<id>` / staff `c:<id>`, like voicemail), query keys `['ivr', key, …]`, hooks, and `readIvrError` / `ivrErrorText` (flattens `stale_revision` + `current_revision`, `invalid_flow` + `errors`, `prompt_in_use` + `flows`, `flow_in_use`, `ivr_not_enabled`, whether FastAPI puts them top-level or under `detail`). |
-| `pages/ivr/IvrHome.tsx`, `IvrIntro.tsx`, `IvrDialogs.tsx`, `format.ts` | `/ivr`: not entitled → `IvrIntro`; entitled, no numbers → build now + "ask for a number"; else numbers (flow, live/not published, last publish; choose flow / rename), flows (status, used by, open, rename, delete → `flow_in_use`), messages. Layout below ("The /ivr page"). |
-| `pages/ivr/prompts/` | `PromptManager` (play via a minted URL, rename, delete → `prompt_in_use` names the flows) and `PromptDialog` (Type text → voice + Preview (`tts-preview`, not stored) → save; Record / Upload through the SHARED voicemail capture `useAudioCapture` + `AudioCapturePanel` at **8 kHz** mono PCM16 → multipart upload with an additive `kind` field). |
-| `flow/model/` (pure) | `blocks.ts` catalog + exits (§2 handles: `next`, `d:<key>`, `noInput`, `noMatch`, `open`, `closed`, `match`, `noAnswer`); `graph.ts` §2 ⇄ working graph (unknown fields kept in `keep*` and re-emitted; a Start is guaranteed and undeletable); `history.ts` undo; `layout.ts` Tidy up; `summary.ts` the wording. |
-| `flow/compile/` (pure) | `ivr.ts` the compile mirror + `describePlan` (the transcript); `policy.ts` the US-only outside-number rule (mirror of the server's `services/ivr/policy.py`). |
-| `flow/store/flowStore.ts` | ONE zustand store per mounted builder (created in `FlowBuilder`, keyed by flow id; the page is keyed by customer) — a customer switch or logout drops it. All graph edits go through `commit()` (history + `changeSeq` for autosave + `contentSeq` for analysis; pure moves don't bump `contentSeq`). |
-| `flow/FlowBuilder.tsx`, `canvas/`, `panels/`, `config/` | The builder UI (below). |
-| `flow/useAutosave.ts`, `useFlowAnalysis.ts` | Autosave under the revision lock; client mirror + debounced server `/validate`. |
-| `styles/ivr.css`, `styles/ivr-builder.css` | Page + shared pieces / the builder (loaded with its chunk). Prefix `ivr-`. |
-| `flow/assist/` | The Flow assistant (below): `model.ts` (pure: job parsing, §5.3 texts, placeholder substitution, accept planning, Tidy-up positions, New/Changed marks), `conversation.ts` (pure state machine), `guide.ts` (§6 wording, verbatim), `useFlowAssistant.ts` (the hook + `AssistProvider`), `useListen.ts`, `AssistPanel.tsx`, `KeywordGuide.tsx`, `ProposalBanner.tsx`. Styles `styles/ivr-assist.css` (prefixes `ivr-asst-`, `ivr-asg-`, `ivr-prop-`). |
+| `pages/IvrPage.tsx` | Route entry (lazy). Picks the persona, provides `IvrWorkspaceContext`, holds the inner routes |
+| `pages/ivr/IvrAllCustomers.tsx` | The admin "All customers" view (`/ivr?customer=all`) |
+| `pages/ivr/IvrContext.ts` | The workspace context every IVR component reads |
+| `pages/ivr/ivrData.ts` | Scope, query keys, hooks, error parsing |
+| `pages/ivr/IvrHome.tsx`, `IvrIntro.tsx`, `IvrDialogs.tsx`, `format.ts` | The `/ivr` page |
+| `pages/ivr/prompts/PromptManager.tsx`, `PromptDialog.tsx` | Messages (prompts) |
+| `flow/model/` (pure) | The working graph: blocks, exits, undo, layout, wording |
+| `flow/compile/` (pure) | The compile mirror and the dial policy mirror |
+| `flow/store/flowStore.ts` | The builder's zustand store |
+| `flow/FlowBuilder.tsx`, `flow/canvas/`, `flow/panels/`, `flow/config/` | The builder UI (see "The builder") |
+| `flow/useAutosave.ts`, `flow/useFlowAnalysis.ts` | Autosave under the revision lock; client mirror + debounced server `/validate` |
+| `flow/assist/` | The Flow assistant (see "Flow assistant") |
+| `styles/ivr.css` | The page and shared pieces. Prefix `ivr-` |
+| `styles/ivr-builder.css` | The builder; loaded with its chunk |
+| `styles/ivr-assist.css` | The assistant. Prefixes `ivr-asst-`, `ivr-asg-`, `ivr-prop-` |
+
+**`pages/IvrPage.tsx`**
+
+- Full-bleed, OUTSIDE `AppLayout`, with its own `Sidebar` + `SidebarCollapseTab`, like Troubleshooting. Root `.dl-scope.ivr-canvas`.
+- Inner routes: `/ivr` and `/ivr/flows/:id`. The builder is a second lazy chunk (`flow/FlowBuilderRoute.tsx`).
+- Admin console: no `?customer` → header + `AdminScopePrompt`; `?customer=all` → `IvrAllCustomers`; `?customer=<id>` → the workspace.
+- Any inner path without a customer redirects to `/ivr`; with `all`, to `/ivr?customer=all`.
+- **Focus mode:** inside the builder the app sidebar starts collapsed. That is session-only state; the saved `sidebar_collapsed` preference is never touched.
+
+**`pages/ivr/IvrAllCustomers.tsx`**
+
+- Data: `GET /v1/ivr/admin/overview`, key `['ivr','admin-overview']`.
+- `CompactHeader` stats: Customers · IVR on · Flows · Numbers on IVR.
+- ONE compact table: Customer (+ an amber status tag when not active) · IVR On/Off · Flows "2 of 3 published" · Numbers on IVR · Last published (relative; absolute in the tooltip).
+- The name is a link and the row a click target to `?customer=<id>`.
+- 10 rows (`ROW_LIMIT`), then "Show all N" in a capped scroll with sticky heads.
+- States: loading, error (403 wording), empty. Styles: `ivr-ov-*` in `styles/ivr.css`.
+
+**`pages/ivr/IvrContext.ts`**
+
+- Shape: `{ scope, viewer: tenant|preview|admin, staff, canEdit, customerName, href() }`.
+- No IVR component reads `user` or `effectiveCustomer` itself.
+- `href()` keeps the admin console's `?customer=`.
+
+**`pages/ivr/ivrData.ts`**
+
+- Scope: tenant `self:<id>`, staff `c:<id>`, like voicemail. Query keys `['ivr', key, …]`.
+- `readIvrError` / `ivrErrorText` flatten the API's error shapes, whether FastAPI puts them top-level or under `detail`: `stale_revision` + `current_revision`, `invalid_flow` + `errors`, `prompt_in_use` + `flows`, `flow_in_use`, `ivr_not_enabled`.
+
+**The `/ivr` page states** (`IvrHome.tsx`, `IvrIntro.tsx`)
+
+| Account state | Shows |
+|---|---|
+| Not entitled | `IvrIntro` |
+| Entitled, no numbers | Build now + "ask for a number" |
+| Otherwise | Numbers (flow, live / not published, last publish; choose flow / rename), flows (status, used by, open, rename, delete → `flow_in_use`), messages |
+
+**Messages** (`pages/ivr/prompts/`)
+
+- `PromptManager`: play through a minted URL, rename, delete. `prompt_in_use` names the flows.
+- `PromptDialog`: Type text → voice + Preview (`tts-preview`, not stored) → save. Or Record / Upload through the SHARED voicemail capture (`useAudioCapture` + `AudioCapturePanel`) at **8 kHz** mono PCM16 (`PROMPT_SAMPLE_RATE`), then a multipart upload with an additive `kind` field.
+
+**`flow/model/`** (pure)
+
+| File | Holds |
+|---|---|
+| `blocks.ts` | The block catalog and exits. §2 handles: `next`, `d:<key>`, `noInput`, `noMatch`, `open`, `closed`, `match`, `noAnswer` |
+| `graph.ts` | §2 graph ⇄ working graph. Unknown fields are kept in `keep*` and re-emitted. A Start is guaranteed and undeletable |
+| `history.ts` | Undo |
+| `layout.ts` | Tidy up |
+| `summary.ts` | The wording |
+
+**`flow/compile/`** (pure)
+
+- `ivr.ts`: the compile mirror + `describePlan` (the transcript).
+- `policy.ts`: the US-only outside-number rule, a mirror of the server's `docker/api/src/services/ivr/policy.py`.
+
+**`flow/store/flowStore.ts`**
+
+- ONE zustand store per mounted builder, created in `FlowBuilder` and keyed by flow id. The page is keyed by customer, so a customer switch or logout drops it.
+- All graph edits go through `commit()`: history + `changeSeq` (for autosave) + `contentSeq` (for analysis). Pure moves do not bump `contentSeq`.
+
+**`flow/assist/`**
+
+| File | Holds |
+|---|---|
+| `model.ts` (pure) | Job parsing, §5.3 texts, placeholder substitution, accept planning, Tidy-up positions, New / Changed marks |
+| `conversation.ts` (pure) | The state machine |
+| `guide.ts` | §6 wording, verbatim |
+| `useFlowAssistant.ts` | The hook + `AssistProvider` |
+| `useListen.ts`, `AssistPanel.tsx`, `KeywordGuide.tsx`, `ProposalBanner.tsx` | Listen, the panel, the phrase guide, the proposal banner |
 
 ### Personas
 
@@ -854,8 +927,6 @@ Admin console scope:
 | `?customer=<id>` | That customer's IVR, builder included (`/ivr/flows/:id?customer=`) |
 
 ### The /ivr page (layout, §20)
-
-Values carried over.
 
 - **Header:** `CompactHeader` in one row: crumb (customer / IVR + amber Staff tag) · IVR · the admin console's **Customer** picker inline (`.lk-head .ivr-scope-pick`) · stats IVR numbers | Flows | Live · **New flow** (writers). New flow is the page's primary action; the Flows card has no button of its own.
 - **Your IVR numbers | Flows:** ONE row of equal-height cards (`BalancedGrid`, stacks below 960px of content).
@@ -1017,4 +1088,4 @@ Visual checks: there is no visual harness in this repository. Check by hand with
 | 2026-10-25 | Visual IVR page, builder, prompt manager and Flow assistant. The old `@dnd-kit` builder deleted. |
 | 2026-10-26 | Layout pass on every page (Reporting went from about 5,500px to about 2,500px tall at 1440 wide). Guides rewritten as the customer hub. API Reference rewritten; its product-card rail (`ProductSelector`, `ApiProduct`, `API_PRODUCTS`, `isApiProduct`) removed. My Account's "Your Numbers" tile row folded into the Account card; the standalone Account Settings page retired. |
 | 2026-10-27 | Voicemail console prompt-first; Reporting gains All customers. |
-| 2026-12-22 | Moved here from `docker/ui/CLAUDE.md` and restructured into tables and sub-bullets. |
+| 2026-12-22 | Moved here from `docker/ui/CLAUDE.md` and restructured. Values verified against the code; corrected: the Calls search row has no 1366px breakpoint (it is a wrapping flex row); the admin dashboard's customers card previews 5 rows, not 8; Reporting's numbers cap and the Call activity cap are 482px. |

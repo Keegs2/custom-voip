@@ -168,6 +168,8 @@ The unit files in the repo are the source of the schedule. Installers copy them 
 
 Each entry says what breaks, why, and the rule.
 
+Since 2026-12-22 each of the ten scripts below opens with a comment block (`OBSOLETE ... DO NOT RUN`, or `NOT VERIFIED FOR THE GCP FLEET` for `kernel_tune.sh`) that gives the reason and what to use instead. The blocks are comments only; no script logic changed. Keep the block and this section in step.
+
 ### `scripts/apply-zone-env.sh`: never run on a live VM
 
 - **What breaks:** it overwrites live `.env` keys with values from the 2026-07 West bring-up.
@@ -221,6 +223,6 @@ These scripts are in use; only their comments are out of date.
 | File | Stale text | Current fact |
 |---|---|---|
 | `scripts/monitoring/install_ops_agent.sh:3` | "all 4 production VMs" | 16 production VMs (`docs/agents/GCP.md`) |
-| `scripts/backup/slot_wal_guard.sh:5-6`, `scripts/backup/README.md:23-24,80-83` | the `sandbox_replica` slot and a "sandbox standby" | That slot is absent from the primary. The slots are `east_standby`, `west_standby`, `central_standby` (`PRODUCTION_ARCHITECTURE.md` §8.1, verified 2026-09-04). |
-| `scripts/backup/slot_wal_guard.sh:57` | the page text suggests `pg_drop_replication_slot(...)` | Dropping a production zone's slot forces a re-clone of that replica. Decide with the owner; never drop a slot from the alert text alone. |
+| `scripts/backup/slot_wal_guard.sh` page text (the two `logger -p user.err` lines) | "Check the sandbox standby, or drop the slot" and "see infra/replica/README.md" | The header comment and `scripts/backup/README.md` were corrected 2026-12-22 to today's slots (`east_standby`, `west_standby`, `central_standby`). The page text is program output and still has the old wording; changing it is a code change (the alert extractors in `infra/monitoring/test_revup_alert_extractors.py` must keep matching). |
+| same page text | suggests `pg_drop_replication_slot(...)` | Dropping `west_standby` or `central_standby` leaves that zone routing from a replica that gets no more changes until it is re-cloned; dropping `east_standby` removes the failover target. Never drop a slot from the alert text alone; the owner decides. |
 | `scripts/backup/systemd/revup-asr-guard.*`, `install_backup_timers.sh:15` | "inbound ASR watchdog" | It counts every A-leg call, not only inbound (`scripts/backup/asr_guard.sh` header). |

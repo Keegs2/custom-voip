@@ -1,6 +1,6 @@
 # Granite CRAG voice platform: agent guide
 
-This is the entry point for every coding agent. `AGENTS.md` and `GEMINI.md` are symlinks to this file. Read this page fully, then the guides it points to for your task. A human overview is in `README.md`.
+This is the entry point for every coding agent. `AGENTS.md` and `GEMINI.md` are symlinks to this file. Read this page fully, then the guides it points to for your task. A human overview is in `README.md`, and a first-day walkthrough in `CONTRIBUTING.md`.
 
 ## What this is
 
@@ -22,7 +22,8 @@ This is the entry point for every coding agent. `AGENTS.md` and `GEMINI.md` are 
 | 7 | A customer never sees rates, costs, exact durations or routing internals. | Product rule, enforced in `docker/api/src/services/tenant_redaction.py`. |
 | 8 | Tests must actually run. A skipped test did not run. | Database and Lua tests skip silently when a tool is missing. |
 | 9 | Never rewrite files in the main checkout. Work in a worktree under `.claude/worktrees/`. | The main checkout holds the owner's uncommitted work. |
-| 10 | Say what is live, dark, planned or retired exactly. Never claim "100% signed" or quote the design target as a measured number. | Statements from these docs reach customers. |
+| 10 | Never pass `--remove-orphans` to any `docker compose` command, on any VM. | On the services VM it deletes the container that serves our STIR/SHAKEN certificate, or the whole services stack. Carriers then cannot verify our signed calls. Gotcha 19 in `docs/agents/GOTCHAS.md`. |
+| 11 | Say what is live, dark, planned or retired exactly. Never claim "100% signed" or quote the design target as a measured number. | Statements from these docs reach customers. |
 
 ## Find your guide
 
@@ -94,7 +95,7 @@ Every directory guide is `CLAUDE.md` with an `AGENTS.md` symlink beside it.
 | Check the portal compiles | `cd docker/ui/app && npm run build` (never `tsc --noEmit`) |
 | Run the API tests | `TEST_PG_BIN=/opt/homebrew/opt/postgresql@16/bin python3 -m pytest tests -q -rsx` and read the skip summary |
 | Run a Lua harness | `lua tests/lua/<name>_harness.lua` from the repository root |
-| Start the local API and portal | `docker compose up -d postgres redis api tts ui` (read `docs/agents/LOCAL_DEV.md` first) |
+| Start the local API and portal | `cp .env.example .env && docker compose up -d --build postgres redis api ui` (`docs/agents/LOCAL_DEV.md`) |
 
 Exact prerequisites and everything CI runs are in `docs/agents/TESTING.md`.
 

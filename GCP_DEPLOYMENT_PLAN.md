@@ -1042,8 +1042,12 @@ gcloud compute backend-services get-health sbc-signaling-backend --region=us-eas
 # (Historical — the Geo LB was never built; there is no sbc-backend-global)
 ```
 
-### Rollback
+### ~~Rollback~~ — struck 2026-12-22, historical, DO NOT RUN
 
+> **Struck.** The branch this block checks out (`Full-System`) no longer exists
+> on the remote, and the commands are commented out below so a paste does
+> nothing. Current rollback: `docs/agents/DEPLOY.md` → "Rollback".
+>
 > **HISTORICAL (East POC era) — DO NOT RUN.** This block checks out
 > `Full-System` and runs a bare single-machine `docker compose` with the local
 > dev file. On any production VM that would replace the RCF-V1 stack, and it
@@ -1056,10 +1060,11 @@ gcloud compute backend-services get-health sbc-signaling-backend --region=us-eas
 > The block is kept only as a record.
 
 ```bash
-cd /opt/revup
-sudo git checkout Full-System
-sudo docker compose down
-sudo docker compose build
-sudo docker compose up -d
+# STRUCK (2026-04 record only; never run on a production VM):
+# cd /opt/revup
+# sudo git checkout Full-System      <- branch no longer exists
+# sudo docker compose down           <- would stop the role's stack with the dev file
+# sudo docker compose build
+# sudo docker compose up -d
 # Update Bandwidth termination host back to 34.74.71.32
 ```

@@ -2,7 +2,7 @@
 
 How to run the platform on one machine with `docker-compose.yml`, and how that stack differs from production.
 
-Last checked against the code: 2026-12-22. The commands below were read against the compose file, Dockerfiles and entrypoints. The stack was not started for this pass.
+Last checked: 2026-12-22. The API and portal path was run from a fresh clone on macOS with Docker Desktop: `cp .env.example .env`, `docker compose up -d --build postgres redis api ui`, all init scripts through 65 applied, `scripts/db/check_migrations.sql` all applied, `/health/detailed` healthy, login through the portal, and `npm run dev` against that API. The `tts` sidecar and the SIP services (FreeSWITCH, Kamailio, Homer) were not started in that run; what this guide says about them is read from the compose file, Dockerfiles and entrypoints.
 
 ## Start here
 
@@ -18,7 +18,7 @@ Last checked against the code: 2026-12-22. The commands below were read against 
 | Path | What it is for |
 |---|---|
 | `docker-compose.yml` | The local stack: services, ports, default env |
-| `.env.example` | Starting point for the local `.env`. Incomplete, see [Environment](#environment) |
+| `.env.example` | Copy it to `.env`. It works as is for the API and portal. |
 | `docker/postgres/init/` | Schema and seed SQL, run once when the database volume is first created |
 | `docker/postgres/Dockerfile` | TimescaleDB on PostgreSQL 16 image used locally |
 | `docker/api/Dockerfile`, `docker/api/requirements.txt` | API image (Python 3.12, uvicorn, 4 workers) |
@@ -43,7 +43,7 @@ docker compose ps
 curl http://localhost:8088/health
 
 # UI dev server with hot reload, against the compose API
-cd docker/ui/app && npm ci && VITE_API_PROXY_TARGET=http://localhost:8088 npm run dev
+cd docker/ui/app && npm ci && npm run dev
 
 # Stop (keeps data). Add -v to delete the local volumes and start from an empty database.
 docker compose down
@@ -97,11 +97,11 @@ Notes:
 
 ## Environment
 
-Compose reads `.env` from the repo root. `.env.example` predates most of the current stack:
+Compose reads `.env` from the repo root. `cp .env.example .env` gives a working file for the API and portal:
 
 - It sets `POSTGRES_*`, `REDIS_URL`, `FREESWITCH_ESL_PASSWORD` and `TEST_MODE=true`.
-- It lacks `JWT_SECRET_KEY`, which the API requires.
-- `API_SECRET_KEY`, `DEBUG` and the `CARRIER_*` lines in it are not read by any code or compose file.
+- It sets a development `JWT_SECRET_KEY`, which the API requires, and the three published ports.
+- The SIP-only variables (`EXTERNAL_SIP_IP`, `EXTERNAL_RTP_IP`, `FREESWITCH_ESL_HOST`) are commented out. Set them when you start FreeSWITCH and Kamailio.
 
 Variables that matter locally:
 
@@ -110,7 +110,7 @@ Variables that matter locally:
 | `JWT_SECRET_KEY` | `api` | any long random string | Required. The API refuses to start without it (`docker/api/src/auth/security.py:10`). |
 | `EXTERNAL_SIP_IP` | `kamailio`, `freeswitch` | your machine's LAN IP (or `127.0.0.1` for same-host tests) | Required by Kamailio's entrypoint (`docker/kamailio/entrypoint.sh:14`). Only matters when you start the SIP services. |
 | `EXTERNAL_RTP_IP` | `freeswitch` | same as `EXTERNAL_SIP_IP` | Address FreeSWITCH puts in SDP. Unset falls back to `auto-nat`. |
-| `API_PORT` | `api`, `freeswitch` | `8000` when you run FreeSWITCH | One variable drives two defaults that disagree. See [Common failures](#common-failures). |
+| `API_PORT` | `api`, `freeswitch` | `8088` (default) | The host port the API is published on, and the port FreeSWITCH posts call records to. Both defaults are 8088. |
 | `TEST_MODE` | `freeswitch`, `api` | `true` | FreeSWITCH plays a tone instead of bridging an RCF forward to the PSTN (`docker/freeswitch/scripts/inbound_router.lua:1305`). Compose defaults it to `false`. |
 | `FREESWITCH_ESL_HOST` | `api` | `host.docker.internal` if you need ESL | Defaults to `127.0.0.1`, which inside the `api` container is the container itself. |
 | `FREESWITCH_ESL_PASSWORD` | `api` | `ClueCon` (default) | Must equal FreeSWITCH's `ESL_PASSWORD`, which also defaults to `ClueCon` locally. |
@@ -151,14 +151,14 @@ Source: `docker/ui/app/`. Config: `docker/ui/app/vite.config.ts`.
 
 - `npm run dev` serves the SPA on `http://localhost:5173` with hot reload.
 - The browser calls `/api/...` (`docker/ui/app/src/api/client.ts:2`). The API itself has no `/api` prefix (`docker/api/src/main.py` mounts routers at `/v1/...` and `/...`).
-- The dev proxy forwards `/api/` to `VITE_API_PROXY_TARGET`. **Set that variable.** Only when it is set does the proxy strip `/api`, as production nginx does (`docker/ui/nginx.conf:136`).
-- With the variable unset the proxy targets `http://localhost:8000` and keeps the `/api` prefix, which the API does not serve.
+- The dev proxy forwards `/api/` to the API and strips the `/api` prefix, as production nginx does (`docker/ui/nginx.conf`).
+- The target defaults to `http://localhost:8088`, the API from `docker compose up`. Set `VITE_API_PROXY_TARGET` to use another API.
 
 ```bash
 cd docker/ui/app
 npm ci
 # against the compose API (default host port 8088)
-VITE_API_PROXY_TARGET=http://localhost:8088 npm run dev
+npm run dev
 # against an API you started yourself on port 8000
 VITE_API_PROXY_TARGET=http://localhost:8000 npm run dev
 ```
@@ -235,9 +235,9 @@ curl -s -X POST http://localhost:8088/v1/rcf \
 | `voip-kamailio` restarts, log says `EXTERNAL_SIP_IP must be set` | Compose passes it through with no default | Set `EXTERNAL_SIP_IP` in `.env`, or do not start Kamailio |
 | A new column or table is missing | Init scripts ran only when the volume was created | Apply the file by hand (above), or `docker compose down -v` and start again |
 | Connection refused on `localhost:6432` | PgBouncer is not running in the local image | Use port 5432 |
-| FreeSWITCH logs CDR POST or xml_curl failures to `127.0.0.1:8000` | With `API_PORT` unset, FreeSWITCH calls port 8000 but the API is published on 8088 | Set `API_PORT=8000` in `.env` and recreate `api` and `freeswitch` |
+| FreeSWITCH logs CDR POST or xml_curl failures | `API_PORT` in `.env` differs from the port the API is published on | Use one value (default 8088) and recreate `api` and `freeswitch` |
 | API calls that use ESL fail with connection refused | `FREESWITCH_ESL_HOST` defaults to `127.0.0.1` inside the `api` container | Set `FREESWITCH_ESL_HOST=host.docker.internal`. On Linux this name also needs an `extra_hosts` entry, which `docker-compose.yml` does not have. |
-| UI dev server: every API call returns 404 | `VITE_API_PROXY_TARGET` unset, so `/api` is not stripped | Start with `VITE_API_PROXY_TARGET=...` |
+| UI dev server: every API call fails | No API is listening on the proxy target (default `http://localhost:8088`) | Start the API (`docker compose up -d postgres redis api`), or set `VITE_API_PROXY_TARGET` |
 | Browser shows a CORS error from the dev server | Default `CORS_ORIGINS` is `http://localhost:8080,http://localhost:8443` | Use the Vite proxy (same origin), or add `http://localhost:5173` to `CORS_ORIGINS` |
 | Troubleshooting pages show errors | No qryn or ClickHouse locally | Expected. Test that code with `tests/homer_ch_fake.py` |
 | `GET /v1/metrics/calls-active` returns 503 `metrics_unavailable` | No VictoriaMetrics locally | Expected |
