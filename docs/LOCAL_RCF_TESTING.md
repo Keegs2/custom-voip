@@ -1,341 +1,175 @@
-# Local RCF Testing with Zoiper Softphones
+# Local RCF testing with softphones
 
-This guide explains how to test the RCF (Remote Call Forwarding) feature locally using Zoiper softphones to prove that updating the forward-to number via API actually changes where calls route.
+A walkthrough that proves, on the local stack, that changing an RCF number's `forward_to` through the API changes where the next call rings.
+
+## Status
+
+- **Kind:** manual walkthrough for the local stack in `docker-compose.yml`. It is not a production procedure and not part of the automated tests.
+- **Rewritten 2026-12-22** against the current code. The original (2026-04, proof-of-concept era) no longer matched the API or the FreeSWITCH config. What changed is listed in [History](#history).
+- **Not re-run.** The steps below were derived from the files cited next to them. The stack was not started and no softphone call was placed for this rewrite. Treat the softphone settings in particular as "what the config requires", and correct this file if a real run shows otherwise.
+- **Setup lives elsewhere.** Starting the stack, `.env`, ports and common failures are in `docs/agents/LOCAL_DEV.md`. This file only adds the call test.
+
+## What the test exercises
+
+```
+softphone 1003 ──INVITE──> FreeSWITCH internal profile :5080 (context "public")
+                                 │
+                                 │ docker/freeswitch/scripts/inbound_router.lua
+                                 │   DID lookup in PostgreSQL (rcf_numbers)
+                                 ▼
+                           bridge user/1001@voiceplatform.local   → softphone 1001 rings
+```
+
+- The call goes straight to FreeSWITCH. Kamailio and the carriers are not involved.
+- The forward target is a local test extension, so no carrier leg is built.
+- The API writes `rcf_numbers`. FreeSWITCH reads it from PostgreSQL on every call. There is no route cache in between (the Redis route cache was removed from `inbound_router.lua` in RCF-V1), so an update applies to the next call.
 
 ## Prerequisites
 
-- Docker and Docker Compose installed
-- Zoiper softphone (free version works) - download from https://www.zoiper.com/
-- curl or any HTTP client for API calls
+- The local stack running with FreeSWITCH: see `docs/agents/LOCAL_DEV.md`. Use a Linux host, because FreeSWITCH uses host networking.
+- In `.env`: `JWT_SECRET_KEY`, `EXTERNAL_SIP_IP`, and `API_PORT=8000` (the reason is in `docs/agents/LOCAL_DEV.md` → Common failures). The examples below therefore use `http://localhost:8000`.
+- Two or three softphones (any SIP client; Zoiper works) on the same machine or LAN.
+- `curl` and `jq`.
 
-## Architecture Overview
+## Step 1: register the softphones
 
-```
-+-------------+     +----------------+     +-------------+
-|  Zoiper     |     |                |     |  Zoiper     |
-|  Ext 1003   | --> |  FreeSWITCH    | --> |  Ext 1001   |
-|  (caller)   |     |  (port 5080)   |     |  (forward)  |
-+-------------+     +----------------+     +-------------+
-                           |
-                           | Lua Script
-                           | (inbound_router.lua)
-                           |
-                    +------v------+
-                    |   API       |
-                    | (port 8080) |
-                    +-------------+
-                           |
-                    +------v------+
-                    | PostgreSQL  |
-                    +-------------+
-```
+The test users are static, in `docker/freeswitch/conf/directory/default.xml`: extensions `1001`, `1002` and `1003`. Their shared password is in the same file.
 
-## Step 1: Start the Platform
+| Softphone setting | Value | Why |
+|---|---|---|
+| Username / auth user | `1001`, `1002` or `1003` | The static directory users |
+| Password | see `docker/freeswitch/conf/directory/default.xml` | |
+| Domain | `voiceplatform.local` | The directory domain (`docker/freeswitch/conf/freeswitch.xml:34`). The profile no longer forces a register domain, so the softphone must send this one. |
+| Outbound proxy | `<machine IP>:5080` | The internal profile's port (`freeswitch.xml:41`) |
+| Transport | UDP | |
+| STUN | off | |
+
+Check the registrations:
 
 ```bash
-cd /Users/keegan/revup
-docker compose up -d
+docker exec voip-freeswitch fs_cli -p "${FREESWITCH_ESL_PASSWORD:-ClueCon}" -x "sofia status profile internal reg"
 ```
 
-Wait for all services to be healthy:
-```bash
-docker compose ps
-```
+Audio check before going further: dial `9196` from any softphone. FreeSWITCH answers and echoes your voice (`docker/freeswitch/conf/dialplan/public.xml`, extension `echo_test`).
 
-## Step 2: Configure Zoiper Clients
+Extension-to-extension dialing (`1003` calls `1001` directly) is not available. The `default` context was stripped for RCF-V1, and unauthenticated calls land in `public`, which routes only full phone numbers.
 
-You need to set up 3 Zoiper instances (can use multiple devices or VMs):
+## Step 2: log in to the API
 
-### Registration Settings for ALL Extensions
-
-| Setting | Value |
-|---------|-------|
-| **Domain/Server** | `localhost` or your machine's IP |
-| **Port** | `5080` |
-| **Transport** | UDP |
-| **Auth Username** | Same as extension (1001, 1002, 1003) |
-| **Password** | `test1234` |
-
-### Extension 1001 (RCF Target A)
-- Username: `1001`
-- Password: `test1234`
-
-### Extension 1002 (RCF Target B)
-- Username: `1002`
-- Password: `test1234`
-
-### Extension 1003 (Caller)
-- Username: `1003`
-- Password: `test1234`
-
-### Zoiper Configuration Steps
-
-1. Open Zoiper
-2. Click "Create Account" or "Add Account"
-3. Choose "SIP" as the account type
-4. Enter:
-   - Username: `1001` (or 1002, 1003)
-   - Password: `test1234`
-   - Domain: `localhost:5080` (or `YOUR_IP:5080`)
-5. In advanced settings:
-   - Transport: UDP
-   - Outbound Proxy: leave empty
-   - STUN: disable (not needed for local testing)
-6. Save and wait for "Registered" status
-
-## Step 3: Verify Registrations
-
-Check FreeSWITCH for registered users:
+Every provisioning call needs an admin token. The seeded dev admin is described in `docs/agents/LOCAL_DEV.md` → Seed data.
 
 ```bash
-docker exec voip-freeswitch fs_cli -x "sofia status profile internal reg"
+API=http://localhost:8000
+TOKEN=$(curl -s -X POST $API/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"<admin email>","password":"<admin password>"}' | jq -r .access_token)
 ```
 
-You should see all 3 extensions registered.
-
-## Step 4: Test Direct Extension Calling
-
-Before testing RCF, verify extensions can call each other directly:
-
-From Zoiper 1003, dial `1001`:
-- Extension 1001 should ring
-- Answer and verify two-way audio
-
-From Zoiper 1003, dial `1002`:
-- Extension 1002 should ring
-
-## Step 5: Set Up Test RCF via API
-
-### 5.1 Create a Test Customer
+## Step 3: create a customer and an RCF number
 
 ```bash
-curl -X POST http://localhost:8080/customers \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Test RCF Customer",
-    "account_type": "rcf",
-    "credit_limit": 100,
-    "traffic_grade": "enterprise"
-  }'
+# Customer (admin only). Note the returned id.
+curl -s -X POST $API/v1/customers \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Test RCF Customer","account_type":"rcf"}' | jq .
+
+# RCF number forwarding to extension 1001 (admin only)
+curl -s -X POST $API/v1/rcf \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"customer_id":<id>,"did":"+15555550001","forward_to":"1001","ring_timeout":30}' | jq .
 ```
 
-Note the returned `id` (e.g., `1`).
+Rules the request must meet (`docker/api/src/routers/rcf.py`, `docker/api/src/utils/phone.py`):
 
-### 5.2 Create an RCF DID Forwarding to Extension 1001
+- `did` must be E.164. Use a full 10-digit number such as `+15555550001`. The `public` dialplan only hands 10 to 15 digit numbers to the router, so a short test DID such as `+15550001` is accepted by the API but never routed.
+- `forward_to` may be a phone number or a 3 to 6 digit extension. Only staff may set an extension. FreeSWITCH treats only `10xx` as a local extension (`inbound_router.lua:1002`), so use `1001` to `1003`.
+
+## Step 4: call it
+
+From softphone `1003`, dial `5555550001`.
+
+Expected:
+
+- Softphone `1001` rings.
+- The FreeSWITCH log shows the local bridge:
 
 ```bash
-curl -X POST http://localhost:8080/rcf \
-  -H "Content-Type: application/json" \
-  -d '{
-    "customer_id": 1,
-    "did": "+15551001001",
-    "forward_to": "1001",
-    "pass_caller_id": true,
-    "ring_timeout": 30
-  }'
+docker logs voip-freeswitch 2>&1 | grep "RCF Bridge (LOCAL)" | tail -5
+# ... RCF Bridge (LOCAL): +15555550001 -> user/1001@voiceplatform.local
 ```
 
-You can also use the test DID pattern `555XXXX`:
-```bash
-curl -X POST http://localhost:8080/rcf \
-  -H "Content-Type: application/json" \
-  -d '{
-    "customer_id": 1,
-    "did": "+15550001",
-    "forward_to": "1001",
-    "pass_caller_id": true,
-    "ring_timeout": 30
-  }'
-```
-
-## Step 6: Test RCF Routing - Initial Forward to 1001
-
-From Zoiper extension 1003, dial: `5550001`
-
-**Expected Result:**
-- Extension 1001 should ring (not 1002)
-- The call routes through the RCF Lua script
-- FreeSWITCH logs will show: `RCF Bridge (LOCAL): +15550001 -> user/1001@voiceplatform.local`
-
-Check the logs:
-```bash
-docker logs voip-freeswitch 2>&1 | grep -i "RCF Bridge"
-```
-
-## Step 7: Update RCF to Forward to Extension 1002
-
-Now update the RCF to forward to 1002:
+## Step 5: change the forward and call again
 
 ```bash
-curl -X PUT http://localhost:8080/rcf/+15550001 \
-  -H "Content-Type: application/json" \
-  -d '{
-    "forward_to": "1002"
-  }'
+curl -s -X PUT "$API/v1/rcf/+15555550001" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"forward_to":"1002"}' | jq .
 ```
 
-Expected response:
-```json
-{
-  "id": 1,
-  "did": "+15550001",
-  "forward_to": "1002",
-  "pass_caller_id": true,
-  "enabled": true,
-  "ring_timeout": 30,
-  "customer_id": 1,
-  "customer_name": "Test RCF Customer"
-}
-```
+From softphone `1003`, dial `5555550001` again.
 
-## Step 8: Test RCF Routing - Now Forwards to 1002
+Expected:
 
-From Zoiper extension 1003, dial `5550001` again:
+- Softphone `1002` rings, and `1001` does not.
+- The log line now ends `-> user/1002@voiceplatform.local`.
 
-**Expected Result:**
-- Extension 1002 should ring (not 1001 anymore!)
-- This proves the API update changed the routing
+That is the whole proof: the API write changed the route with no restart.
 
-Check the logs:
-```bash
-docker logs voip-freeswitch 2>&1 | grep -i "RCF Bridge" | tail -5
-```
+## Summary
 
-You should see:
-```
-RCF Bridge (LOCAL): +15550001 -> user/1002@voiceplatform.local
-```
-
-## Step 9: Verify the Complete Test Scenario
-
-| Step | Action | Expected Result |
-|------|--------|-----------------|
-| 1 | Register 1001, 1002, 1003 to FreeSWITCH | All show "Registered" |
-| 2 | Create RCF DID `+15550001` -> `1001` | API returns success |
-| 3 | From 1003, dial `5550001` | Extension 1001 rings |
-| 4 | Update RCF to forward to `1002` | API returns new forward_to |
-| 5 | From 1003, dial `5550001` | Extension 1002 rings |
+| Step | Action | Expected |
+|---|---|---|
+| 1 | Register 1001, 1002, 1003 | All listed by `sofia status profile internal reg` |
+| 3 | Create `+15555550001` → `1001` | API returns the new row |
+| 4 | 1003 dials `5555550001` | 1001 rings |
+| 5 | `PUT` `forward_to` = `1002`, dial again | 1002 rings |
 
 ## Troubleshooting
 
-### Extensions Not Registering
+| Symptom | Check |
+|---|---|
+| Softphone does not register | `docker compose ps freeswitch`. Then `docker logs voip-freeswitch 2>&1 | grep -i auth`. Confirm the softphone domain is `voiceplatform.local` and the proxy port is 5080. |
+| API returns 401 | The token is missing or expired (8 hours by default). Log in again. |
+| API returns 403 on create | The user is not an admin. Create and delete are admin only. |
+| Call fails, log shows no `inbound_router` line | The dialed number is not 10 to 15 digits, so the dialplan did not hand it to the router. |
+| Call rejected, router ran | Look the number up: `curl -s -H "Authorization: Bearer $TOKEN" "$API/v1/rcf/+15555550001"`. Check `enabled` and that the customer is active. Then `docker logs voip-freeswitch 2>&1 | grep inbound_router | tail -20`. |
+| You hear a tone and the call ends | `TEST_MODE=true` and `forward_to` is a phone number, not a `10xx` extension. Test mode plays a tone instead of calling out. |
+| Target does not ring | The target extension is not registered, or registered under another domain. |
+| No audio | Dial `9196` to test media on its own. On a LAN, check `EXTERNAL_RTP_IP`. |
+| API unreachable | `curl $API/health`, then `docker logs voip-api`. |
 
-1. Check FreeSWITCH is running:
-   ```bash
-   docker compose ps freeswitch
-   ```
+The stack's own start-up problems are in `docs/agents/LOCAL_DEV.md` → Common failures.
 
-2. Check port 5080 is accessible:
-   ```bash
-   nc -zv localhost 5080
-   ```
+## API calls used
 
-3. Check FreeSWITCH logs for auth failures:
-   ```bash
-   docker logs voip-freeswitch 2>&1 | grep -i auth
-   ```
+All need `Authorization: Bearer <token>`. The full endpoint reference is `docker/api/CLAUDE.md`.
 
-### RCF Not Routing
+| Call | Who |
+|---|---|
+| `POST /v1/rcf` | admin |
+| `GET /v1/rcf/{did}` | any signed-in user, scoped to their customer |
+| `PUT /v1/rcf/{identifier}` or `PATCH` | admin or a writer of the owning customer |
+| `GET /v1/rcf` (optional `?customer_id=`) | any signed-in user, scoped |
+| `DELETE /v1/rcf/{identifier}` | admin |
 
-1. Check the RCF exists in database:
-   ```bash
-   curl http://localhost:8080/rcf/+15550001
-   ```
+## Where the local-test support lives
 
-2. Check Lua script is being executed:
-   ```bash
-   docker logs voip-freeswitch 2>&1 | grep -i inbound
-   ```
+| File | What it provides |
+|---|---|
+| `docker/freeswitch/conf/directory/default.xml` | Static test users 1001 to 1003 |
+| `docker/freeswitch/conf/dialplan/public.xml` | `public` context: echo test `9196`, and the `inbound_handler` extension that runs `inbound_router.lua` for 10 to 15 digit numbers |
+| `docker/freeswitch/scripts/inbound_router.lua` | `is_local_extension()` (`10xx`) and the `user/<ext>@<domain>` bridge. Phone-number targets go out through the SBC as `sofia/external/<number>@<SBC>:5060`. |
+| `docker/freeswitch/conf/sofia/internal.xml` | Internal profile on 5080, `context=public`, `auth-calls=false`, inbound ACL `trusted` (loopback and private ranges) |
 
-3. Check Redis cache (it caches RCF for 5 minutes):
-   ```bash
-   docker exec voip-redis redis-cli KEYS "rcf:*"
-   docker exec voip-redis redis-cli HGETALL "rcf:+15550001"
-   ```
+## History
 
-4. Force cache invalidation:
-   ```bash
-   docker exec voip-redis redis-cli DEL "rcf:+15550001"
-   ```
-
-### Audio Issues
-
-1. Check RTP ports are exposed:
-   ```bash
-   docker compose ps | grep 16384
-   ```
-
-2. Try calling the echo test to verify audio:
-   - From any extension, dial `9196`
-   - You should hear your voice echoed back
-
-### Cannot Reach API
-
-```bash
-curl http://localhost:8080/health
-```
-
-If this fails, check API container:
-```bash
-docker logs voip-api
-```
-
-## API Reference
-
-### Create RCF
-```bash
-POST /rcf
-{
-  "customer_id": 1,
-  "did": "+15550001",
-  "forward_to": "1001",    # Can be local ext (1001) or E.164 (+15551234567)
-  "pass_caller_id": true,
-  "ring_timeout": 30
-}
-```
-
-### Get RCF
-```bash
-GET /rcf/{did}
-```
-
-### Update RCF
-```bash
-PUT /rcf/{did}
-{
-  "forward_to": "1002"
-}
-```
-
-### List All RCF
-```bash
-GET /rcf
-GET /rcf?customer_id=1
-```
-
-### Delete RCF
-```bash
-DELETE /rcf/{did}
-```
-
-## Files Modified for Local Testing
-
-The following files were configured to enable local Zoiper testing:
-
-1. **`/docker/freeswitch/conf/directory/default.xml`**
-   - Added users 1001, 1002, 1003 with password `test1234`
-
-2. **`/docker/freeswitch/conf/dialplan/public.xml`**
-   - Added `default` context for registered users
-   - Added local extension dialing (10XX pattern)
-   - Added test RCF DID pattern (555XXXX)
-
-3. **`/docker/freeswitch/scripts/inbound_router.lua`**
-   - Added `is_local_extension()` function
-   - Routes to `user/XXXX@domain` for local extensions
-   - Routes to `sofia/gateway/carrier/number` for PSTN
-
-4. **`/docker/freeswitch/conf/sofia/internal.xml`**
-   - Enabled `auth-calls` for digest authentication
-   - Enabled NAT detection for local testing
-   - Added logging for auth failures
+- 2026-12-22: rewritten against the code. Corrections to the original:
+  - The API is on host port 8088 by default (8080 is the UI), and every call needs a JWT. The original used port 8080 with no login.
+  - Paths are `/v1/rcf` and `/v1/customers` (the unprefixed aliases also exist).
+  - The 7-digit test DID (`5550001`) and direct extension dialing were dropped: softphone calls land in the `public` context, where neither is routed.
+  - The Redis cache steps were removed. `inbound_router.lua` has no Redis route cache.
+  - The "RTP ports are exposed" check was removed. FreeSWITCH uses host networking and publishes no ports.
+  - The softphone domain is `voiceplatform.local`, not `localhost:5080`.
+  - PSTN targets leave through `sofia/external` and the SBC, not `sofia/gateway/carrier`.
+  - `auth-calls` is `false` on the internal profile, not enabled.
+- 2026-04-07 (initial commit): written for the proof-of-concept stack.

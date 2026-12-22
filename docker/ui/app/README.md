@@ -1,73 +1,53 @@
-# React + TypeScript + Vite
+# Portal app (`docker/ui/app`)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The React single-page app behind the customer and staff portal. Vite builds it; the nginx image in `docker/ui/` serves it and proxies `/api/` to the API.
 
-Currently, two official plugins are available:
+The full guide is [`docker/ui/CLAUDE.md`](../CLAUDE.md). Start there before changing code.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Stack
 
-## React Compiler
+React 19, TypeScript 6, Vite 8, React Router 7, TanStack Query 5, Tailwind CSS 4. Versions are in `package.json`.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Commands
 
-## Expanding the ESLint configuration
+Run from this directory.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm ci                                                   # install exactly package-lock.json
+VITE_API_PROXY_TARGET=http://localhost:8088 npm run dev  # dev server on http://localhost:5173, against the compose API
+npm run build                                            # type-check and bundle (tsc -b && vite build)
+npm run lint                                             # ESLint (not in CI; fails on some existing code)
+node scripts/check-theme-tokens.mjs                      # light and dark colour tokens are in sync
+node scripts/run-ivr-tests.mjs                           # IVR builder self-tests
+node scripts/run-layout-test.mjs                         # SIP ladder layout test
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+- Set `VITE_API_PROXY_TARGET`. Without it the dev proxy keeps the `/api` prefix, which the API does not serve.
+- `npm run build` is the check that the Docker image and CI run. Do not use `tsc --noEmit`: `tsconfig.json` is a solution file, so that command checks no files and always passes.
+- Starting the API locally: [`docs/agents/LOCAL_DEV.md`](../../../docs/agents/LOCAL_DEV.md).
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Layout
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+| Path | What |
+|---|---|
+| `index.html` | Entry page; sets the theme before first paint |
+| `src/main.tsx`, `src/App.tsx` | Providers; the route map and guards |
+| `src/pages/` | One folder or file per page |
+| `src/components/` | Shared components: `auth/`, `layout/` (sidebar, layout kit), `ui/` (primitives, `Select`), `sip-ladder/` |
+| `src/flow/` | The Visual IVR flow builder |
+| `src/api/`, `src/types/` | API client modules and their types |
+| `src/contexts/` | Auth and theme state |
+| `src/config/` | Feature flag and product catalog |
+| `src/styles/` | Theme tokens and page CSS |
+| `scripts/` | Theme check and self-test runners |
+| `public/` | Static images |
+
+## Rules in one screen
+
+- Put every React hook above every early `return`.
+- Use theme tokens for colour, never a literal. Check light and dark.
+- Use the themed `<Select>`, never a native `<select>`.
+- Customer pages read `effectiveCustomer`. Test them as an admin in "View as Customer".
+- Never show a customer staff-only data.
+
+Reasons and details: [`docker/ui/CLAUDE.md`](../CLAUDE.md).

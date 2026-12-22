@@ -20,6 +20,24 @@
 > - The Geo-LB cutover steps.
 > - The 13-VM cost estimate.
 >
+> **Where to look first (2026-12-22).** For current facts read the agent
+> guides, not this file:
+>
+> | Topic | Current source |
+> |---|---|
+> | VMs, IPs, subnets, load balancers, firewall | `docs/agents/GCP.md` |
+> | Per-VM `.env` variables | `docs/agents/ENVIRONMENT.md` |
+> | Deploy, drain, verify, rollback | `docs/agents/DEPLOY.md` |
+> | Carrier behaviour and call flow | `docs/agents/TELEPHONY.md` |
+> | Alerts and dashboards | `docs/agents/OBSERVABILITY.md` |
+>
+> What this file is still for: the reasoning behind the multi-zone design, the
+> per-zone `.env` matrices as a worked example, the HA cutover descriptions and
+> the zone bring-up order. Historical sections that must not be followed:
+> "Geo Load Balancer (Key Distributor)", the planned "Firewall Rules" table,
+> "Cross-Region Costs", "Total Cost Estimate", the Geo-LB steps of
+> "Implementation Phases", and the final "Rollback" block.
+>
 > Geo/DNS steering survives only as a **PLANNED** Infoblox DTC step
 > (`docs/INFOBLOX_DTC_CRAG_DNS_ASK.md`, `PRODUCTION_ARCHITECTURE.md` §3.5).
 > Sections below are marked **(historical)**, **(current)** or **(planned)**

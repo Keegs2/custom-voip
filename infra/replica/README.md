@@ -1,5 +1,15 @@
 # Phase 1 — Sandbox read-replica of the prod DID inventory
 
+> **Status (checked 2026-12-22): historical, sandbox only. Do not run this on `RCF-V1` production.**
+> - It describes the sandbox VM (`fs-media`), which runs a different branch. The `postgres-replica`
+>   service and the `replica` compose profile it uses are not in any compose file on `RCF-V1`.
+> - The `sandbox_replica` slot is absent from the production primary (`docker/postgres/CLAUDE.md`,
+>   `PRODUCTION_ARCHITECTURE.md` §8.1, verified 2026-09-04). Step 1 would re-create it, and an
+>   unused slot retains WAL on the primary until its disk fills.
+> - `docs/SHARED_DID_INVENTORY_PLAN.md`, named below, is not in this branch.
+> - Production replicas (`east-db-standby`, `west-db`, `central-db`) are documented in
+>   `docs/agents/GCP.md` and `docker/postgres/CLAUDE.md`.
+
 Stands up a PostgreSQL **physical streaming standby** of the prod East primary,
 co-located on the sandbox VM, so the sandbox reads the real DID inventory
 read-only and can never write back to prod. See `docs/SHARED_DID_INVENTORY_PLAN.md`.

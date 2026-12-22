@@ -15,14 +15,22 @@ the `x5u` embedded in every signed PASSporT.
 until first install. Lifecycle: `docs/STIR_TRUST_BUNDLE_RUNBOOK.md`. Everything
 else still 404s.
 
+**Third served path** (added after this README was written; see the `Caddyfile` header):
+`https://fs-cert.granitevoip.com/stir/sti-pa-crl.pem`, the STI-PA CRL, refreshed daily by
+the same script and pulled by the SBCs.
+
 We self-host because org policy (Domain Restricted Sharing) blocks public GCS.
 Public reachability here is a **firewall/network** concern, not IAM.
 
 ## Deploy (East services VM, repo at `/opt/revup`)
 
 ```bash
-docker compose -f docker-compose.x5u.yml up -d
+cd /opt/revup && sudo docker compose -f docker-compose.x5u.yml up -d
 ```
+
+**Never add `--remove-orphans`.** This file shares its compose project with
+`docker-compose.services.yml`; the flag would delete the whole services stack. The
+"orphan containers" warning the command prints is harmless.
 
 Only two env vars matter (`X5U_DOMAIN`, `X5U_ACME_EMAIL`) — see
 `infra/stir/.env.x5u.example`. Set `X5U_ACME_EMAIL` to a real ops mailbox first.
