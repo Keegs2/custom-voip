@@ -1,87 +1,179 @@
-# revup — RCF-V1 (Remote Call Forwarding) — **PRODUCTION**
+# Granite CRAG voice platform
 
-> **You are on the `RCF-V1` branch — the production system.** It is the
-> carrier-grade Remote Call Forwarding platform deployed for Granite
-> Telecommunications: **RCF + SIP trunks + API-calling backend only.**
+A carrier-grade voice platform built for Granite Telecommunications. Its core product is **Remote Call Forwarding (RCF)**: a call to one of our numbers is forwarded to wherever the customer wants it.
+
+You are on `RCF-V1`, the production branch. It runs live calls in three Google Cloud zones.
+
+> New to the repository? Start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
 >
-> **There is no UCaaS here** — no WebRTC/softphone, voicemail, conferencing,
-> chat, IVR, or call recording. That stack lives on the `unified` branch.
+> Using a coding agent? It should start at [`CLAUDE.md`](CLAUDE.md) (also reachable as `AGENTS.md`). This page is the same picture for people.
 
-## Branch map — what is built where
+## Contents
 
-| Branch | What it is | Deployed | Has UCaaS / WebRTC? |
-|---|---|---|---|
-| **`RCF-V1`** (here) | Production RCF platform — RCF + SIP trunks + API-calling backend, hardened for live carrier traffic. | **Production** (4 VMs, GCP us-east1-b) | No |
-| **`unified`** | RCF-V1 base **+** full UCaaS (Verto softphone, voicemail, conferencing, chat, IVR, recordings) **+** shared DID-inventory replica. | Sandbox (single all-in-one VM) | Yes |
-| `Full-System` | Legacy full-stack branch — superseded by `unified`. | No | Yes (legacy) |
+1. [What is live](#what-is-live)
+2. [How it works](#how-it-works)
+3. [Where it runs](#where-it-runs)
+4. [What is in this repository](#what-is-in-this-repository)
+5. [Run it on your machine](#run-it-on-your-machine)
+6. [Run the tests](#run-the-tests)
+7. [Make a change](#make-a-change)
+8. [Deploy](#deploy)
+9. [Rules](#rules)
+10. [Where to read more](#where-to-read-more)
 
-## What is built on this branch
+## What is live
 
-- **RCF** — DID → forward_to routing (the core product). Provisioning API + admin UI.
-- **SIP Trunks** — IP-authenticated trunks, call-path packages, CPS tiers.
-- **API Calling** — **retired 2026-09** (switched off, code kept behind `API_CALLING_ENABLED`
-  in the API/FreeSWITCH env and `docker/ui/app/src/config/features.ts`; flip both to restore).
-- **Admin suite** — customers, trunks, CDRs, rates, tiers, carriers, SIPp, DID inventory,
-  user lookup, call-quality analytics.
-- **SIP troubleshooting** — Homer SIP capture (HEP). The per-VM production deploy uses the
-  **Homer 10** tier (ClickHouse + qryn + Grafana); the local all-in-one dev compose still
-  ships the older Homer 7 tier.
-- **Carrier** — Bandwidth (account 9900717), Dallas + LA, multi-carrier failover.
+| Product | State |
+|---|---|
+| Remote Call Forwarding | Live, generally available |
+| SIP Trunking | Early access. Calls work; the customer page is a placeholder. |
+| Encrypted Visual Voicemail | Early access |
+| Visual IVR | Built. Switched on per zone with `IVR_ENABLED`. |
+| API Calling | Switched off (code kept behind `API_CALLING_ENABLED`) |
+| Softphone, conferencing, chat (UCaaS) | Not on this branch. See the `unified` branch. |
 
-**Not on this branch** (see `unified`): `webrtc`/`verto`, `voicemail`, `conference`,
-`chat`, `presence`, `extensions`, `ivr`, `recordings`, `queues`, coturn, the shared
-DID-inventory read-replica, and the UCaaS schema tables.
+Details and the switch for each: [`docs/agents/PRODUCTS.md`](docs/agents/PRODUCTS.md).
 
-## Production deployment — 4 VMs, GCP `us-east1-b`
+## How it works
 
-Each zone is a self-contained SIP/RTP stack; calls never cross zones. Inbound flows
-Bandwidth → NLB VIP (`34.24.133.82:5060`) → an SBC → FreeSWITCH → carrier.
-
-| VM | Role | Compose file | Services |
-|---|---|---|---|
-| SBC-1 (`10.142.0.100`) | SBC | `docker-compose.sbc.yml` | Kamailio |
-| SBC-2 (`10.142.0.101`) | SBC | `docker-compose.sbc.yml` | Kamailio |
-| Media (`192.168.10.2`) | FreeSWITCH | `docker-compose.media.yml` | FreeSWITCH + Redis |
-| Services (`10.142.0.103`) | App/data | `docker-compose.services.yml` | API + UI + Homer 10 (ClickHouse/qryn/Grafana); **PostgreSQL + PgBouncer run bare-metal on this VM, not in Docker** |
-
-```bash
-sudo docker compose -f docker-compose.sbc.yml up -d       # each SBC VM
-sudo docker compose -f docker-compose.media.yml up -d     # media VM
-sudo docker compose -f docker-compose.services.yml up -d  # services VM
+```
+Carriers (Bandwidth, Sinch)
+        |
+        v
+Zone load balancer  ──►  SBC (Kamailio)  ──►  Media server (FreeSWITCH)
+                          active + standby      active + standby
+                                                     |
+                               number lookup ◄───────┤  zone database replica
+                               call record   ────────┤► API (East) ──► database primary
+                               forwarded leg ────────┘► back out through the SBC to a carrier
 ```
 
-The `docker-compose.yml` at the repo root is an **all-in-one local-dev** stack (single
-host) for development/testing — not the production layout.
+1. A carrier sends a call to one of three zone addresses.
+2. The **SBC** (Kamailio) checks the source, applies rate limits, hides our internal addresses and hands the call to FreeSWITCH.
+3. **FreeSWITCH** runs a Lua script that looks the number up and runs its product: forward the call, deliver it to a customer PBX, take a voicemail or run an IVR flow.
+4. A forwarded call goes back out through the SBC, which signs it (STIR/SHAKEN) and sends it to a carrier. If the destination is another number we own, the call is delivered internally instead.
+5. When the call ends, FreeSWITCH posts a call record to the **API**. Every database write goes through it.
+6. Every SIP message is copied to **Homer** so calls can be traced afterwards.
 
-## Account types
+| Part | Built with | Code |
+|---|---|---|
+| SBC | Kamailio | [`docker/kamailio/`](docker/kamailio/) |
+| Media server and call logic | FreeSWITCH, Lua | [`docker/freeswitch/`](docker/freeswitch/) |
+| API | Python, FastAPI | [`docker/api/`](docker/api/) |
+| Customer and staff portal | React, TypeScript | [`docker/ui/`](docker/ui/) |
+| Database | PostgreSQL, TimescaleDB, PgBouncer | [`docker/postgres/`](docker/postgres/) |
+| SIP capture | Homer 10 (ClickHouse, qryn, Grafana) | [`docker/homer/`](docker/homer/) |
+| Ops agent on every VM | Python | [`docker/carrier-monitor/`](docker/carrier-monitor/) |
 
-| Type | Sees in UI |
+More: [`docs/agents/ARCHITECTURE.md`](docs/agents/ARCHITECTURE.md) and [`docs/agents/TELEPHONY.md`](docs/agents/TELEPHONY.md).
+
+## Where it runs
+
+Three zones in Google Cloud. Each is a complete stack, and a call never crosses zones.
+
+| Zone | Region | Holds |
+|---|---|---|
+| East | `us-east1` | 2 SBCs, 2 FreeSWITCH, plus the API, portal, Homer and the database primary |
+| West | `us-west1` | 2 SBCs, 2 FreeSWITCH, a database replica |
+| Central | `us-central1` | 2 SBCs, 2 FreeSWITCH, a database replica |
+
+- In each pair one node is active and one is a standby. Failover is automatic.
+- Carriers spread calls across the three zones themselves. A zone that is unhealthy stops answering and the carriers use the others.
+- The design target is 99.999% availability. The alerting objective is 99.95% monthly. They are not the same number.
+
+VM names, addresses and load balancers: [`docs/agents/GCP.md`](docs/agents/GCP.md).
+
+## What is in this repository
+
+| Path | What |
 |---|---|
-| `rcf` | RCF only (DID → forward_to). No UCaaS, ever. |
-| `trunk` / `hybrid` | SIP Trunking / RCF + SIP Trunking (admin-managed) |
-| `api` | API Calling — **retired 2026-09** (disabled, code kept behind `API_CALLING_ENABLED`) |
+| `docker/` | One directory per service, each with its own guide (`CLAUDE.md`) |
+| `docker-compose.yml` | The whole system on one machine, for development |
+| `docker-compose.sbc.yml`, `.media.yml`, `.services.yml`, `.db.yml` | Production, one file per VM role |
+| `tests/` | API tests (pytest) and Lua call-logic harnesses |
+| `infra/` | Infrastructure as code (OpenTofu) and STIR/SHAKEN tooling |
+| `scripts/` | Operational scripts |
+| `docs/` | Design documents, interface contracts and runbooks. Index: [`docs/README.md`](docs/README.md) |
+| `docs/agents/` | Topic guides: architecture, telephony, deploy, testing and more |
+| `.github/workflows/ci.yml` | CI |
 
-**RCF customers never see UCaaS features.** That isolation is the core product rule.
+## Run it on your machine
 
-## Documentation index
+You need Docker.
 
-| Doc | Covers |
+```bash
+git clone https://github.com/Keegs2/custom-voip.git
+cd custom-voip
+cp .env.example .env
+docker compose up -d --build postgres redis api ui   # API, database and portal
+```
+
+Then open `http://localhost:8080`. This is enough for most work. New here? Follow [`CONTRIBUTING.md`](CONTRIBUTING.md) step by step.
+
+The local stack is for development only and differs from production in several ways. Running FreeSWITCH and Kamailio locally, ports, and the development login: [`docs/agents/LOCAL_DEV.md`](docs/agents/LOCAL_DEV.md).
+
+## Run the tests
+
+| What | Command |
 |---|---|
-| [`CLAUDE.md`](CLAUDE.md) | Architecture, GCP production topology + IPs, hard-won SIP/infra lessons, gotchas, env reference |
-| [`GCP_DEPLOYMENT_PLAN.md`](GCP_DEPLOYMENT_PLAN.md) | GCP topology, NLB config, per-VM env vars |
-| [`PRODUCTION_ARCHITECTURE.md`](PRODUCTION_ARCHITECTURE.md) | Capacity planning, scaling |
-| [`docs/LOCAL_RCF_TESTING.md`](docs/LOCAL_RCF_TESTING.md) | Local RCF testing |
-| [`infra/OPENTOFU_PLAN.md`](infra/OPENTOFU_PLAN.md) · [`infra/INFRASTRUCTURE_PLAN.md`](infra/INFRASTRUCTURE_PLAN.md) · [`infra/WEST_ZONE_BUILDOUT.md`](infra/WEST_ZONE_BUILDOUT.md) | GCP IaC + multi-zone expansion |
-| [`docs/UCAAS_PLAN.md`](docs/UCAAS_PLAN.md) | UCaaS roadmap (delivered on `unified`) |
-| component `CLAUDE.md` files | `docker/{api,ui,freeswitch,kamailio,postgres,homer}/` deep dives |
+| Portal compiles | `cd docker/ui/app && npm ci && npm run build` |
+| API tests | `pip install -r tests/requirements.txt` then `TEST_PG_BIN=<path to PostgreSQL 16 bin> python3 -m pytest tests -q -rs` |
+| Call-logic tests | `lua tests/lua/<name>_harness.lua` |
 
-## Notes
+Two things catch people out:
 
-- **Deploy workflow:** push to GitHub → SSH to VM → `sudo git pull` → rebuild/restart.
-  Never `gcloud scp`. Repo path on VMs is `/opt/revup`; all commands need `sudo`.
-- **`.env` is not in git** (secrets). Each VM has its own `/opt/revup/.env`; see
-  `GCP_DEPLOYMENT_PLAN.md` for the per-VM variable list.
-- **Type-check the UI before pushing:** `cd docker/ui/app && npm run build` (`tsc -b && vite build`;
-  `tsc --noEmit` checks nothing here because `tsconfig.json` is a solution file). CI
-  (`.github/workflows/ci.yml`) runs it and the API/Lua tests on every PR; see `CLAUDE.md` → CI.
-- **Live RCF test DID:** `+16174544217` → forwards to `+17744045256`.
+- Use `npm run build`, not `tsc --noEmit`. The second checks nothing in this project.
+- Without PostgreSQL 16 binaries or a `lua` interpreter, tests skip silently. Read the skip summary. CI fails on any skip.
+
+More: [`docs/agents/TESTING.md`](docs/agents/TESTING.md).
+
+## Make a change
+
+1. Branch from `RCF-V1`: `git worktree add .claude/worktrees/<name> -b <type>/<name> origin/RCF-V1`.
+2. Read the guide in the directory you are changing.
+3. Put a new feature behind a flag that defaults off.
+4. Add tests. Update the guide.
+5. Open a pull request against `RCF-V1`. Say why, what changed, how it was tested and what the deploy needs.
+6. CI must pass. The owner merges with a merge commit.
+
+More: [`docs/agents/GIT.md`](docs/agents/GIT.md) and [`docs/agents/CODING.md`](docs/agents/CODING.md).
+
+## Deploy
+
+Merging deploys nothing. The owner deploys by hand in a maintenance window:
+
+1. On each VM that needs the change: `cd /opt/revup && sudo git pull`.
+2. Rebuild or restart only what changed.
+3. Verify with a real test call.
+
+| What changed | Effect of deploying it |
+|---|---|
+| Lua call logic or FreeSWITCH config | Takes effect on the next call. No restart. |
+| API or portal | Rebuild on the services VM. Calls are not affected. |
+| Kamailio | Rebuild each SBC, standby first. Each active SBC causes one failover of about 10 seconds. |
+| FreeSWITCH image | About 5 minutes per node. Drops that node's calls. |
+| Database | Migrations are applied by hand on the East primary. |
+
+There is no staging environment. The exact command for each case, and the traps: [`docs/agents/DEPLOY.md`](docs/agents/DEPLOY.md) and [`docs/agents/GOTCHAS.md`](docs/agents/GOTCHAS.md).
+
+## Rules
+
+- **Never use `--remove-orphans` with `docker compose`.** On a production VM it deletes the container that serves our STIR/SHAKEN certificate, or the whole services stack. Ignore Compose's "orphan containers" warning; it is harmless. See [Gotcha 19](docs/agents/GOTCHAS.md).
+- **Only the owner touches production.** Nobody else runs `gcloud`, `tofu` or `ssh` against it. The cloud project is shared with other teams.
+- **No secrets in git.** This repository is public. Secrets live in each VM's `/opt/revup/.env`.
+- **Customers never see** rates, costs, exact call durations or how calls are routed.
+- **Changes to the billing export** are opt-in and default off, because the billing system reads that file.
+- **Say exactly what is live.** Do not describe a built-but-off feature as available.
+
+## Where to read more
+
+| I want to | Read |
+|---|---|
+| Understand the whole system | [`docs/agents/ARCHITECTURE.md`](docs/agents/ARCHITECTURE.md) |
+| Understand call routing and SIP | [`docs/agents/TELEPHONY.md`](docs/agents/TELEPHONY.md) |
+| Work on one service | the `CLAUDE.md` in its directory under `docker/` |
+| Look up an environment variable | [`docs/agents/ENVIRONMENT.md`](docs/agents/ENVIRONMENT.md) |
+| Work with the database | [`docs/agents/DATABASE.md`](docs/agents/DATABASE.md) |
+| See metrics, alerts and SIP traces | [`docs/agents/OBSERVABILITY.md`](docs/agents/OBSERVABILITY.md) |
+| Find a design doc, contract or runbook | [`docs/README.md`](docs/README.md) |
+| See the long-form reference | [`PRODUCTION_ARCHITECTURE.md`](PRODUCTION_ARCHITECTURE.md) |

@@ -9,7 +9,26 @@
 > A VM resize, a new firewall rule, a new dispatcher group, a new migration —
 > if it lands in prod, it lands here in the same PR.
 >
-> **Last verified against production: 2026-09-04.**
+> **Last verified against production: 2026-09-04.** Later passes (2026-10-24,
+> 2026-12-22) checked it against repo code only.
+>
+> **Where to look first (2026-12-22).** The agent guides are the current,
+> short source for each topic. This file stays as the long-form reference.
+> If it disagrees with a guide, the guide wins; fix this file in the same PR.
+>
+> | Topic | Current source | Sections here |
+> |---|---|---|
+> | VMs, IPs, subnets, load balancers, firewall, OpenTofu | `docs/agents/GCP.md` | §2.1–2.4, §3 |
+> | Deploying, drain, verify, rollback | `docs/agents/DEPLOY.md` | §4.6, §10.4, §10.5 |
+> | Environment variables per VM role | `docs/agents/ENVIRONMENT.md` | §2.7 |
+> | Metrics, alerts, dashboards, SIP capture | `docs/agents/OBSERVABILITY.md` | §9 |
+> | Migrations and data layer | `docs/agents/DATABASE.md`, `docker/postgres/CLAUDE.md` | §8 (the §8.3 table stops at migration 57) |
+> | Call flow, carriers, STIR | `docs/agents/TELEPHONY.md`, `docker/kamailio/CLAUDE.md`, `docker/freeswitch/CLAUDE.md` | §4–§7 |
+> | Products | `docs/agents/PRODUCTS.md` | §1.1 |
+> | Every other document and its status | `docs/README.md` | §11 |
+>
+> Still only here: the port registry (§2.6), per-role container tables (§2.5),
+> the HA failure matrix (§1.4) and the drift register (§12).
 >
 > Deep-dive sources this document links to rather than duplicating:
 > - Root `CLAUDE.md` — hard-won SIP lessons, critical gotchas, env-var reference (canonical for those).
@@ -97,7 +116,7 @@ drill records them. DB restore is proven in a real recovery.
 | Both FS in a zone down | `/healthz` → 503 on both SBCs; SIP OPTIONS from external sources → 503 (`FS_AWARE_OPTIONS`) | Auto | Zone drains at its NLB; carriers retry the remaining zone VIPs. There is no DNS layer today (§3.5) |
 | Entire zone dark | NLB all-backends-unhealthy + GCM VIP uptime CRITICAL | Auto + page | Carrier-side distribution to remaining zone VIPs; also achievable deliberately via the maintenance plane (§4.6) |
 | Carrier PoP failure | Table-driven legs: the negative reply goes back to FS (Kamailio sets flags 8+9 on a validated `X-Carrier-IP`). Legacy `X-Carrier` legs: Kamailio 5xx/408/480/404 in-trunk flip (flag 8) → TC4 cross-trunk (flag 9) | Auto | FS dials the next trunk/SBC attempt down the zone priority list (§5.5); legacy legs retry the alternate Bandwidth PoP |
-| SBC unreachable from FS | TCP pre-check ≤1 s (1 s connect timeout, cached 30 s up / 10 s down) | Auto | Attempt loop (every eligible trunk, no cap since 2026-10-30, × {signaling VIP, SBC-1 direct}; Verizon rows the VIP only; legacy fallback = 4 attempts, §5.3). The pre-check is the ILB-bypass detector: an active-SBC death is still the ~10–12 s NLB/ILB flip |
+| SBC unreachable from FS | TCP pre-check ≤1 s (1 s connect timeout, cached 30 s up / 10 s down) | Auto | Attempt loop (every eligible trunk, no cap since 2026-10-30, × {signaling VIP, SBC-1 direct}; Verizon rows the VIP only; legacy fallback = 4 attempts, §5.3). The pre-check is the ILB-bypass detector: an active-SBC death is still the ~10–12 s NLB/ILB flip **Not working in production as of 2026-11: the Lua socket library does not load in the FreeSWITCH image, so the pre-check fails open and no target is ever skipped (PR #177, `docs/agents/TELEPHONY.md`).** |
 | Redis dies (media VM) | FS reconnect | Auto | Trunk/API caches fall through to PG; RCF path unaffected (already DB-only) |
 | Zone PG replica dies | postgres-exporter / replication guard | Manual repoint | Zone DID lookups fail → zone effectively drains; repoint `DB_HOST` per DB failover runbook |
 | PG primary dies | replication guard + GCM | Manual promote (`docs/runbooks/DB_FAILOVER_RUNBOOK.md`) | Active calls unaffected; provisioning + CDR ingest 503 until promotion (east-db-standby is the HA target) |
@@ -132,10 +151,14 @@ Notes:
 - `services` resize: PG retuned via `conf.d` drop-in `90-revup-32gb`
   (`shared_buffers=8GB`, `effective_cache_size=20GB`, `work_mem=32MB`) —
   applied by `scripts/services-tuning/apply_pg_32gb.sh`; budget doc
-  `docs/SERVICES_VM_32GB_TUNING.md`. Root `CLAUDE.md` still says
-  e2-standard-4 — drift, see §12.
+  `docs/SERVICES_VM_32GB_TUNING.md`. (The root-guide drift on this machine
+  type was closed 2026-10-24, §12 #6.)
 - `east-db-standby` has **no metrics agent** — monitored via replication SQL
   (`scripts/backup/replication_guard.sh`) from the primary.
+
+SBC and FS VMs in all three zones also carry a `vz-{zone}` tag (`vz-east`,
+`vz-west`, `vz-central`), added 2026-10-30 to scope the planned Verizon routes
+(`infra/vz-ipsec-gcp/README.md`). The tag columns in §2.1–2.3 predate it.
 
 ### 2.2 West — us-west1-b
 
@@ -203,6 +226,7 @@ External health checks: GCP NLB fs-aware HTTP HC on `:8080/healthz`
 |-----------|---------------|---------|---------|-------------|
 | `voip-freeswitch` | build `./docker/freeswitch` | host | :5080 udp+tcp (internal profile, inbound), :5090 udp+tcp (external profile, outbound), :8021 ESL (loopback + Docker/RFC1918 ACL), udp :16384–49151 RTP | `fs_cli` sofia status (needs `-p $ESL_PASSWORD`) |
 | `voip-redis` | build `./docker/redis` | bridge (6379 → host) | :6379 | `redis-cli ping` |
+| `voip-vm-forwarder` | build `./docker/vm-forwarder` | host | 127.0.0.1:9105 metrics (`VM_FORWARDER_METRICS_PORT`) | Delivers voicemail sealed during an East outage (§5.9, added 2026-10-25) |
 | `voip-ops-agent` (role=fs) | build `./docker/carrier-monitor` | host | :8710 (command API — binds `0.0.0.0` via `OPS_AGENT_BIND` default; reachability limited by the `allow-ops-agent` firewall tag rule, §3.6); 127.0.0.1:9103 (ESL exporter) | — |
 | `voip-vmagent` | victoriametrics/vmagent:v1.103.0 | host | :8429 | wget `:8429/health` |
 | `voip-node-exporter` | prom/node-exporter:v1.8.2 | host | :9100 | — |
@@ -212,14 +236,15 @@ Host/systemd on media VMs: `docker`, `google-cloud-ops-agent`,
 `revup-alert`-tagged syslog line → GCM log-match page; state in
 `/run/revup/fs-watchdog.state`; installer
 `scripts/fs-watchdog/install_fs_watchdog.sh`), `revup-alert@.service`.
-Entrypoint adds the VM's public IP to `lo` (GCE hairpin fix, `NET_ADMIN`).
+The image's `entrypoint.sh` (public IP on `lo`, GCE hairpin fix) is **not run**: see the correction in §3.8.
 
 #### Services role — `docker-compose.services.yml` + `docker-compose.x5u.yml` (1 VM: `services`)
 
 | Container | Image / Build | Network | Listens | Purpose |
 |-----------|---------------|---------|---------|---------|
 | `voip-api` | build `./docker/api` | bridge | 8088→8000 | FastAPI (provisioning, CDR ingest, call control, Homer search) |
-| `voip-cdr-exporter` | build `./docker/api` | bridge | — | CDR → Equinox FTP export loop (flag-gated, §8.5) |
+| `voip-cdr-exporter` | build `./docker/api` | bridge | — | CDR → Equinox FTP export loop (flag-gated, §8.5). Compose profile `cdr-export`: a plain `up -d` never starts it |
+| `voip-tts` | build `./docker/tts` | bridge | in-network only | Piper text-to-speech for Visual IVR prompts (added 2026-10-25; never on the call path) |
 | `voip-ui` | build `docker/ui` (nginx) | bridge | 8080→80, 8443→443 | React SPA + `/api/` + `/grafana/` reverse proxy |
 | `voip-ops-agent` (role=services) | build `./docker/carrier-monitor` | bridge | :8710 | NOC command API |
 | `voip-clickhouse` | clickhouse/clickhouse-server:23.3-alpine | bridge | :8123 HTTP, :9000 native | HEP storage |
@@ -383,7 +408,7 @@ targets these VIPs.
 
 | Zone | VIP | Forwarding rules | Backend / groups | Health check |
 |------|-----|------------------|------------------|--------------|
-| East | **34.24.133.82** | `sbc-vip-udp` / `sbc-vip-tcp` (:5060) | `sbc-group` (primary) + `east-sbc-standby-group` | `east-sbc-fs-aware-hc` — HTTP :8080 `/healthz`, 5s/2 |
+| East | **34.24.133.82** | `sbc-vip-udp` / `sbc-vip-tcp` (:5060) | `sbc-backend`: `sbc-group` (primary) + `sbc-standby-group` | `east-sbc-fs-aware-hc` — HTTP :8080 `/healthz`, 5s/2 |
 | West | **35.252.214.40** | `west-sbc-vip-udp` / `-tcp` | `west-sbc-backend`: `west-sbc-group` + `west-sbc-standby-group` | `west-sbc-healthz-hc` — HTTP :8080 `/healthz`, 5s/2 |
 | Central | **35.253.133.230** | `central-sbc-vip-udp` / `-tcp` | `central-sbc-backend`: `central-sbc-group` + `central-sbc-standby-group` | `central-sbc-fs-aware-hc` — HTTP :8080 `/healthz`, 5s/2 |
 
@@ -504,9 +529,13 @@ pool IP → carriers drop RTP/SIP (source ≠ SDP). Therefore:
 
 ### 3.8 Hairpin / loopback binds
 
-- **FS VMs:** `docker/freeswitch/entrypoint.sh` runs
+- **FS VMs:** `docker/freeswitch/entrypoint.sh` would run
   `ip addr add ${PUBLIC_IP}/32 dev lo` (requires `NET_ADMIN`) — GCE fabric
-  cannot hairpin a VM to its own public IP.
+  cannot hairpin a VM to its own public IP. **Correction (2026-12-22, repo
+  check):** the image does not run that script. `docker/freeswitch/Dockerfile`
+  starts the `freeswitch` binary directly (commit `4cfccc8`, 2026-04-23) and no
+  compose file overrides the entrypoint, so nothing in this repo adds the
+  address on FS VMs. Live state on the VMs is unverified.
 - **SBC VMs:** the NLB VIP and signaling VIP are locally bound so Kamailio can
   `listen=` on them (passthrough-LB semantics); this is also what makes the
   VIP-addressed health probes answerable.
@@ -983,7 +1012,7 @@ drop-in `90-revup-32gb`: `shared_buffers=8GB`, `effective_cache_size=20GB`,
 `docs/SERVICES_VM_32GB_TUNING.md`; applier
 `scripts/services-tuning/apply_pg_32gb.sh`, inspector `show_pg_tuning.sh`).
 
-### 8.3 Migrations index (`docker/postgres/init/`, 01→57)
+### 8.3 Migrations index (`docker/postgres/init/`, 01→57; files exist up to 65)
 
 Init scripts run only on first initdb; on prod they're applied on the primary
 (`sudo -u postgres psql -d voip -f ...`) and replicate everywhere.
@@ -1044,7 +1073,11 @@ Init scripts run only on first initdb; on prod they're applied on the primary
 | 56 | 56_voicemail_transcription.sql | Voicemail transcription (per-mailbox opt-in, sealed transcripts) |
 | 57 | 57_trunk_dids_trunk_index.sql | `idx_trunk_dids_trunk` — the `number_routing` trunk arm's customer path |
 
-Check state on the primary with `scripts/db/check_migrations.sql` (22..62).
+Migrations 58–65 (voicemail outage resilience, IVR, IVR assist, Verizon
+trunks, admin redesign, Tier 1, premium fallback) are not in the table above;
+see `docs/agents/DATABASE.md`.
+
+Check state on the primary with `scripts/db/check_migrations.sql` (22..65).
 Since 45, replaying 40/44/45/52 fails on the `carrier_trunk_health` view, and
 replaying 53 silently drops 62's Verizon arms, so re-apply 53 and then 62 last. Replaying 50 reverts 55, so re-apply 55 after it.
 
@@ -1092,9 +1125,9 @@ Per-VM `vmagent` → remote-write → East VictoriaMetrics `:8428`
 | Role | Scrape config | Jobs |
 |------|---------------|------|
 | SBC | `docker/vmagent/scrape-sbc.yml` | kamailio :8080 `/metrics` (xhttp_prom), node :9100, fsdisp :9104 |
-| Media | `scrape-media.yml` | node :9100, esl-exporter :9103, `vz_gateway`: the zone's two Verizon IPsec gateways' node_exporter on their NIC IP :9100 (no Docker/vmagent on a gateway; `vz_ipsec_*` textfile metrics from vz-healthd; scraped by both media VMs of the zone, so reduce with `max by (zone, node, gw)`) |
+| Media | `scrape-media.yml` | node :9100, esl-exporter :9103, `vm_forwarder` :9105, `vz_gateway`: the zone's two Verizon IPsec gateways' node_exporter on their NIC IP :9100 (no Docker/vmagent on a gateway; `vz_ipsec_*` textfile metrics from vz-healthd; scraped by both media VMs of the zone, so reduce with `max by (zone, node, gw)`) |
 | DB replica | `scrape-db.yml` | node :9100, postgres-exporter :9187 (`db_role=replica`), pgbouncer-exporter :9127 |
-| Services | `scrape-services.yml` | api :8000, postgres-exporter :9187, pgbouncer-exporter :9127, blackbox :9115, node :9100 (+ STIR textfile metrics), heplify :9096 |
+| Services | `scrape-services.yml` | node :9100 (+ STIR textfile metrics), postgres-exporter :9187, pgbouncer-exporter :9127, and blackbox probes (`blackbox_http`: api `/health`, ClickHouse, Grafana, VictoriaMetrics, heplify `:9096/metrics`, the x5u endpoint; `blackbox_tcp`: qryn). The API and heplify are probed for reachability, not scraped for their own metrics (corrected 2026-12-22) |
 
 Key Kamailio-exported series: INVITE reply-class counters (ASR), dialog
 gauges, `kamailio_maint_drain`, dispatcher/carrier state, STIR sign counters.
@@ -1102,7 +1135,9 @@ gauges, `kamailio_maint_drain`, dispatcher/carrier state, STIR sign counters.
 ### 9.2 Recording rules (vmalert, 30s eval)
 
 `docker/vmalert/rules/`: `traffic.yml` (zone reply-class rates → live ASR /
-failure %), `sip_health.yml`, `stir.yml`, `vz_ipsec.yml` (Verizon gateway tunnel/datapath alerts, zone-down guarded so pre-turn-up gateways never page).
+failure %; its `noc_concurrency` group evaluates every 15 s), `sip_health.yml`,
+`stir.yml`, `teardown.yml` (alert rules: `SipByeFailureShare`,
+`FsStaleChannels`, `SbcDialogLeak`), `vz_ipsec.yml` (Verizon gateway tunnel/datapath alerts, zone-down guarded so pre-turn-up gateways never page).
 
 ### 9.3 Grafana NOC boards (`docker/homer/grafana/dashboards/`)
 
@@ -1127,7 +1162,7 @@ Notification channels: ops email + Slack/PagerDuty + SMS. Policies:
 |--------|---------|
 | SIP VIP uptime × 3 (East/West/Central) — **CRITICAL** | GCM uptime check TCP :5060 against each NLB VIP fails |
 | API `/health` uptime, UI https uptime | services endpoints down |
-| vm-down | instance metrics absent — covers the 16 monitored instances |
+| vm-down | instance metrics absent — `var.instances` in `infra/monitoring/variables.tf` lists 22 VMs (the 16 production VMs plus the six Verizon gateways); whether that version is applied is the owner's to confirm |
 | Disk / memory / CPU | per-VM resource thresholds |
 | SBC failover state × 6 (`sbc_failover.tf`) | log-based: per-zone primary-UNHEALTHY (zone on standby) + standby-UNHEALTHY (redundancy degraded) |
 | `revup-alert` syslog hook | ANY on-VM script/unit can page by emitting one tagged syslog line — used by fs-watchdog (container death), backup guards, replication/slot guards |
@@ -1156,7 +1191,7 @@ toggle for the full SBC↔FS path.
 |-------|-----------|
 | Carrier → zone | NLB fs-aware HTTP HC (10–12s) + Bandwidth/Sinch OPTIONS |
 | SBC → FS | dispatcher OPTIONS probes (5s, thresholds 3/3) |
-| FS → SBC | TCP pre-check before bridge (cached 30s/10s) |
+| FS → SBC | TCP pre-check before bridge (cached 30s/10s) **Not working in production as of 2026-11: the Lua socket library does not load in the FreeSWITCH image, so the pre-check fails open and no target is ever skipped (PR #177, `docs/agents/TELEPHONY.md`).** |
 | Container level | compose healthchecks (§2.5) + fs-watchdog pages |
 | Cross-zone | GCM uptime checks + vm-down + Grafana election rows |
 | DB | replication/slot guards + postgres-exporter lag metrics; east-db-standby via SQL only |
@@ -1358,3 +1393,15 @@ revision, which still described active/active SBCs, single-zone East, and
 - §8.3: migrations 47–57.
 - §8.1: the `central_standby` slot loss and re-clone (owner-confirmed).
 - §12: #6 closed; #15 added.
+
+**2026-12-22 doc pass.** Checked against repo code only (not production; "Last
+verified" stays 2026-09-04). Changes:
+- Header: table of which agent guide is the current source per topic.
+- §2: `vz-{zone}` tags noted; `voip-tts` and `voip-vm-forwarder` added to §2.5;
+  the stale "root CLAUDE.md still says e2-standard-4" note removed.
+- §2.5 / §3.8: the FreeSWITCH `entrypoint.sh` loopback bind is not executed by
+  the image (Dockerfile starts `freeswitch` directly).
+- §3.2: East standby group is `sbc-standby-group` (was `east-sbc-standby-group`).
+- §8.3: checker range 22..65; migrations 58–65 pointed to `DATABASE.md`.
+- §9.1 / §9.2 / §9.4: services scrape jobs, `teardown.yml`, `vm_forwarder`,
+  monitored-instance count.

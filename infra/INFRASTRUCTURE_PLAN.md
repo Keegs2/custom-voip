@@ -1,5 +1,7 @@
 # Infrastructure as Code Plan — OpenTofu + Ansible
 
+> **Status (2026-12-22):** superseded. Replaced by `infra/OPENTOFU_PLAN.md`; the directory layout and Ansible layer described here were never built. The current reference is `infra/CLAUDE.md`.
+
 ## Executive Summary
 
 OpenTofu manages GCP infrastructure (VMs, NLBs, firewall rules, static IPs).

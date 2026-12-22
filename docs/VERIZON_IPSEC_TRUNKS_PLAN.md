@@ -1,5 +1,7 @@
 # Verizon SIP Gateway (2-Way) + ATF-IP over Self-Built IPsec — Build Plan
 
+> **Status (2026-12-22):** partly delivered. Everything that does not depend on Verizon was built 2026-10-30 and is dark: the GCP objects (§4.1 as-built), the gateway stack `infra/vz-ipsec/`, the import definition `infra/vz-ipsec-gcp/`, Kamailio Verizon mode and migration 62. Tunnels, routes, the Verizon firewall rules and all traffic are still to do; the current reference is `docs/agents/GCP.md` and `docs/runbooks/VERIZON_GATEWAY_RUNBOOK.md`. "Nothing built, nothing ordered" below is the planning-time status.
+
 **Status:** PLANNING (2026-10-28, revised same day after two adversarial reviews — SIP side and network side; findings folded in below, marked ▲). Nothing built, nothing ordered. The owner runs every GCP command; this doc supplies the design, the repo-side configs, and the order-form content.
 **Sources:** Verizon `VoIP - Granite - NetOrderForm_2026.xlsx` (form edition 2026-06-01), `VPS Partner - Granite - ATF-IP Forecast.xlsx`, Verizon "IKEv2 Route Based 2024" spec page (screenshot shared 2026-10-08 — **a copy of the full spec still needs to land in the repo**), and the RCF-V1 code as of `29fd90f`.
 

@@ -20,6 +20,24 @@
 > - The Geo-LB cutover steps.
 > - The 13-VM cost estimate.
 >
+> **Where to look first (2026-12-22).** For current facts read the agent
+> guides, not this file:
+>
+> | Topic | Current source |
+> |---|---|
+> | VMs, IPs, subnets, load balancers, firewall | `docs/agents/GCP.md` |
+> | Per-VM `.env` variables | `docs/agents/ENVIRONMENT.md` |
+> | Deploy, drain, verify, rollback | `docs/agents/DEPLOY.md` |
+> | Carrier behaviour and call flow | `docs/agents/TELEPHONY.md` |
+> | Alerts and dashboards | `docs/agents/OBSERVABILITY.md` |
+>
+> What this file is still for: the reasoning behind the multi-zone design, the
+> per-zone `.env` matrices as a worked example, the HA cutover descriptions and
+> the zone bring-up order. Historical sections that must not be followed:
+> "Geo Load Balancer (Key Distributor)", the planned "Firewall Rules" table,
+> "Cross-Region Costs", "Total Cost Estimate", the Geo-LB steps of
+> "Implementation Phases", and the final "Rollback" block.
+>
 > Geo/DNS steering survives only as a **PLANNED** Infoblox DTC step
 > (`docs/INFOBLOX_DTC_CRAG_DNS_ASK.md`, `PRODUCTION_ARCHITECTURE.md` §3.5).
 > Sections below are marked **(historical)**, **(current)** or **(planned)**
@@ -1024,8 +1042,12 @@ gcloud compute backend-services get-health sbc-signaling-backend --region=us-eas
 # (Historical — the Geo LB was never built; there is no sbc-backend-global)
 ```
 
-### Rollback
+### ~~Rollback~~ — struck 2026-12-22, historical, DO NOT RUN
 
+> **Struck.** The branch this block checks out (`Full-System`) no longer exists
+> on the remote, and the commands are commented out below so a paste does
+> nothing. Current rollback: `docs/agents/DEPLOY.md` → "Rollback".
+>
 > **HISTORICAL (East POC era) — DO NOT RUN.** This block checks out
 > `Full-System` and runs a bare single-machine `docker compose` with the local
 > dev file. On any production VM that would replace the RCF-V1 stack, and it
@@ -1038,10 +1060,11 @@ gcloud compute backend-services get-health sbc-signaling-backend --region=us-eas
 > The block is kept only as a record.
 
 ```bash
-cd /opt/revup
-sudo git checkout Full-System
-sudo docker compose down
-sudo docker compose build
-sudo docker compose up -d
+# STRUCK (2026-04 record only; never run on a production VM):
+# cd /opt/revup
+# sudo git checkout Full-System      <- branch no longer exists
+# sudo docker compose down           <- would stop the role's stack with the dev file
+# sudo docker compose build
+# sudo docker compose up -d
 # Update Bandwidth termination host back to 34.74.71.32
 ```

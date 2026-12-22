@@ -1,5 +1,7 @@
 # Voicemail Transcription (v1.1): Design Plan
 
+> **Status (2026-12-22):** delivered. Transcription v1.1 was built and merged 2026-10-23 (migration `docker/postgres/init/56_voicemail_transcription.sql`, `docker/api/src/services/voicemail/transcription/`); the current reference is `docs/ENCRYPTED_VOICEMAIL_INTERFACES.md` and `docs/runbooks/VOICEMAIL_TRANSCRIPTION_DEPLOY.md`. "Nothing is built yet" below is the design-time status.
+
 **Status:** design for review, 2026-10-23. Nothing is built yet. Branch `docs/voicemail-transcription-plan`, cut from `origin/RCF-V1` @ `541c1bd`.
 **Extends:**
 - `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md`: decisions D1–D8. Transcription was out of scope for v1 (§7).

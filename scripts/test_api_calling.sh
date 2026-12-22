@@ -1,4 +1,12 @@
 #!/bin/bash
+# ==========================================================================
+# OBSOLETE (marked 2026-12-22) - DO NOT RUN; it no longer works.
+# Why: it exercises POST /v1/calls. API Calling was retired 2026-09-23 and that
+# route is unmounted unless API_CALLING_ENABLED is exactly `true`. It also sends
+# no Authorization header.
+# Use instead: nothing while API Calling is retired. For current tests see
+# docs/agents/TESTING.md.
+# ==========================================================================
 # Test API Calling Functionality
 #
 # Tests:

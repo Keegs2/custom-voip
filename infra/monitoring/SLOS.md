@@ -20,8 +20,8 @@ tighten only with data.
 | | |
 |---|---|
 | **SLI** | Time from INVITE arriving at the SBC to first provisional response (180/183) reaching the caller |
-| **Objective** | **p95 ≤ 3 s, p99 ≤ 6 s monthly**; hard per-attempt bound is `BRIDGE_PROGRESS_TIMEOUT` (10 s) before failover — a call that rides all 4 failover attempts can see ~40 s worst-case, which is why failover *rate* is also watched under SLO 1 |
-| **Measured by (today)** | Homer: INVITE→18x delta per Call-ID (Troubleshooting page / qryn query); spot-check weekly. heplify's `:9096` Prometheus metrics (now scrapeable via `--with-heplify-prom`) carry method/response timing counters for automation |
+| **Objective** | **p95 ≤ 3 s, p99 ≤ 6 s monthly**; hard per-attempt bound is `BRIDGE_PROGRESS_TIMEOUT` (10 s) before failover — a call that rides a fully failing sweep sees launched attempts × 10 s worst-case (the 4-trunk cap was removed 2026-10-30; every eligible `carrier_trunks` row is tried), which is why failover *rate* is also watched under SLO 1 |
+| **Measured by (today)** | Homer: INVITE→18x delta per Call-ID (Troubleshooting page / qryn query); spot-check weekly. heplify's `:9096` Prometheus metrics (reachable inside `services-network` only; the `--with-heplify-prom` host scrape has no published port, see `README.md` notes) carry method/response timing counters for automation |
 | **Alert (now)** | None (measurement first — do not alert on an unmeasured SLI) |
 | **Gap to close (P1)** | Persist PDD per CDR (FS variable `progress_mediamsec`/bridge timestamps) and alert p95 > 3 s for 30 min |
 
