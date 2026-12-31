@@ -146,7 +146,7 @@ Facts the console relies on:
 | `kamcmd.core_uptime` | read | `core.uptime` | |
 | `kamcmd.tm_stats` | read | `tm.stats` | |
 | `kamcmd.dlg_stats_active` | read | `dlg.stats_active` | |
-| `kamcmd.stats_fetch` | read | `stats.fetch <group>` | `group`: `sl`, `tmx`, `dialog`, `shmem`, `core` |
+| `kamcmd.stats_fetch` | read | `stats.fetch <group>:` (without the colon Kamailio returns no counters and no error) | `group`: `sl`, `tmx`, `dialog`, `shmem`, `core` |
 | `kamcmd.htable_dump` | read | `htable.dump <table>` | `table`: `blocked`, `bw_cps`, `trunk_cps`, `failedauth`, `ipreputation` |
 | `sbc.drain_status` | read | `htable.get maint drain` + a real GET of this SBC's `/healthz` | |
 | `kamcmd.dispatcher.reload` | write | `dispatcher.reload` | |
