@@ -606,9 +606,11 @@ def _kam_dlg_stats_active(_p, t):
 
 def _kam_stats_fetch(p, t):
     group = _enum("group", p.get("group"), _STATS_GROUPS)
-    # `stats.fetch <group>` — the group is a validated enum placed as its own argv
-    # element. kamcmd renders that group's counters.
-    return _run_argv(_kamcmd_argv("stats.fetch", group), t)
+    # `stats.fetch <group>:` — the group is a validated enum placed, with a fixed colon,
+    # as its own argv element. The colon is what makes it a GROUP: without it Kamailio
+    # 5.8 (kex core_stats.c, stats_fetch_all) looks for one statistic with that name,
+    # finds none, and answers an empty struct with no fault and exit code 0.
+    return _run_argv(_kamcmd_argv("stats.fetch", f"{group}:"), t)
 
 
 def _kam_htable_dump(p, t):

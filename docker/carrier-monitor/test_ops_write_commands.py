@@ -242,6 +242,17 @@ def test_htable_block_fault_scanning():
         oc._run_argv = orig
 
 
+def test_stats_fetch_asks_for_a_group():
+    # A name is a group only when it ends in ":" (kex core_stats.c). kamcmd's parse_arg
+    # strips a leading "s:" only, so no group name below reaches Kamailio changed.
+    for group in ("sl", "tmx", "dialog", "shmem", "core"):
+        argv = _argv_for(oc._kam_stats_fetch, {"group": group})
+        assert argv == [*_KAM_PREFIX, "stats.fetch", f"{group}:"], argv
+        assert not argv[-1].startswith("s:")
+    for bad in ("sl:", "all", "", None):
+        _expect_valueerror(oc._kam_stats_fetch, {"group": bad}, f"group={bad!r}")
+
+
 def test_htable_rejects_bad_key():
     for bad in ("not-an-ip", "1.2.3.999", "1.2.3.4 5.6.7.8", "", "10.0.0.0/99",
                 "; rm -rf /", "1.2.3.4; DROP"):
