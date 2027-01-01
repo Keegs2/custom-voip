@@ -116,7 +116,7 @@ drill records them. DB restore is proven in a real recovery.
 | Both FS in a zone down | `/healthz` → 503 on both SBCs; SIP OPTIONS from external sources → 503 (`FS_AWARE_OPTIONS`) | Auto | Zone drains at its NLB; carriers retry the remaining zone VIPs. There is no DNS layer today (§3.5) |
 | Entire zone dark | NLB all-backends-unhealthy + GCM VIP uptime CRITICAL | Auto + page | Carrier-side distribution to remaining zone VIPs; also achievable deliberately via the maintenance plane (§4.6) |
 | Carrier PoP failure | Table-driven legs: the negative reply goes back to FS (Kamailio sets flags 8+9 on a validated `X-Carrier-IP`). Legacy `X-Carrier` legs: Kamailio 5xx/408/480/404 in-trunk flip (flag 8) → TC4 cross-trunk (flag 9) | Auto | FS dials the next trunk/SBC attempt down the zone priority list (§5.5); legacy legs retry the alternate Bandwidth PoP |
-| SBC unreachable from FS | TCP pre-check ≤1 s (1 s connect timeout, cached 30 s up / 10 s down) | Auto | Attempt loop (every eligible trunk, no cap since 2026-10-30, × {signaling VIP, SBC-1 direct}; Verizon rows the VIP only; legacy fallback = 4 attempts, §5.3). The pre-check is the ILB-bypass detector: an active-SBC death is still the ~10–12 s NLB/ILB flip **Not working in production as of 2026-11: the Lua socket library does not load in the FreeSWITCH image, so the pre-check fails open and no target is ever skipped (PR #177, `docs/agents/TELEPHONY.md`).** |
+| SBC unreachable from FS | TCP pre-check ≤1 s (1 s connect timeout, cached 30 s up / 10 s down) | Auto | Attempt loop (every eligible trunk, no cap since 2026-10-30, × {signaling VIP, SBC-1 direct}; Verizon rows the VIP only; legacy fallback = 4 attempts, §5.3). The pre-check is the ILB-bypass detector: an active-SBC death is still the ~10–12 s NLB/ILB flip **Not working in production as of 2026-11: the Lua socket library does not load in the FreeSWITCH image, so the pre-check fails open and no target is ever skipped (`docs/FS_LUASOCKET_PRECHECK_GAP.md`).** |
 | Redis dies (media VM) | FS reconnect | Auto | Trunk/API caches fall through to PG; RCF path unaffected (already DB-only) |
 | Zone PG replica dies | postgres-exporter / replication guard | Manual repoint | Zone DID lookups fail → zone effectively drains; repoint `DB_HOST` per DB failover runbook |
 | PG primary dies | replication guard + GCM | Manual promote (`docs/runbooks/DB_FAILOVER_RUNBOOK.md`) | Active calls unaffected; provisioning + CDR ingest 503 until promotion (east-db-standby is the HA target) |
@@ -1191,7 +1191,7 @@ toggle for the full SBC↔FS path.
 |-------|-----------|
 | Carrier → zone | NLB fs-aware HTTP HC (10–12s) + Bandwidth/Sinch OPTIONS |
 | SBC → FS | dispatcher OPTIONS probes (5s, thresholds 3/3) |
-| FS → SBC | TCP pre-check before bridge (cached 30s/10s) **Not working in production as of 2026-11: the Lua socket library does not load in the FreeSWITCH image, so the pre-check fails open and no target is ever skipped (PR #177, `docs/agents/TELEPHONY.md`).** |
+| FS → SBC | TCP pre-check before bridge (cached 30s/10s) **Not working in production as of 2026-11: the Lua socket library does not load in the FreeSWITCH image, so the pre-check fails open and no target is ever skipped (`docs/FS_LUASOCKET_PRECHECK_GAP.md`).** |
 | Container level | compose healthchecks (§2.5) + fs-watchdog pages |
 | Cross-zone | GCM uptime checks + vm-down + Grafana election rows |
 | DB | replication/slot guards + postgres-exporter lag metrics; east-db-standby via SQL only |

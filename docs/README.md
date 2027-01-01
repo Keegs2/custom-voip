@@ -136,6 +136,7 @@ Each is pinned to one commit and one window. Do not reuse the commands without r
 | `docs/VOICEMAIL_TRANSCRIPTION_PLAN.md` | Design of transcription v1.1. | delivered 2026-10-23 (#151, migration 56) |
 | `docs/IVR_PRODUCT_PLAN.md` | Plan of record for Visual IVR, decisions D1–D11. | delivered; built 2026-10-25 (migrations 59/60). Pricing and the owner's live test are open per the root guide |
 | `docs/VERIZON_IPSEC_TRUNKS_PLAN.md` | Design, as-built inventory (§4.1) and remaining steps for Verizon trunks over IPsec. | partly delivered: gateways and repo side built 2026-10-30 (migration 62, `infra/vz-ipsec/`, `infra/vz-ipsec-gcp/`), all dark. Tunnels, routes and traffic are still to do |
+| `docs/FS_LUASOCKET_PRECHECK_GAP.md` | Why the FreeSWITCH to SBC TCP pre-check has never run in production, and the plan to fix it. | open: found 2026-11-06, nothing built |
 | `docs/UCAAS_PLAN.md` | Plan for WebRTC, conferencing, chat. | parked for this branch; not on `RCF-V1`. 2026-04-10 |
 
 ## 7. Other files
