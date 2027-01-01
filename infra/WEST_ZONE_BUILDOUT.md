@@ -1,5 +1,7 @@
 # West Zone (us-west1-b) Buildout — Living Runbook + Automation Map
 
+> **Status (2026-12-22):** historical record. West went live 2026-07-23 and is documented in `docs/agents/GCP.md`. The checklist below stopped being updated 2026-06-10: Step 5 (replica) was completed as `west-db` 10.138.0.2, and Steps 8–9 (Geo LB) were never done because no Geo LB was built. Do not run its commands or the two scripts it names on the live zone.
+
 > **Purpose.** A reproducible, step-by-step record of the West zone buildout, captured
 > as we execute it. Two jobs:
 > 1. **Runbook** — exact `gcloud` commands + decisions, so Central (us-central1-b) is a
@@ -143,6 +145,7 @@ pull (its VIP is now persisted in code). Per-zone, only `/opt/revup/.env` is set
 (secrets + zone IPs — can't be committed).
 
 ### West per-VM `.env` values (the only on-VM step)
+> **Note (2026-12-22): these are 2026-06 bring-up values and are wrong today** (`DB_HOST` is now `west-db` 10.138.0.2, `SBC_PROXY_IP` is the signaling VIP 10.138.0.250, both SBCs share HEP ID 110). Current values: `docs/agents/ENVIRONMENT.md`, `docs/agents/GCP.md`.
 - **west-sbc-1:** EXTERNAL_SIP_IP=35.252.214.40, SBC_INTERNAL_IP=10.138.0.100, FS_PUBLIC_IP=8.229.177.165, FREESWITCH_IP=192.168.20.2, DB_HOST=10.142.0.103 (interim East primary → 10.138.0.103 after Step 5), HOMER_IP=10.142.0.103, HEP_CAPTURE_ID=110, SBC_ID=west-sbc-1, BANDWIDTH_PRIMARY_IP=216.82.238.134, BANDWIDTH_SECONDARY_IP=67.231.2.12, INTERNAL_SUBNET=10.138.0.0/20, MEDIA_SUBNET=192.168.20.0/24
 - **west-sbc-2:** same, but SBC_INTERNAL_IP=10.138.0.101, HEP_CAPTURE_ID=111, SBC_ID=west-sbc-2
 - **west-fs:** EXTERNAL_SIP_IP=8.229.177.165, EXTERNAL_RTP_IP=8.229.177.165, DB_HOST=10.142.0.103 (interim), API_HOST=10.142.0.103, HOMER_IP=10.142.0.103, SBC_PROXY_IP=10.138.0.100, SBC_PROXY_IP_FAILOVER=10.138.0.101, **HEP_CAPTURE_ID=210** (East FS=200; without this West FS mislabels as East in Homer), TEST_MODE=false
@@ -158,6 +161,7 @@ Test call directly through a West SBC → FS → Bandwidth (LA primary); confirm
 egress goes to `216.82.238.134` first and `X-Inbound-TC: tc4`.
 
 ## Step 8 — Add West to Geo LB + Bandwidth origination ⬜
+> **Note (2026-12-22): never done and not to be done.** There is no Geo LB; carriers hold the three zone VIPs. The same applies to Step 9: `34.24.133.82` is the permanent East VIP and must not be retired.
 Add West instance group to the Geo LB backend; whitelist the two West SBC public IPs as
 Bandwidth origination hosts (dash).
 

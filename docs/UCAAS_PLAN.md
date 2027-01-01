@@ -1,5 +1,7 @@
 # UCaaS Extension Plan — Granite Voice Platform
 
+> **Status (2026-12-22):** parked. None of this is built on `RCF-V1`; the UCaaS code (WebRTC, conferencing, chat) lives on the `unified` branch, which is not deployed in production. "Current platform" in §1 describes the 2026-04 state; the current reference for what `RCF-V1` runs is `docs/agents/PRODUCTS.md`.
+
 ## Document Purpose
 Complete A-to-Z plan for extending the existing VoIP platform into a production-grade Unified Communications as a Service (UCaaS) solution. Covers Tier 1 (WebRTC calling, presence, voicemail) and Tier 2 (video, conferencing, chat, screen sharing) — everything except the mobile app.
 

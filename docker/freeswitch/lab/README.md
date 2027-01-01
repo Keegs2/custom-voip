@@ -1,14 +1,60 @@
 # Call-quality acceptance lab (quality patch v1)
 
-Contract: `docs/CALL_QUALITY_ACCURACY_PLAN.md` section G.3 (this lab), section A (the FreeSWITCH
-patch `docker/freeswitch/patches/0001-rcf-rtp-quality-v1.patch`), section B (the model in
-`docker/api/src/services/call_quality.py`, which `eval_cdrs.py` imports read-only).
+A SIPp + netem lab that proves the patched FreeSWITCH image measures RTP loss and jitter correctly and changes nothing else.
 
-**Every check below must pass before ANY production FreeSWITCH image is rebuilt with the patch.**
+## Start here
 
-Run it on **`west-loadtest` only** (Linux, isolated, no carrier traffic). Never on a production
-media or SBC VM. The lab is a private Docker bridge network. It publishes no host ports and does
-not touch the host's own interfaces: netem goes into the SIPp containers' network namespaces.
+**What it does**
+
+- Builds the real FreeSWITCH image from `docker/freeswitch/Dockerfile` and runs it on a private Docker network between two SIPp containers.
+- Sends RTP with known impairments (loss, bursts, reorder, duplicates, jitter, no RTP, SSRC change).
+- Reads the CDRs FreeSWITCH writes to disk and scores them with the API's own quality model.
+- Asserts 13 checks. Every one must pass before any production FreeSWITCH image is rebuilt with a new patch or a new FreeSWITCH commit.
+- State: the patch passed and is LIVE in the fleet image. The lab is kept for the next commit bump.
+
+**Key files**
+
+| Path | What it is |
+|---|---|
+| `docker/freeswitch/lab/run_matrix.sh` | The driver: `stage`, `build`, `build-unpatched`, `up`, `run`, `eval`, `all`, `compare`, `warncheck`, `netem-show`, `down`. |
+| `docker/freeswitch/lab/docker-compose.lab.yml` | `lab-fs`, `lab-sipp-uac`, `lab-sipp-uas` on `172.31.77.0/24`. No host ports. |
+| `docker/freeswitch/lab/eval_cdrs.py` | Parses the CDRs, applies `docker/api/src/services/call_quality.py`, asserts the matrix. |
+| `docker/freeswitch/lab/conf/` | Lab FreeSWITCH config. `stage` copies the repo's `switch.conf.xml` and `json_cdr.conf.xml` in beside it. |
+| `docker/freeswitch/lab/scenarios/` | SIPp scenarios (stream, cancel, no-answer). |
+| `docker/freeswitch/lab/scripts/rtp_send.py` | The RTP sender, with a ground-truth manifest of what it sent. |
+| `docker/freeswitch/lab/unit/` | Offline tests: the tracker compiled straight from the patch file, and the evaluator self-test. |
+| `docker/freeswitch/patches/0001-rcf-rtp-quality-v1.patch` | What is under test. |
+
+**Commands**
+
+| Task | Command | Where |
+|---|---|---|
+| Offline gates (seconds) | `sh docker/freeswitch/lab/unit/run_unit.sh && python3 docker/freeswitch/lab/unit/eval_selftest.py` | any machine |
+| Full matrix on the patched image | `cd /opt/revup/docker/freeswitch/lab && sudo ./run_matrix.sh all` | `west-loadtest` |
+| Patched vs unpatched | `sudo ./run_matrix.sh compare` (see step 4 for `UNPATCHED_REF`) | `west-loadtest` |
+| Compiler-warning gate | `sudo ./run_matrix.sh warncheck` | `west-loadtest` |
+| Tear down | `sudo ./run_matrix.sh down` | `west-loadtest` |
+
+**Rules**
+
+| Rule | Why |
+|---|---|
+| Run the lab on `west-loadtest` only. Never on a production media or SBC VM. | It builds two images, runs netem, and needs root. `west-loadtest` is isolated and carries no carrier traffic. |
+| Pass = `REPORT.txt` 0 FAIL, `COMPARE.txt` 0 FAIL, and `PASS warncheck`. | A SKIP is acceptable only for `#13` on `S09_cancel`, which has no media legs. |
+| Do not loosen a tolerance to make a run pass. | The deviations from the plan's wording are listed below with their statistical reason. Anything else is a patch defect. |
+| The lab does not prove carrier behaviour. | After the lab: patch one standby FS, place a live test call, check the `quality_source='fs_patch_v1'` rows. |
+
+**Read next**
+
+| Task | Read |
+|---|---|
+| What the patch changes and the rebuild rule | `docker/freeswitch/CLAUDE.md` → "Quality patch v1" |
+| The variables and how the API scores them | `docs/CALL_QUALITY_ACCURACY_PLAN.md` sections A, B, G.3 |
+| Run it | [Exact command sequence](#exact-command-sequence) |
+| What each check asserts | [The acceptance matrix](#the-acceptance-matrix-13-checks) |
+| A run failed | [Troubleshooting](#troubleshooting) |
+
+The lab is a private Docker bridge network. It publishes no host ports and does not touch the host's own interfaces: netem goes into the SIPp containers' network namespaces.
 
 ## What it is
 
@@ -20,10 +66,10 @@ not touch the host's own interfaces: netem goes into the SIPp containers' networ
 ```
 
 - `lab-fs` is the **real image** built from `docker/freeswitch` (the same Dockerfile as
-  production). The lab config (`conf/`) copies the RTP params of `conf/sofia/internal.xml` /
+  production). The lab config (`docker/freeswitch/conf/`) copies the RTP params of `docker/freeswitch/conf/sofia/internal.xml` /
   `external.xml`. It uses the **repo** `switch.conf.xml` (autoflush-during-bridge, timer, port
   range) and the **repo** `json_cdr.conf.xml` with only `url` rewritten to `http://127.0.0.1:9/`.
-  `run_matrix.sh stage` copies both into `conf/autoload_configs/`, so every CDR lands on disk.
+  `run_matrix.sh stage` copies both into `docker/freeswitch/conf/autoload_configs/`, so every CDR lands on disk.
 - SIPp (image from `docker/sipp`) does all SIP signalling. The RTP comes from
   `scripts/rtp_send.py`, which the SIPp scenario starts once the call is answered. It sends PCMU at
   20 ms with absolute-deadline pacing. It is used instead of SIPp's `rtp_stream` because checks #10
@@ -50,8 +96,8 @@ needed for two FS images. Each FS image build takes about 30-40 min on an e2-sta
 All commands are single-line and run from the lab directory. `sudo` is required, because netem
 runs via nsenter and the container output is root-owned.
 
-1. Get the branch:
-   `cd /opt/revup && sudo git fetch origin && sudo git checkout feat/call-quality-accuracy && sudo git pull`
+1. Get the branch under test. The patch itself is merged into `RCF-V1` (commit `389f4d7`); for a commit bump, check out the branch that carries the new patch:
+   `cd /opt/revup && sudo git fetch origin && sudo git checkout <branch> && sudo git pull`
 2. Offline gates (seconds). They compile the tracker straight out of the patch file and self-test the evaluator:
    `cd /opt/revup/docker/freeswitch/lab && sh unit/run_unit.sh && python3 unit/eval_selftest.py`
 3. Full matrix on the PATCHED image (stage + build + up + all 15 runs + eval; about 35 min of runs after the build):

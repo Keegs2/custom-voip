@@ -1,4 +1,12 @@
 #!/bin/bash
+# ==========================================================================
+# OBSOLETE (marked 2026-12-22) - DO NOT RUN; it no longer works.
+# Why: it only chains the other obsolete scripts in this directory
+# (test_rcf.sh and test_rating.sh), neither of which authenticates.
+# It is NOT the project's test suite.
+# Use instead: docs/agents/TESTING.md - `python3 -m pytest tests -q -rs`, the
+# `lua tests/lua/*_harness.lua` harnesses and `npm run build` in docker/ui/app.
+# ==========================================================================
 # Run All Tests for Voice Platform
 set -e
 

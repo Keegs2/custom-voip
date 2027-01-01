@@ -93,7 +93,10 @@ services:
       - REDIS_HOST=${REDIS_HOST:-127.0.0.1}
       - REDIS_PORT=${REDIS_PORT:-6380}
       - API_HOST=${API_HOST:-127.0.0.1}
-      - API_PORT=${API_PORT:-8000}
+      # Must equal the host port the api service publishes (below). They share one
+      # variable; the two defaults used to disagree (8000 here, 8088 there), so
+      # FreeSWITCH's CDR posts missed the API on a default local stack.
+      - API_PORT=${API_PORT:-8088}
       - EXTERNAL_RTP_IP=${EXTERNAL_RTP_IP}
       - EXTERNAL_SIP_IP=${EXTERNAL_SIP_IP}
       - HOMER_IP=${HOMER_IP:-127.0.0.1}
@@ -200,6 +203,10 @@ services:
       - TED_IVR_ASSIST_TOKEN=${TED_IVR_ASSIST_TOKEN:-}
       - IVR_ASSIST_DAILY_PER_CUSTOMER=${IVR_ASSIST_DAILY_PER_CUSTOMER:-40}
       - IVR_ASSIST_TED_TIMEOUT_SECONDS=${IVR_ASSIST_TED_TIMEOUT_SECONDS:-60}
+      # GET /v1/metrics/calls-active (docs/CALLS_ACTIVE_API.md). This dev stack
+      # has no VictoriaMetrics, so the endpoint answers 503 metrics_unavailable
+      # unless you point this at one.
+      - VICTORIAMETRICS_URL=${VICTORIAMETRICS_URL:-http://victoriametrics:8428}
     ports:
       - "${API_PORT:-8088}:8000"
     networks:

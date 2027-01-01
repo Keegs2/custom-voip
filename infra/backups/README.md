@@ -15,7 +15,7 @@ Consumed by `scripts/backup/` on the services VM. Restore procedures:
 
 ## Apply (from your workstation, single lines)
 
-1. `cd /Users/keegan/revup/infra/backups && tofu init`
+1. From the repo root: `cd infra/backups && tofu init`
 2. Verify ground truth first: `gcloud compute disks list --zones us-east1-b --project rugged-night-193017` and `gcloud compute instances describe services --zone us-east1-b --project rugged-night-193017 --format='value(serviceAccounts[].email)'` — if the disk is not named `services` or the VM runs a non-default SA, set `snapshot_disks` / `backup_writer_service_account` in `terraform.tfvars` (see the example file).
 3. `tofu plan` — expect ~5 adds, zero changes/destroys.
 4. `tofu apply`

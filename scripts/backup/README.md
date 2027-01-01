@@ -20,8 +20,10 @@ so these are host artifacts installed by scripts, not Docker).
 Failures page: every unit has `OnFailure=revup-alert@…` → a `revup-alert`
 syslog line → Ops Agent → Cloud Logging → the `infra/monitoring` log-match
 alert policy → your notification channel. The slot-WAL watchdog
-(`slot_wal_guard.sh`, every 15 min) additionally pages BEFORE a dead sandbox
-standby's replication slot fills the prod disk.
+(`slot_wal_guard.sh`, every 15 min) additionally pages BEFORE a dead
+standby's replication slot fills the prod disk. Today's slots are
+`east_standby`, `west_standby` and `central_standby`; the `sandbox_replica`
+slot older text refers to is absent from the primary (corrected 2026-12-22).
 
 ## Activation — run on the SERVICES VM, in order (single lines)
 
@@ -79,8 +81,16 @@ a backup.
   recovery path.
 - **`max_slot_wal_keep_size='16GB'`** is set by `setup_pgbackrest.sh`: a dead
   standby now invalidates its slot at 16 GB retained instead of filling the
-  prod disk. If that fires, re-clone the sandbox standby
-  (`infra/replica/README.md`); the watchdog pages you well before at 8 GiB.
+  prod disk. If that fires, the standby behind that slot (`east-db-standby`,
+  `west-db` or `central-db`) must be re-cloned with `pg_basebackup`; the
+  watchdog pages you well before at 8 GiB.
+- **Do not drop a slot to make the page stop.** The page text still suggests
+  `pg_drop_replication_slot` (written for the old sandbox replica). Dropping
+  `west_standby` or `central_standby` leaves that zone routing calls from a
+  replica that no longer receives changes until it is re-cloned; dropping
+  `east_standby` removes the primary's failover target. Find why the standby
+  is behind first; drop only as the last step before the primary's disk fills,
+  on the owner's decision (`docs/runbooks/DB_FAILOVER_RUNBOOK.md`).
 - **Disk snapshots are crash-consistent, not application-consistent.** PG will
   crash-recover from one, but pgBackRest/pg_dump are the authoritative paths;
   snapshots exist to recover the whole VM (OS, PgBouncer config, `.env`).

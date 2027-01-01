@@ -1,14 +1,112 @@
-# FreeSWITCH Lua Scripts -- RCF-V1
+# FreeSWITCH Lua call logic
 
-## Overview
+Every routing decision the platform makes on a call: number lookup, product dispatch, on-net delivery, carrier selection and failover, voicemail, IVR, and the channel variables that become the CDR.
 
-All call routing logic lives in Lua scripts executed by mod_lua. FreeSWITCH's XML dialplan sets variables and delegates to Lua for dynamic routing decisions. Scripts query PostgreSQL (via luasql-postgres) and optionally Redis (via redis-lua) for DID lookups, customer validation, rate limiting, and fraud prevention.
+## Start here
 
-## Critical: mod_lua Module Loading Workaround
+**What it does**
 
-mod_lua adds the script directory as a package searcher, which breaks `require("redis")` because it tries to read `/usr/local/freeswitch/scripts/` as a file (it's a directory). All scripts use one of two workarounds:
+- The XML dialplan hands each call to one script: `inbound_router.lua` (calls to our numbers) or `trunk_outbound.lua` (calls from a customer PBX).
+- `inbound_router.lua` looks the number up in the zone-local PostgreSQL replica, in the order rcf → api → trunk → voicemail → ivr, and runs that product's terminator.
+- A forward to another platform number is delivered internally (on-net), with no carrier leg.
+- A forward to the PSTN builds an ordered attempt list from the `carrier_trunks` table and tries each trunk until one answers.
+- Plain channel variables set here are the CDR: `mod_json_cdr` posts all of them and the API ingest reads the ones it knows.
+- No script writes to the database. No Redis on the inbound path.
 
-1. **`loadfile()` pattern** (preferred, used by inbound_router.lua and newer scripts):
+**Key files**
+
+| Path | What it is |
+|---|---|
+| `docker/freeswitch/scripts/inbound_router.lua` | Calls to platform numbers. Lookup, terminators, on-net chain, RCF egress loop, IVR glue. |
+| `docker/freeswitch/scripts/trunk_outbound.lua` | Calls from a customer SIP trunk to the PSTN. |
+| `docker/freeswitch/scripts/lib/db_client.lua` | Every SQL statement FreeSWITCH runs. |
+| `docker/freeswitch/scripts/lib/term_trunks.lua` | `carrier_trunks` list: fetch, 60 s cache, class filter, attempt builder, dial string. |
+| `docker/freeswitch/scripts/lib/number_utils.lua` | The one phone-number normalizer and the toll-free classifier. |
+| `docker/freeswitch/scripts/lib/vm_box.lua`, `vm_deposit.lua`, `vm_replica.lua`, `vm_spool.lua` | Encrypted voicemail deposit. |
+| `docker/freeswitch/scripts/lib/ivr_engine.lua`, `ivr_prompts.lua`, `media_leg.lua`, `schedule.lua`, `rules.lua` | Visual IVR. |
+| `docker/freeswitch/scripts/startup.lua` | Runs once at FreeSWITCH start: connectivity log lines, voicemail tmpfs sweep. |
+| `docker/freeswitch/scripts/sounds/vm/`, `sounds/ivr/` | System prompts, 8 kHz mono PCM16 WAV. |
+| `tests/lua/*_harness.lua` | Harnesses that drive the real scripts under a fake FreeSWITCH. |
+| Retired, code kept | `api_outbound.lua`, `outbound_api.lua`, `voice_webhook.lua` (API Calling). |
+
+**Commands** (from the repo root)
+
+| Task | Command |
+|---|---|
+| Run one harness | `lua tests/lua/onnet_router_harness.lua` |
+| Run them all | `for f in tests/lua/*_harness.lua; do lua "$f" || break; done` |
+| Harness for the thing you touched | RCF / on-net / egress loop: `onnet_router_harness.lua`. `lib/term_trunks.lua`: `term_trunks_harness.lua`. `lib/db_client.lua`: `db_client_harness.lua`. Trunk outbound: `trunk_outbound_cdr_harness.lua`. Voicemail: `voicemail_harness.lua`. IVR: `ivr_engine_harness.lua`, `ivr_schedule_rules_harness.lua`. |
+| Prove the RCF egress is byte-identical after a refactor | `BASELINE_REF=<commit before your change> lua tests/lua/ivr_egress_identity_harness.lua` (without `BASELINE_REF` it prints SKIPPED) |
+| Toll-free NPA set in step with Kamailio | `python3 -m pytest tests/test_classify_destination.py -q` |
+| Deploy a script change | `cd /opt/revup && sudo git pull` on each media VM. The next call runs the new file. No restart, no `reloadxml`. |
+| See the cached trunk list on a node | `fs_cli -x "global_getvar term_trunks2_east"` (zone name = `FS_ZONE`) |
+| See the SBC pre-check cache | `fs_cli -x "global_getvar sbc_health_10.142.0.250"` |
+| Voicemail spool self-test | `fs_cli -x "lua lib/vm_spool.lua selftest"` |
+
+`fs_cli` wrapper: `sudo docker exec voip-freeswitch sh -c '/usr/local/freeswitch/bin/fs_cli -p "$ESL_PASSWORD" -x "<command>"'`. CI runs every harness under Lua 5.3, the version mod_lua is built against (`docs/agents/TESTING.md`).
+
+**Rules**
+
+| Rule | Why |
+|---|---|
+| A pushed script is live on the next call of every node that pulls it. | Scripts are bind-mounted. Run the harness before the push, and keep new behaviour behind a flag that defaults off. |
+| Load local modules with `loadfile()` (`load_module()`), never `require()`. | mod_lua puts the bare script directory in `package.path`; `require` tries to read the directory as a file and raises. |
+| No Redis in `inbound_router.lua`. | redis-lua misbehaved under mod_lua threading and caused intermittent call failures. The code was deleted, not disabled. |
+| CDR facts for a carrier B-leg go in the per-leg `[cdr_*]` block of the dial string. Never `export` or `set` them. | `export` also writes the variable on the A-leg; every A row would flip to `direction=outbound` and double-bill. |
+| The loop breaks on `originate_disposition == "SUCCESS"`. | That is the real FreeSWITCH result variable. `bridge_result` is not a channel variable. |
+| Use `progress_timeout` to bound a carrier attempt, never `originate_timeout`. | `originate_timeout` caps time to answer including ringing, and cancels forwards that are still ringing. |
+| FreeSWITCH owns carrier failover on table-driven calls. | Kamailio disables its own flip when it sees a valid `X-Carrier-IP`. Two owners would double-dial the PSTN. |
+| A phone that was reached is never re-dialed (`far_end_final()`). | Before 2026-10-25 a busy or unanswered phone was rung up to 8 times, and the 503 invited the originating carrier to retry. |
+| 8YY destinations fail closed. Never route them to an `ld` trunk. | Toll-free termination is a separate carrier arrangement; a missing route must be `NO_ROUTE_DESTINATION`. |
+| Set `lua_routed=true` once the number is known to be ours, and hang up with the real cause. | The dialplan's fallback after the script would otherwise answer for us. |
+| Set `rtp_timer_name` / `jitterbuffer_msec` only on a leg FreeSWITCH terminates, before `answer`. | The profiles have no RTP timer by design (`docker/freeswitch/CLAUDE.md` Key Gotchas 13). |
+| Never build a shell command or a FreeSWITCH app argument from SIP data or customer text. | The A-leg uuid is the inbound Call-ID. FreeSWITCH expands `${…}` in app arguments. |
+| Never rename `stir_outcome`, `fs_node`, the `cdr_*` set, the `ivr_*` set or `term_premium_fallback`. | They are a contract with `docker/api/src/routers/cdrs.py`. |
+
+**Read next**
+
+| Task | Read |
+|---|---|
+| Follow one call type through the code | [Call path through the Lua](#call-path-through-the-lua) |
+| Add a product terminator | [Add a product](#add-a-product), then `docker/postgres/CLAUDE.md` (the `number_routing` arm) and `docker/api/src/CLAUDE.md` (customer numbers checklist) |
+| Change the carrier attempt order | It is data, not code: `carrier_trunks` priorities (`docs/agents/TELEPHONY.md`). Code path: [RCF Bridge Details](#rcf-bridge-details), [lib/term_trunks.lua](#libterm_trunkslua) |
+| Add a CDR variable | [CDR variables and the ingest contract](#cdr-variables-and-the-ingest-contract) |
+| Change caller ID on the forwarded leg | [RCF Bridge Details](#rcf-bridge-details), [RCF From pass-through](#rcf-from-pass-through) |
+| Touch voicemail | [Encrypted voicemail](#encrypted-voicemail), `docs/ENCRYPTED_VOICEMAIL_INTERFACES.md` |
+| Touch the IVR | [Visual IVR](#visual-ivr), `docs/IVR_INTERFACES.md` |
+| Add an SQL lookup | [lib/db_client.lua](#libdb_clientlua) |
+| Dialplan entry points, `json_cdr`, profiles | `docker/freeswitch/conf/CLAUDE.md` |
+| Image, env defaults, mounts | `docker/freeswitch/CLAUDE.md` |
+| What Kamailio does with `X-Carrier-IP`, STIR, session timers | `docker/kamailio/CLAUDE.md`, `docs/agents/TELEPHONY.md` |
+
+## Call path through the Lua
+
+Dialplan entry points are in `docker/freeswitch/conf/dialplan/public.xml`. Every function named below is in `inbound_router.lua` unless a file is given.
+
+| Call type | Dialplan extension → script | Functions, in order | Where the CDR variables are set |
+|---|---|---|---|
+| Any call to a platform number (common start) | `inbound_handler` → `inbound_router.lua` | top level: `fs_node`/`fs_zone` → inbound carrier attribution → `sofia_session_timeout=1800` → `normalize_did` → STEP 1 `lookup_rcf` → `lookup_api_did` → `lookup_trunk_did` → `lookup_voicemail_did` → `lookup_ivr_did` → STEP 2 | Dialplan: `direction`, `call_start_time`, `sip_source_ip`. Top level: `fs_node`, `fs_zone`, `inbound_carrier`, `inbound_carrier_pop`. After STEP 1: `customer_id`, `product_type`, `traffic_grade`, `trunk_id`. Before dispatch: `origin_customer_id`. |
+| RCF number → PSTN | same | `run_onnet_chain` (no on-net hit) → `dispatch_terminal` → `terminate_rcf` → class filter → `apply_traffic_pattern` → `build_attempts` → per attempt: `is_sbc_reachable`, `cdr_b_leg_block`, `stir_outcome_reset`, bridge, `stir_outcome_capture`, `far_end_final` | `dispatch_terminal`: `customer_id`, `product_type`, `terminating_customer_id`, `on_net=false`, `on_net_hops`. `terminate_rcf`: `forward_to`, `term_trunks_source`, `carrier_used` (per attempt), `term_premium_fallback`, `term_class_blocked`, `stir_*`, `rcf_from_passthrough`, `lua_routed`. B-leg: the `[cdr_*]` block. |
+| RCF number → another platform number (on-net) | same | `run_onnet_chain`: `db.resolve_destination` per hop, loop and hop checks, caller-ID composition → `dispatch_terminal` → that product's terminator | As above with `on_net=true`, `on_net_hops=N`, `customer_id` = the terminal's customer. No `[cdr_*]` block unless the chain ends off-net. |
+| Trunk DID → customer PBX | same | `dispatch_terminal` → `terminate_trunk`: `db.get_trunk_endpoint_ips` → bridge to the SBC with `X-PBX-Dest` | `trunk_id`, `proxy_media=true`, `sip_h_X-PBX-Dest`. No `[cdr_*]` block: no B row. |
+| Voicemail DID | same | `dispatch_terminal` → `terminate_vvm` → `lib/vm_box.lua` `run` → `flow` → `deposit_phase` (→ `seal_to_spool` when East is down) | `lua_routed`; `vm_*` variables set by `vm_box.lua` (`vm_result`, `vm_mailbox_id`, `vm_msg_uuid`, …). |
+| IVR DID (`IVR_ENABLED=true`) | same | `dispatch_terminal` → `terminate_ivr`: `limit` → load libs → `ivr_engine.load_plan` → `ivr_prompts.prefetch` → `media_leg.prepare` → answer → `ivr_engine.run` → per transfer `ivr_transfer` → `run_onnet_chain` in return mode | `ivr_flow_id`, `ivr_flow_version` at entry; `ivr_exit`, `ivr_path`, `ivr_transfer_to`, `ivr_seconds` from `ivr_engine.cdr_vars` at the end. Transfer B-legs carry `cdr_product_type=ivr`. |
+| IVR DID, flag off | same | STEP 2 → `hard_reject("CALL_REJECTED")` | `customer_id`, `product_type=ivr`, `lua_routed`. |
+| API DID (API Calling **retired**) | same | STEP 2 → `hard_reject("CALL_REJECTED")`. Flag on: `terminate_api` → `voice_webhook.lua` | `customer_id`, `product_type=api`, `lua_routed`. |
+| Unknown number | same | STEP 1 misses all five → `hangup("UNALLOCATED_NUMBER")` | Only the common-start variables. |
+| Customer trunk → PSTN | `trunk_outbound_from_kamailio` → `trunk_outbound.lua` | STEP 1 trunk id → 2 destination → 3 caller DID ownership → 4-7 Redis checks (fail open) → 8 bridge: 8YY via `term_trunks.select_tollfree` + `run_attempts`; else primary, then secondary | Dialplan: `trunk_id`, `customer_id`, `max_channels`, `direction=outbound`, `product_type=trunk`. Script: `fs_node`, `fs_zone`, `sofia_session_timeout`, `carrier_used`, `term_trunks_source`, `stir_*`, `lua_routed`. B-leg: the `[cdr_*]` block. |
+| API outbound (**retired**) | `outbound_api` / `api_product_type` → `api_outbound.lua` | Gate at the top → `CALL_REJECTED`. Flag on: see [API Calling product](#api-calling-product--retired). | Flag on only. |
+
+## mod_lua Module Loading Workaround
+
+What breaks: `require("x")` raises `cannot read /usr/local/freeswitch/scripts/: Is a directory`.
+
+Why: `lua.conf.xml` sets `script-directory`, and mod_lua adds that bare directory to `package.path`. Lua tries each path entry in turn, opens the directory as if it were a file, and raises instead of moving on.
+
+The rule:
+
+1. Local modules use `loadfile()`:
+
 ```lua
 local function load_module(name)
     local path = "/usr/local/freeswitch/scripts/lib/" .. name .. ".lua"
@@ -21,1002 +119,663 @@ end
 local db = load_module("db_client")
 ```
 
-2. **Package path prepending** (used for luarocks-installed libraries like redis-lua):
-```lua
-package.path = "/usr/local/share/lua/5.3/?.lua;..." .. (package.path or "")
-```
+2. Luarocks libraries need the luarocks paths **prepended** to `package.path` / `package.cpath` before any `require`. Every entry script does this at the top.
+3. `luasql.postgres` is loaded with `package.loadlib()` directly (`lib/db_client.lua`).
 
-Every script that loads modules MUST prepend paths before any `require()` call.
+Prepending is enough for a pure-Lua module. It is **not** enough for a library whose Lua file then `require`s a C submodule: that inner lookup walks the whole path, reaches the bare directory entry and raises before the C searcher runs. This is the luasocket case below.
 
----
+**Runtime model to keep in mind**
+
+| Fact | Consequence |
+|---|---|
+| Each script run gets its own Lua state (upstream mod_lua behaviour; not re-checked against the pinned source in this pass). | Module-level variables do not survive between calls. The "persistent" connection in `db_client.lua` lives for one call. Globals set by `startup.lua` are not visible to call scripts, which is why `db_client.lua` falls back to building the connection string from the environment. |
+| State shared between calls goes through FreeSWITCH global variables (`freeswitch.getGlobalVariable` / `setGlobalVariable`). | Used for the trunk list cache and the SBC health cache. |
+| The `lua` app runs in the session thread. | A blocking call (SQL, `curl`, a TCP probe) delays that call only. After a caller hangs up the script keeps running until it returns. |
 
 ## Complete Inbound Call Flow
 
-```
-SIP INVITE arrives at Kamailio (VM1)
-  |
-  v
-Kamailio relays to FreeSWITCH internal profile (VM2, port 5080)
-  |
-  v
-Dialplan public context matches destination_number pattern
-  |-- Anti-fraud rules first (empty dest, URI injection, invalid chars, >20 digits)
-  |-- trunk_outbound_from_kamailio: if X-Trunk-ID header present -> trunk_outbound.lua
-  |-- inbound_handler: if destination matches ^(\+?1?\d{10,15})$ -> inbound_router.lua
-  |
-  v
-inbound_router.lua executes:
-  1. Extract call details (DID, caller ID, source IP)
-  2. Preserve original caller ID from sip_from_user (before FS modifies it)
-  2b. Inbound carrier attribution (EARLY, before DID validation, so even
-      rejected calls carry it in the CDR): read the SBC's spoof-proofed
-      sip_h_X-Inbound-Carrier / sip_h_X-Inbound-PoP headers into the
-      `inbound_carrier` / `inbound_carrier_pop` channel variables
-      (defaults "bandwidth" / "" when the headers are absent)
-  3. Normalize DID to E.164 (+1XXXXXXXXXX)
-  4. DID lookup cascade (PostgreSQL only — the Redis route cache, fraud
-     prefix check, and velocity limiting were REMOVED in RCF-V1; old code
-     is in git history, re-adding needs a synchronous Redis client):
-     a. RCF: PostgreSQL (rcf_numbers JOIN customers)
-     b. API DID: PostgreSQL (api_dids JOIN customers)
-     c. Trunk DID: PostgreSQL (trunk_dids JOIN sip_trunks JOIN customers)
-     d. Voicemail mailbox DID: number_routing view, product_type='voicemail'
-        (only runs for a DID a-c all missed; unfiltered on enabled)
-     e. Visual IVR DID: ivr_fs_number view (LAST; only runs for a DID a-d all
-        missed; unfiltered — enabled=f / no published plan => 603)
-  5. If no match -> UNALLOCATED_NUMBER (SIP 404)
-  6. Set channel variables: customer_id, product_type, traffic_grade, trunk_id
-  7. Route via named terminators + a TERMINATORS dispatch map:
-     |
-     |-- "rcf" -> terminate_rcf: ON-NET decision at the forward branch point
-     |            (see below), else Bridge to forward_to number via carrier
-     |-- "api" -> RETIRED (API_CALLING_ENABLED off, default): hard reject
-     |            CALL_REJECTED (603) + lua_routed=true. Flag on: terminate_api
-     |            (Answer, then execute voice_webhook.lua) — unchanged code.
-     |-- "trunk" -> terminate_trunk: Bridge to customer PBX via Kamailio
-     |-- "voicemail" -> terminate_vvm: answer + record + deposit to the API
-     |            (lib/vm_box.lua) — see "Encrypted voicemail" below
-     |-- "ivr" -> IVR_ENABLED off (default): hard reject CALL_REJECTED (603)
-     |            + lua_routed=true. On: terminate_ivr (lib/ivr_engine.lua) —
-     |            see "Visual IVR" below
-```
+`inbound_router.lua`, top to bottom.
 
-### Encrypted voicemail (v1, dedicated-DID mailboxes) — `terminate_vvm`
+1. Read the call: `destination_number`, caller, source IP. The original caller is taken from `sip_from_user` before anything can overwrite it.
+2. Set `fs_node` / `fs_zone`.
+3. Inbound carrier attribution: read Kamailio's `X-Inbound-Carrier` / `X-Inbound-PoP` into `inbound_carrier` / `inbound_carrier_pop`. Defaults `bandwidth` / empty. Done early so rejected calls carry it too.
+4. `set` `sofia_session_timeout=1800` (A-leg session timer; see `docker/freeswitch/conf/CLAUDE.md` → "Session timers").
+5. Normalize the number to `+1NXXNXXXXXX` (`lib/number_utils.lua`).
+6. **STEP 1, lookup.** First match wins:
 
-Contract: `docs/ENCRYPTED_VOICEMAIL_INTERFACES.md` §5/§6 (incl. the "Deviations"
-list); plan: `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md` (D6/D8, §3.1). Tests:
-`tests/lua/voicemail_harness.lua`.
+| Order | Function | Reads | Filtered on enabled/active? |
+|---|---|---|---|
+| a | `lookup_rcf` | `rcf_numbers` JOIN `customers` | yes |
+| b | `lookup_api_did` | `api_dids` JOIN `customers` | yes |
+| c | `lookup_trunk_did` | `trunk_dids` JOIN `sip_trunks` JOIN `customers` | yes |
+| d | `lookup_voicemail_did` | `number_routing` view, `product_type='voicemail'` | no: a disabled mailbox is ours → 603, not 404 |
+| e | `lookup_ivr_did` | `ivr_fs_number` view | no: disabled or unpublished → 603 |
 
-- **Routing.** `TERMINATORS.voicemail = terminate_vvm`. Two entries, both through
-  `dispatch_terminal` (customer_id = mailbox owner, product_type = voicemail):
-  (a) **direct dial** — STEP-1 `lookup_voicemail_did` (4th/last arm,
-  `db.lookup_voicemail_did` = `number_routing` WHERE product_type='voicemail' +
-  customers.traffic_grade); (b) **on-net** — an RCF `forward_to`/chain whose
-  terminal resolves to the view's voicemail arm (product_ref_id = mailbox id);
-  no carrier leg, no `[cdr_*]` block. Disabled mailbox / `voicemail_enabled=false`
-  / suspended customer ⇒ `CALL_REJECTED` 603 (on-net: chain loop; direct:
-  `terminate_vvm` — the STEP-1 arm is deliberately unfiltered). `lua_routed=true`
-  on every voicemail path. RCF/API/trunk calls never load the voicemail code
-  (`vm_box` is loaded lazily inside `terminate_vvm`).
-- **Flow (`lib/vm_box.lua`).** Preflight (API_HOST/PORT valid, header file valid,
-  `/dev/shm/vm` is a tmpfs mount, UUIDv4) → answer → `GET /fs/mailbox/{id}` (3 s)
-  → full/inactive/404/401/403 ⇒ prompt + hang up; other failures ⇒ defaults →
-  custom greeting (fetched to `/dev/shm/vm/g_<uuid>.wav`, played, unlinked at
-  once) or `sounds/vm/default_greeting.wav` → beep → `record
-  /dev/shm/vm/<msg_uuid>.wav <max> 200 10` at 8 kHz (energy threshold 200;
-  10 s of continuous silence ends the message; `#` ends / skips greeting) →
-  hang up a still-connected caller → deposit → unlink → rate-limited sweep.
-- **Recording jitter buffer (owner decision O6).** Just before `answer`,
-  `vm_box` sets `rtp_timer_name=soft` and `jitterbuffer_msec=60:200` on the
-  A-leg. FS reads both only when the answer creates the RTP session
-  (`switch_core_media_activate_rtp`), so they must be set before it. Nothing
-  earlier on the direct or on-net route pre-answers. The timer is needed
-  because neither sofia profile sets `rtp-timer-name`, and mod_sofia has no
-  default, so RTP reads are otherwise paced by packet arrival. A jitter buffer
-  read that way grows by one frame per lost packet until it is flushed.
-  Effect: caller audio is written in sequence order, and a lost or late packet
-  becomes 20 ms of PLC (fading to silence within 50 ms) instead of being
-  dropped, so the WAV keeps real time. The greeting and beep are clocked at
-  20 ms. There is no SDP change (no `suppress_cng`). This applies to the
-  voicemail leg only: the RCF and trunk bridges relay media, and FS pauses a
-  jitter buffer during a bridge anyway. To check a voicemail CDR, look for
-  `rtp_use_timer_name=soft` and `rtp_audio_in_jitter_packet_count` > 0.
-  Source refs are in `vm_box.lua` "RECORDING MEDIA PATH".
-- **Post-hangup deposit.** The `lua` app runs in the session thread; a caller
-  BYE makes `record` return and `session:ready()` false, but the script keeps
-  running and the state machine only proceeds to hangup/CDR/destroy after it
-  returns. The deposit (≤ 3 × 15 s + 1 s/2 s backoff via `freeswitch.msleep`,
-  since `session:sleep` is a no-op on a dead channel) and the `vm_*` CDR vars
-  happen there. CDR timing: FS stamps end/hangup time at CS_HANGUP, i.e.
-  AFTER the script returns, so voicemail `billsec`/`duration` include the
-  deposit time (normally < 1 s; ≤ ~50 s if the API is down) — verified on a
-  real FS 1.11.3 loopback lab.
-- **East outage (D11, `docs/VOICEMAIL_OUTAGE_RESILIENCE.md`).** The API
-  answers ⇒ byte-identical to the above (harness-proven). The mailbox check
-  gives up after a 1 s connect and falls back to the zone replica view
-  `vm_fs_mailbox` (migration 58, `lib/vm_replica.lua`, same accepting rules as
-  the API); greeting = default (custom greetings need East to decrypt). When
-  the final deposit attempt fails, `lib/vm_spool.lua` seals the tmpfs WAV with
-  `openssl cms` (AuthEnvelopedData AES-256-GCM, RSA-OAEP to
-  `/run/revup/vm_spool_recipients.pem`) into the persistent `vm_spool` volume
-  (`/var/lib/crag/vm-spool/<msg_uuid>.cms` + meta) and unlinks the plaintext
-  (`vm_result=spooled`). The `vm-forwarder` container replays it to
-  `POST /v1/voicemail/fs/deposit-sealed` when East returns (original
-  `received_at` kept, idempotent on msg_uuid). No plaintext and no private key
-  ever on a media VM's disk. Self-test: `fs_cli -x 'lua lib/vm_spool.lua selftest'`.
-- **Shell safety (`lib/vm_deposit.lua`).** curl via `io.popen`; the only
-  variable command-line parts are the validated API base URL + integer id, a
-  `/dev/shm/vm/<uuidv4>.wav` path, and the `X-VM-Meta` base64url value (charset
-  checked). Caller data / Call-ID / DID live only inside that base64url JSON;
-  the secret only in the header file (`-H @/run/revup/vm_ingest.header`).
-  NEVER build a command from SIP data — the FS uuid IS the inbound Call-ID
-  (`inbound-use-callid-as-uuid=true`).
-- **Plaintext hygiene.** Every tmpfs path is registered before it can exist and
-  unlinked on every exit (success, rejection, retries exhausted, too short,
-  hangup mid-greeting/record, Lua error). Files > 15 min old are swept
-  (constant `find` command, ≤ once / 5 min); `startup.lua` sweeps files > 1 min
-  old at FS start (`entrypoint.sh` does not run in production).
-- **Prompts.** `scripts/sounds/vm/{default_greeting,mailbox_full,unavailable}.wav`
-  (8 kHz mono PCM16, espeak-ng placeholders — replace in place, same format).
-  Missing file ⇒ tone fallback (greeting tones / reorder), never a failure.
-- **Libraries.** `lib/json.lua` (encode/decode; escapes all control chars,
-  passes valid UTF-8, replaces invalid UTF-8 with U+FFFD, depth-capped decoder),
-  `lib/vm_deposit.lua` (commands, retry table, base64url, UUIDv4),
-  `lib/vm_box.lua` (call flow). All loaded with `loadfile()`.
-- **Requires:** migration 54 (number_routing voicemail arm — before it, the arm
-  returns 0 rows and nothing changes), the API FS endpoints, and the
-  `docker-compose.media.yml` recreate (tmpfs, core 0, secret dir mount).
+   Arms d and e run only for a number a-c all missed, so no existing call pays for them. The order matches `PRECEDENCE` in `docker/api/src/services/customer_numbers.py`.
 
-### Visual IVR — `terminate_ivr` (flag `IVR_ENABLED`, default OFF)
+7. No match → `UNALLOCATED_NUMBER` (404).
+8. Set `customer_id`, `product_type`, `traffic_grade`, `trunk_id`.
+9. **STEP 2, dispatch.**
 
-Contract: `docs/IVR_INTERFACES.md` §3 (plan), §4 (prompt cache), §5 (call
-path + CDR vars), §6 (call-time shape check). Plan: `docs/IVR_PRODUCT_PLAN.md`
-§7. Tests: `tests/lua/ivr_engine_harness.lua`, `ivr_egress_identity_harness.lua`,
-`ivr_schedule_rules_harness.lua` (shared sandbox `tests/lua/ivr_sandbox.lua`).
-The egress identity proof is OPT-IN (`BASELINE_REF=37a56f0 lua
-tests/lua/ivr_egress_identity_harness.lua`; without it, it prints SKIPPED): it
-compares against the router from before the refactor, which CI's shallow
-checkout doesn't have and which stops matching once the router changes on
-purpose. Re-run it with the pre-change commit whenever `run_onnet_chain()` or
-the RCF egress is refactored again.
-
-- **Gate.** `IVR_ENABLED`, parsed exactly like `API_CALLING_ENABLED`: on only
-  for `true` (case-insensitive, trimmed). OFF: an IVR DID — direct (STEP 2) or
-  as an on-net terminal (chain loop, beside the API gate) — is hard-rejected
-  `CALL_REJECTED` (603) + `lua_routed=true`, never answered, never sent to a
-  carrier. ON: `TERMINATORS.ivr = terminate_ivr`. RCF / trunk / voicemail / API
-  calls never read the flag (`ivr_egress_identity_harness.lua` replays every
-  existing scenario under unset / `false` / `true` against the pre-IVR router).
-- **Lookup (version pinning, D9 local-only).** STEP-1 arm **e** (after
-  voicemail = `customer_numbers.PRECEDENCE` + ivr): `db.lookup_ivr_did` reads
-  the `ivr_fs_number` view ONCE per IVR entry — owner, `max_channels`, computed
-  `enabled` (number on AND `customers.ivr_enabled` AND `status='active'`) and
-  the PUBLISHED plan (`plan_json`). No row = not ours (404). `enabled=f` or
-  `plan_json IS NULL` = 603. A publish mid-call never changes that caller's
-  menu. On-net (RCF forward / another IVR's transfer) reaches the same
-  terminator from the `number_routing` ivr arm and reads the row there.
-- **Call path (`terminate_ivr`).** `lua_routed=true` → `ivr_flow_id` /
-  `ivr_flow_version` → `limit hash ivr <did> <max_channels> !USER_BUSY` (over
-  → 486, `ivr_exit=limit`, never answered) → modules loaded lazily
-  (`media_leg`, `ivr_prompts`, `ivr_engine`, `schedule`, `rules` — RCF calls
-  never parse them) → plan decoded + validated closed-world → every prompt
-  prefetched into the local cache BEFORE answer (a 180 `ring_ready` first
-  when anything must be fetched, so the caller hears ringback) →
-  `media_leg.prepare` + `playback_terminators=none` → answer → engine → CDR
-  vars → the channel is always hung up before the script returns (the dialplan
-  fallback would otherwise `respond 503` on an answered call). Any failure
-  (bad plan, prompt miss/corrupt, module missing, engine error): answer, play
-  `sounds/ivr/technical_difficulty.wav` (tone fallback), hang up
-  `NORMAL_TEMPORARY_FAILURE`, `ivr_exit=error`.
-- **Media timer — IVR legs only.** `lib/media_leg.lua` sets
-  `rtp_timer_name=soft` + `jitterbuffer_msec=60:200` (vm_box's values) on THIS
-  leg before its answer. Never on a sofia profile: that would change the RTP
-  pacing of every RCF/trunk relay leg (docker/freeswitch/CLAUDE.md gotcha 13).
-  vm_box is not switched to media_leg in this project (contract §0).
-- **Prompt cache (`lib/ivr_prompts.lua`).** `/var/lib/crag/ivr-prompts/<sha256>.wav`
-  (volume `ivr_prompts`). Hit = the file's canonical 44-byte header matches its
-  length (no re-hash). Miss = `SELECT encode(wav,'hex') FROM ivr_prompt_audio
-  WHERE sha256=…` on the LOCAL replica (`db.fetch_ivr_prompt_hex`) → hex-decode
-  → sha256 (pure Lua, 0.16 s for the 120 s worst case) + RIFF/PCM/mono/8 kHz/
-  16-bit/single-data-chunk check → write `<sha>.tmp.<call-token>-N` → `os.rename`.
-  A corrupt cached file is a miss. Directory missing (volume not mounted yet) →
-  `mkdir -p` once, cache in the container layer. No eviction in v1
-  (content-addressed; per-customer audio is capped at 50 MB by the API).
-- **Engine (`lib/ivr_engine.lua`, closed world).** Menus = one
-  `play_and_get_digits 1 1 1 <ms> none <file> silence_stream://20 ivr_digit . <ms>`
-  per try (barge-in on the prompt; terminators `none`, so `#`/`*` are menu
-  keys; every key is collected and checked in Lua). No key → the next try's
-  file is `file_string://<noinput prompts>!<menu prompts>`; a key not in
-  `digits` → `<invalid prompts>!<menu prompts>`; after `retries` re-prompts the
-  last failure's prompt plays and the menu exits `on_noinput`/`on_nomatch` by
-  the LAST failure type (= services/ivr/simulator.py). Hours = `lib/schedule.lua`
-  (pinned TZ list incl. America/Puerto_Rico, exact US DST), Caller check =
-  `lib/rules.lua` (prefix/equals on canonical +E.164, anonymous). Budgets:
-  `max_steps` node entries (a transfer counts once), `max_seconds` from answer
-  → `goodbye.wav`, hang up, `ivr_exit=limit`.
-- **Transfer = the RCF egress (`ivr_transfer`).** The module-level RCF chain
-  is extracted VERBATIM into `run_onnet_chain(start, ctx, own_customer_id)`
-  (RCF calls it once with the STEP-1 row; byte-identity proven against the
-  pre-extraction router). A Transfer / Voicemail block calls it with a
-  pseudo-hop `{did = IVR DID, forward_to = target, pass_caller_id = block,
-  max_channels = 0, product_type = ivr, terminator = rcf}` in
-  `egress_return_mode`, so it reuses: on-net resolution (own RCF chain, mailbox
-  → `terminate_vvm`, another IVR → `terminate_ivr` hop-limited, trunk DID →
-  `terminate_trunk`), and off-net `terminate_rcf` itself — cached TCP
-  pre-check, table-driven `carrier_trunks` × {signaling VIP, SBC-1} (legacy
-  4-attempt fallback), `progress_timeout`, 8YY class (fail-closed), From = the
-  IVR DID, PAI/RPID = caller or IVR DID, Diversion = IVR DID, STIR `div` +
-  `stir_outcome`, the `[cdr_*]` block (`cdr_product_type=ivr`). Return mode
-  only: a no-answer / busy / all-failed result RETURNS to the engine
-  (`on_noanswer`) instead of the 503; a far-end `NO_ANSWER`/`USER_BUSY` ends
-  the failover sweep exactly as it does for RCF (`far_end_final()`, see "RCF
-  Bridge Details"); the block's ring time
-  overrides an own RCF terminal's ring_timeout and the trunk PBX leg's 60 s; a
-  capped own number that is full (`limit_usage` pre-check) is "busy" instead
-  of the limit app's 486 hangup; hard rejects (disabled / no longer the
-  customer's / loop / hop limit) are recorded, then the engine plays the
-  technical-difficulty prompt and hangs up with that cause (`ivr_exit=error`).
-  Per transfer the ctx CID composition / hops / visited set and the egress
-  channel vars are reset, so a second transfer starts like the first. The
-  A-leg keeps `customer_id` = IVR owner and `product_type=ivr`.
-- **CDR vars (A-leg, plain `setVariable`).** `product_type=ivr`, `customer_id`,
-  `ivr_flow_id`, `ivr_flow_version`, `ivr_exit` (transfer | voicemail | hangup |
-  caller_hangup | timeout = a no-input exit into a null branch | error | limit),
-  `ivr_path` (`n_a>n_m:1>n_x:noanswer>n_vm`, ≤ 512 bytes, `…` when cut),
-  `ivr_transfer_to` (last target), `ivr_seconds` (answer → final transfer
-  start, else → end). A nested IVR (IVR → own IVR number) shares the call's
-  state: path continues, the first flow's id/version stay.
-- **Guard (why the engine is closed-world).** FreeSWITCH expands `${var}` and
-  `${api(args)}` in every `session:execute` argument. The plan is validated
-  before answer (ids, digits, shas in the prefetch list, §6 E.164 shape plus a
-  premium/N11/555-01xx denylist for external targets, pinned TZ, integer
-  bounds); the only strings that reach FS are cache paths of validated shas,
-  fixed literals, integers and validated E.164 (via the RCF egress). The
-  harness asserts an allowlist over every execute of every run and that hostile
-  plans take the error path. `sanitize_display_name` (caller-supplied names,
-  From pass-through) now also strips `$ { }`.
-- **System prompts.** `sounds/ivr/technical_difficulty.wav`, `goodbye.wav`
-  (8 kHz mono PCM16) are espeak-ng PLACEHOLDERS (generated like `sounds/vm/`).
-  Regenerate them with the TTS sidecar (`docker/tts`, the same voice as the
-  customer prompts) when it is live; keep the format and file names.
-- **No image rebuild, no Kamailio change.** Scripts/sounds are bind-mounted;
-  `play_and_get_digits`, `playback`, `limit`, `file_string` (mod_dptools),
-  `limit hash` (mod_hash), WAV (mod_sndfile) and `silence_stream`/`tone_stream`
-  (mod_tone_stream) are already loaded (`modules.conf.xml`, Dockerfile).
-  Requires migrations 59 (`ivr_fs_number`, `ivr_prompt_audio`, number_routing
-  ivr arm) + 60 and the `docker-compose.media.yml` `ivr_prompts` volume.
-
-### API Calling product — RETIRED (flag `API_CALLING_ENABLED`, default OFF)
-
-The API Calling product (account_type `api`) is switched OFF; its code is KEPT.
-One env flag, `API_CALLING_ENABLED`, read via `os.getenv` like
-`BRIDGE_PROGRESS_TIMEOUT`: enabled ONLY when the value is exactly `true`
-(case-insensitive, trimmed). Unset / empty / `1` / `on` / anything else = OFF.
-Scripts are bind-mounted, so the retirement takes effect on `git pull` with no
-FS restart and no `.env` change. Re-enabling needs `API_CALLING_ENABLED=true` in
-`/opt/revup/.env` + container recreate (passed through `docker-compose.media.yml`).
-
-When OFF:
-- **Direct inbound to an api_did** — STEP 1 lookup order (RCF → API → Trunk) is
-  unchanged, so the DID is still recognized as OURS, but STEP 2 hard-rejects it
-  `CALL_REJECTED` (603) with `lua_routed=true` (dialplan does not mask with 404).
-  Never answered, never handed to `voice_webhook.lua`, never sent to a carrier.
-  `customer_id`/`product_type` carry the API DID's customer / `api`.
-- **On-net RCF chain whose terminal is an api_did** — rejected 603 in the chain
-  loop right beside the disabled/suspended check, same shape: no carrier
-  hairpin, terminal never dispatched, so `customer_id` stays the origin RCF
-  customer and `terminating_customer_id`/`on_net`/`on_net_hops` are not exported
-  (identical to the existing disabled-terminal reject).
-- **`api_outbound.lua` / `outbound_api.lua`** — defensive guard at the top of
-  each (before any Redis/DB load): log `API Calling retired ...` + hang up
-  `CALL_REJECTED`. The API originate endpoint is unmounted, so these are
-  normally unreachable; the `public.xml` `outbound_api` / `api_product_type`
-  extensions are left untouched (no reloadxml needed).
-- `number_routing` view / `db.resolve_destination` / `db.lookup_api_did` are
-  unchanged — the api arm stays so an api DID resolves as "ours → reject", not
-  "not ours → carrier".
-- RCF and SIP Trunking paths never consult the flag. Flag ON = byte-identical
-  to the pre-retirement behavior (harness-verified).
-- Log line to grep: `API Calling retired (API_CALLING_ENABLED off)`.
-
-### On-Net (Internal) Routing (design: `docs/ONNET_ROUTING_DESIGN.md`)
-
-The legacy "the only local check is `^10%d%d$`" model is RETIRED. `inbound_router.lua`
-now asks a real question on the call path: **is `forward_to` a platform-owned DID?**
-If so, the carrier hairpin is short-circuited and the call is delivered into that
-DID's own product handler.
-
-- **Oracle:** `db.resolve_destination(did)` queries the `number_routing` view
-  (UNION ALL over rcf_numbers/api_dids/trunk_dids JOIN customers) — one indexed
-  point lookup, 0 or 1 row. The view is **unfiltered on enabled/active** so the
-  resolver distinguishes "not ours" (nil → keep carrier path) from "ours but
-  disabled/suspended" (row present → hard reject). No Redis (Postgres-only).
-- **Terminators:** the three product bodies are extracted into
-  `terminate_rcf` / `terminate_api` / `terminate_trunk` (behavior-preserving for
-  off-net) + a `TERMINATORS` map. `ctx` threads cross-hop state
-  (original caller, composed `presented_cid`, `hops`, `visited` E.164 set,
-  `origin_customer_id`, `sip_call_id`).
-- **RCF chain:** an RCF→RCF forward resolves in memory (DB lookups only, NO SIP
-  per hop) until a terminal. **Exactly one** carrier B-leg is ever emitted, only
-  if the terminal is off-net PSTN. `max_channels` is enforced once on the
-  TERMINAL (intermediate hops emit no B-leg).
-- **CID composition:** honor each hop's `pass_caller_id`, "last `false` hop wins";
-  outbound From stays the terminal DID for Bandwidth auth (presented identity
-  flows via PAI/RPID). For a single-hop off-net RCF DID this is byte-identical to
-  the pre-on-net behavior.
-- **CDR:** `customer_id`=terminal (rate_cdr unchanged) + `origin_customer_id` /
-  `terminating_customer_id` / `on_net` / `on_net_hops`. Off-net:
-  `origin==customer`, `on_net=false`.
-- **Hard reject (never falls through to carrier), sets `lua_routed=true`:**
-  disabled/suspended terminal → `CALL_REJECTED` (603); loop (visited re-entry) or
-  `hops>MAX_HOPS` (=5) → `EXCHANGE_ROUTING_ERROR` (483).
-- **Extensibility:** a new product enrolls by adding one `number_routing` arm +
-  a `terminate_<product>` and registering it in `TERMINATORS`. Detection, the hop
-  loop, loop/limit/reject, and CDR emission are product-agnostic and untouched.
-
-### RCF Bridge Details
-
-```
-inbound_router.lua (product_type == "rcf"):
-  |
-  1. Media: DEFAULT media mode (FS stays in RTP path as B2BUA). The RCF bridge
-     dial strings do NOT set proxy_media — only the TRUNK path sets
-     proxy_media=true (see ~:862). (Note: a long comment block ~:482-526 in
-     the RCF path still discusses proxy_media, but no proxy_media var is set
-     on the RCF dial string — the comment is stale.)
-  2. Set ringback tone: %(2000,4000,440,480) on A-leg while B-leg rings
-  3. Caller ID handling (FusionPBX-style via setVariable, not dial string):
-     - outbound_caller_id_number = RCF DID (10-digit, for Bandwidth auth in From header)
-     - effective_caller_id_number = original caller (if pass_caller_id=true) or RCF DID
-     - sip_h_Diversion = RCF DID with reason=unconditional
-     - sip_h_X-Original-CID = original caller (Kamailio builds P-Asserted-Identity from this)
-     - sip_h_Remote-Party-ID = original caller (backup CID mechanism)
-  4. Termination path: TABLE-DRIVEN (primary) with a LEGACY fallback
-     (~:1485-1790). `get_termination_trunks(fs_zone)` reads `carrier_trunks`
-     through `lib/term_trunks.lua`:
-       SELECT ... WHERE direction IN ('outbound','both') AND enabled = true
-       ORDER BY COALESCE(priority_<FS_ZONE>, priority), id
-     The list is cached 60s process-wide as `term_trunks2_<zone>` (5-field, with tier1; the key changed from `term_trunks_<zone>` with migration 64).
-     a. db path (term_trunks_source=db):
-        - Filter by classify_destination(forward_to). LD → 'any'/'ld' rows.
-          NANP 8YY → ONLY 'tollfree' rows; if there are none →
-          term_class_blocked=tollfree + NO_ROUTE_DESTINATION hard reject
-          (fail CLOSED, never Bandwidth).
-        - NO attempt cap (removed 2026-10-30, Verizon plan §7): every
-          eligible row is tried in eff_priority order; the cache's 16-row
-          bound (lib M.CACHE_MAX) is the only limit.
-        - Build TRUNK-MAJOR attempts × {SBC_PROXY_IP (signaling ILB VIP),
-          SBC_PROXY_IP_FAILOVER (SBC-1 direct)}; carrier 'verizon' rows get
-          the SBC_PROXY_IP attempt ONLY (their replies always land on the
-          ACTIVE SBC via the zone's .251 ILB — lib VIP_ONLY_CARRIERS). Each
-          carries sip_h_X-Carrier-IP=<term_ip> + sip_h_X-Carrier-Label=<carrier>-<pop>,
-          and carrier_used=<carrier>-<pop> records the winner.
-        - Kamailio validates the IP and sets flags 8+9: this loop owns ALL
-          carrier failover. Two owners would double-dial the PSTN.
-        - LD order today: Bandwidth 10/20 (West swaps Dallas/LA) →
-          sinch/atlanta-ld 30 → sinch/denver-ld 35 (seeded disabled, migration 53).
-     b. fallback path (term_trunks_source=fallback) — runs when the DB
-        errors, there are zero usable rows, the cache entry is bad, or the
-        lib fails to load. It is the legacy 4-ATTEMPT loop, byte-identical
-        to the pre-table behavior. The carrier is PINNED to the enum
-        "primary"/"secondary" (`local carrier = "primary"` ~:1069; the
-        X-Inbound-TC trunk-affinity mapping to tc1/tc2 is
-        present-but-commented — do not change until Bandwidth provisions
-        all TCs for our IPs):
-        attempt 1: SBC_PROXY_IP          + X-Carrier=primary   (signaling VIP, zone primary PoP)
-        attempt 2: SBC_PROXY_IP_FAILOVER + X-Carrier=primary   (SBC-1 direct, zone primary PoP)
-        attempt 3: SBC_PROXY_IP          + X-Carrier=secondary (signaling VIP, zone secondary PoP)
-        attempt 4: SBC_PROXY_IP_FAILOVER + X-Carrier=secondary (SBC-1 direct, zone secondary PoP)
-        Kamailio maps the enum to BANDWIDTH_PRIMARY/SECONDARY_IP (East and
-        Central: Dallas first; West: LA first), and its CARRIER_FAILURE
-        flip applies. This path is class-blind: it CAN send 8YY via
-        Bandwidth. That is a deliberate RCF fail-open; trunk/API 8YY fail
-        closed instead.
-  5. Per-attempt mechanics (both paths):
-     - Each attempt runs a CACHED TCP reachability pre-check (sbc_tcp_probe +
-       is_sbc_reachable): opens a 1s TCP socket to the SBC:5060. If
-       unreachable, the attempt is SKIPPED instantly instead of waiting for
-       the SIP timeout. Results are cached process-wide via FreeSWITCH
-       global variables (key sbc_health_<ip>, value up|down:<epoch>):
-       reachable cached 30s, unreachable cached 10s, INFO log on state
-       transitions. Fails open (with a WARNING log) if luasocket is
-       unavailable; fail-open results are never cached. Since the
-       active/standby cutover (2026-08-27) this is the ILB-bypass detector
-       (a dark signaling VIP → SBC-1 direct). An active-SBC death is still
-       the ~10-12s NLB/ILB flip. Skipped attempts launch no B-leg and are not
-       counted in cdr_leg_attempt.
-     - Per-attempt dial string sets ignore_early_media=false, call_timeout,
-       progress_timeout (env BRIDGE_PROGRESS_TIMEOUT, default 10 — bounds
-       carrier PDD only; ringing then continues to call_timeout. NEVER use
-       originate_timeout here: it caps time-to-ANSWER including ring time),
-       X-Carrier-IP/X-Carrier-Label (db) or X-Carrier (fallback), X-CID (sip_call_id for Homer A/B correlation),
-       and the legacy session-timer trio (sip_session_timeout=1800,
-       sip_minimum_session_expires=90, enable_timer=true) — INERT (mod_sofia
-       reads none of them; kept only for byte-identical dial strings).
-     - Each LAUNCHED attempt's dial string carries the per-leg `[cdr_*]`
-       CDR-split block (`cdr_leg_attempt` = launched count, 1..N) — see
-       "CDR A/B leg split" below. The local-extension bridge never does.
-     - Loop breaks on `originate_disposition == "SUCCESS"` (the real FS bridge-result variable; `bridge_result` is NOT a channel variable and must never be used). `carrier_used` is set per attempt, so breaking on success records the winning carrier.
-     - Loop ALSO breaks when the attempt **reached the phone**
-       (`far_end_final()`, 2026-10-25) — it rang through to the end, or was
-       busy — because another SBC/carrier attempt would only ring the same
-       phone again (it used to re-dial up to 8 times):
-       `NO_ANSWER` (our `call_timeout` ended the ringing) when the ring time
-       is longer than `BRIDGE_PROGRESS_TIMEOUT`; `NO_USER_RESPONSE` (480 —
-       the phone's own network ended the ringing) when the attempt lasted
-       longer than that bound (timed with `os.time()` around the bridge);
-       `USER_BUSY` (486). The caller gets that cause back (480 / 486), not
-       the 503, which also invited the originating carrier to retry the call
-       on another route. **A 503 — and every other route/carrier failure
-       (5xx, PROGRESS_TIMEOUT, SBC down, CALL_REJECTED …) — always moves to
-       the next trunk, even after ringing.** An answered call (including the
-       phone's own voicemail answering) is SUCCESS and never re-dialed.
-       Harness: `tests/lua/onnet_router_harness.lua` [7b-7k].
-     - RFC 4028: NO export (the old no-op exports were removed 2026-09-24).
-       The A-leg answer interval is `sofia_session_timeout=1800`, `set` at top
-       level before any answer/bridge (the only per-call knob; read after the
-       internal profile's NAT override 90/120). B-leg timers: Kamailio.
-     - Uses EXTERNAL profile so Via/Contact/SDP get public IP.
-  6. If every launched attempt fails (every eligible trunk × SBC path on the db path, 4 on fallback)
-     -> NORMAL_TEMPORARY_FAILURE (SIP 503) — unless the last result was
-     far-end final (busy / rang out, above): that cause goes back instead
-     - lua_routed=true prevents dialplan from masking with 404
-  |
-  Special case: forward_to is a local extension (is_local_extension, ^10xx)
-     -> Single bridge attempt as user/{ext}@{domain} (no SBC/carrier failover)
-  |
-  Special case: forward_to is a platform-owned DID (resolve_destination hit)
-     -> ON-NET internal delivery via the terminator for that DID's product
-        (no carrier hairpin). RCF->RCF chains resolve in-memory to a terminal.
-        See "On-Net (Internal) Routing" above.
-```
-
-### CDR A/B leg split — per-leg B-channel vars (`cdr_*`, 2026-09-23)
-
-Contract: `docs/CDR_LEG_SPLIT_CONTRACT.md` (wins over the plan). With
-`log-b-leg=true` in `json_cdr.conf.xml` every originated B channel POSTs its own
-CDR. The ingest writes a B row **only** when the B channel carries
-`cdr_leg=B` AND `cdr_carrier_leg=true` (the explicit split trigger — never
-inferred from leg topology), built from these vars:
-
-| var | value |
+| `product_type` | What runs |
 |---|---|
-| `cdr_leg` / `cdr_carrier_leg` / `cdr_direction` | `B` / `true` / `outbound` |
-| `cdr_leg_attempt` | 1-based count of carrier bridges **actually launched** for this call (TCP-pre-check-skipped attempts create no B channel and are not counted → rows 1..N, no gaps) |
-| `cdr_call_id` | A-leg `uuid` (= inbound SIP Call-ID, internal profile `inbound-use-callid-as-uuid=true`) |
-| `cdr_customer_id`, `cdr_product_type`, `cdr_trunk_id`, `cdr_on_net`, `cdr_on_net_hops`, `cdr_origin_customer_id`, `cdr_terminating_customer_id`, `cdr_inbound_carrier`, `cdr_inbound_carrier_pop` | the A-leg's same-named channel var, read back at bridge time (after on-net chain resolution / `dispatch_terminal`) |
-| `cdr_sbc_id` | the A-leg's `sip_h_X-SBC-ID` (what the ingest stores as the A row's `sbc_id`) |
+| `rcf` | `run_onnet_chain(first_dest, ctx)` → the terminal's terminator |
+| `trunk` | `dispatch_terminal` → `terminate_trunk` |
+| `voicemail` | `dispatch_terminal` → `terminate_vvm` |
+| `ivr` | `IVR_ENABLED` on: `terminate_ivr`. Off (default): `CALL_REJECTED` (603). |
+| `api` | `API_CALLING_ENABLED` on: `terminate_api`. Off (default): `CALL_REJECTED` (603). |
 
-- **Where:** `cdr_b_leg_block(attempt)` (inline in `inbound_router.lua` and
-  `trunk_outbound.lua` — deliberately not a lib, so a load failure can never
-  touch the call path) is spliced into the dial string of: both RCF off-net
-  failover loops (table-driven `carrier_trunks` and the legacy fallback),
-  `trunk_outbound.lua` primary (attempt 1) + failover (attempt 2), and the
-  trunk 8YY `carrier_trunks` loop (passed to `term_trunks.run_attempts` as
-  `leg_block`; attempt = launched count).
-- **Never on:** `terminate_trunk` PBX delivery, local extension (`user/…`),
-  `terminate_api`, hard rejects (603/483/API-retired) — those produce NO B row.
-  Not added to the retired API paths (`api_outbound.lua`, `outbound_api.lua`,
-  `voice_webhook.lua <Dial>`) or the `public.xml` `default_outbound` /
-  `emergency_911` bridges: their B-legs post but the ingest writes no row.
-- **Scoping (why `[...]`):** the block is a per-leg `[...]` group placed
-  immediately before the endpoint: `{globals}[cdr_*]sofia/external/…`.
-  `switch_ivr_originate` parses `{}` into the originate-wide `var_event` and a
-  leading `[]` into that one leg's `local_var_event`; BOTH are applied only to
-  the newly created peer channel — nothing is written back to the caller, so
-  the A-leg CDR is untouched (commas inside `[]` are pre-escaped by the
-  originate parser, the same mechanism behind documented strings like
-  `{a=b}[leg_timeout=10,x=y]sofia/…`). NEVER `export` these (export also sets
-  the var on the A-leg → every A row flips to `direction=outbound`), never
-  `set` them on the A-leg.
-- **Dial-string safety:** every value is validated (ints `^%d+$`, bools
-  `true|false`, product `^[%a_]+$`, carrier/pop/sbc `^[%w._-]+$`, call-id
-  `^[%w._%-@:+~!%%*/]+$`); a value that fails is OMITTED with a WARNING, never
-  sanitized into the string. A missing `cdr_customer_id`/`cdr_call_id` makes the
-  ingest log + drop that B-leg — attribution fails closed, the call never fails.
-- **Trunk outbound:** the PBX-originated A-leg has no `on_net` / `origin_*` /
-  `terminating_*` / `inbound_carrier*` vars, so those are omitted on its B-leg
-  too (verbatim copy of an absent value → NULL, same as the A row).
-- **Tests:** `tests/lua/onnet_router_harness.lua` §6-§11 and
-  `tests/lua/trunk_outbound_cdr_harness.lua` (optional `BASELINE_ROUTER=` /
-  `BASELINE_TRUNK=` = pre-change script → asserts A-leg state + dial strings
-  minus the `[cdr_*]` block are byte-identical).
+The dispatch is a map: `TERMINATORS = { rcf, api, trunk, voicemail }`, plus `ivr` only while the flag is on. `ctx` carries state across hops: original caller, composed `presented_cid`, `hops`, `visited`, `origin_customer_id`, `sip_call_id`, `traffic_grade`.
 
-**terminate_rcf note:** the RCF body now runs inside `terminate_rcf(dest, ctx)`.
-It operates on the **terminal** RCF DID (`dest.did`) and the **composed**
-presented CID (`ctx.presented_cid`); for a single-hop off-net call these equal
-the inbound DID and the original caller, so the emitted SIP/CID/failover is
-byte-identical to the pre-on-net script. The SBC×carrier attempt loop (table-driven
-`X-Carrier-IP`, or the legacy 4-attempt `X-Carrier` fallback), X-CID=sip_call_id,
-session timers, and default media (no proxy_media) are unchanged by on-net routing.
+### Add a product
 
----
+1. Add an arm to the `number_routing` view with the standard columns (`docker/postgres/CLAUDE.md`).
+2. Write `terminate_<product>(dest, ctx)` in `inbound_router.lua` and register it in `TERMINATORS`.
+3. If the number can be dialed directly and is not in one of the three filtered tables, add a STEP-1 lookup arm **after** the existing ones.
+4. Gate it with an env flag that is off unless exactly `true`; when off, hard-reject 603 in STEP 2 and in the chain loop (copy the IVR gate).
+5. Decide the CDR: `product_type`, any new variables ([contract](#cdr-variables-and-the-ingest-contract)), and how `rate_cdr()` rates it.
+6. Add harness cases, and re-run `ivr_egress_identity_harness.lua` with `BASELINE_REF` to prove existing products are unchanged.
 
-## Script Reference
+Detection, the hop loop, loop and limit rejects, and CDR emission are product-agnostic and need no change.
 
-### startup.lua
+## On-Net (Internal) Routing
 
-**Runs once at FreeSWITCH boot** (configured as mod_lua startup script).
+Design: `docs/ONNET_ROUTING_DESIGN.md`. LIVE.
 
-Responsibilities:
-1. Fix package.path and package.cpath for Lua 5.3
-2. Read environment variables and set globals: `REDIS_HOST`, `REDIS_PORT`, `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, `PG_PASS`, `PG_CONNSTRING`, `API_HOST`, `API_PORT`, `TEST_MODE`, `LOG_LEVEL`
-3. Build PostgreSQL connection string: `PG_CONNSTRING`
-4. Run non-blocking connectivity tests (Redis PING, PostgreSQL SELECT 1)
-5. Log configuration summary
-6. Encrypted voicemail: sweep `/dev/shm/vm` files older than 1 min and log
-   WARNING if the tmpfs is not mounted or the ingest header file is missing
-   (logs only — never blocks startup)
+| Piece | Behaviour |
+|---|---|
+| Question asked | Is `forward_to` a number the platform owns? `db.resolve_destination(did)`: one indexed lookup on `number_routing`, 0 or 1 row. |
+| The view is unfiltered | 0 rows = not ours → carrier. A row that is disabled or suspended = ours → hard reject. That distinction needs the unfiltered view. |
+| Lookup error | Treated as off-net: the call goes to the carrier. |
+| Chain | RCF → RCF forwards resolve in memory, DB lookups only, no SIP per hop, until a terminal: off-net PSTN, a local extension, or another product's number. |
+| Carrier legs | Exactly one, and only when the terminal is off-net PSTN. |
+| Channel limit | `max_channels` is enforced once, on the terminal number (`limit hash inbound <did> <max> !USER_BUSY`). |
+| Caller ID | Each hop's `pass_caller_id` is honoured; the last `false` hop wins (the masking number nearest the terminal shows). |
+| CDR | `customer_id` = terminal customer, so `rate_cdr()` is unchanged; plus `origin_customer_id`, `terminating_customer_id`, `on_net`, `on_net_hops`. |
+| Local extension | `forward_to` matching `^10\d\d$` bridges once to `user/<ext>@<domain>`. Local testing only. |
 
-**These globals are available to all subsequent Lua script invocations** within the same mod_lua instance. The `PG_CONNSTRING` global is consumed by db_client.lua.
+Hard rejects. None falls through to a carrier; all set `lua_routed=true`:
 
-### inbound_router.lua
+| Condition | Cause | SIP |
+|---|---|---|
+| Terminal disabled, or its customer suspended | `CALL_REJECTED` | 603 |
+| Terminal is an API number while API Calling is retired | `CALL_REJECTED` | 603 |
+| Terminal is an IVR number while `IVR_ENABLED` is off | `CALL_REJECTED` | 603 |
+| Loop (a number visited twice) or more than `MAX_HOPS` = 5 | `EXCHANGE_ROUTING_ERROR` | 483 |
+| No terminator for the product | `EXCHANGE_ROUTING_ERROR` | 483 |
 
-**Called per inbound call** from the `inbound_handler` dialplan extension.
+## RCF Bridge Details
 
-See "Complete Inbound Call Flow" above for full details.
+`terminate_rcf(dest, ctx)`. It works on the **terminal** RCF number (`dest.did`) and the **composed** caller ID (`ctx.presented_cid`). For a single-hop call those equal the dialed number and the original caller.
 
-Key state: Redis code is fully REMOVED (RCF-V1 -- redis-lua threading issues; old code in git history). Only db_client is loaded.
+**Media.** Default media mode: FreeSWITCH stays in the RTP path. The RCF dial strings set neither `proxy_media` nor `bypass_media`. Only `terminate_trunk` sets `proxy_media=true`. Carrier 183 with SDP passes through, so PSTN ringback is heard; until then the A-leg hears `ringback` `%(2000,4000,440,480)`.
 
-**RCF carrier/failover:** the PSTN bridge is **table-driven**. It uses every
-eligible `carrier_trunks` trunk (filtered by traffic class; 8YY fails closed;
-NO attempt cap since 2026-10-30 — the 16-row cache is the only bound) ×
-{`SBC_PROXY_IP`, `SBC_PROXY_IP_FAILOVER`} (carrier `verizon` rows:
-`SBC_PROXY_IP` only), each with
-`X-Carrier-IP`. If the table can't be resolved, it falls back to the legacy
-4-attempt loop: `X-Carrier` pinned to `primary`/`secondary`, i.e. this zone's
-Bandwidth PoPs. Every attempt is guarded by a cached 1-second TCP
-reachability pre-check (`is_sbc_reachable` — 30s up / 10s down cache via FS
-global variables). See "RCF Bridge Details" above. RCF uses
-DEFAULT media — it does NOT set `proxy_media`.
+**Caller ID** (set with `setVariable`, not in the dial string)
 
-**183 SDP note:** Kamailio now PASSES THROUGH carrier 183 SDP for PSTN early
-media (it no longer strips the 183 body). Any script comment implying the 183
-body is stripped is obsolete.
+| Variable / header | Value |
+|---|---|
+| `outbound_caller_id_number` (From) | The RCF number, 10-digit. Carriers authenticate on it. |
+| `effective_caller_id_number` | The original caller when `pass_caller_id=true`, else the RCF number. |
+| `sip_h_Diversion` | The RCF number, `reason=unconditional`. |
+| `sip_h_X-Original-CID`, `sip_h_X-Original-CID-Name` | Presented caller. Kamailio builds P-Asserted-Identity from these. |
+| `sip_h_Remote-Party-ID` | Presented caller (backup). |
+| `sip_h_X-Attestation`, `sip_h_X-In-Identity`, `stir_*` | STIR intent and the inbound Identity for Kamailio to re-emit. |
 
-**Database tables queried:**
-- `rcf_numbers` JOIN `customers` -- RCF DID lookup (STEP 1, inbound DID)
-- `api_dids` JOIN `customers` -- API DID lookup (STEP 1)
-- `trunk_dids` JOIN `sip_trunks` JOIN `customers` -- Trunk DID lookup (STEP 1)
-- `number_routing` view -- on-net oracle for `forward_to` (resolve_destination)
-- `ivr_fs_number` view -- Visual IVR number + published plan (lookup_ivr_did, STEP-1 arm e)
-- `ivr_prompt_audio` -- IVR prompt audio by sha256, cache misses only (fetch_ivr_prompt_hex)
+**Termination list**
 
-**Channel variables set for CDR:**
-`customer_id` (=terminal customer), `product_type`, `traffic_grade`, `trunk_id`, `carrier_used`, `forward_to`, `direction`, `call_start_time`, `hangup_cause`, `blocked_reason`, `fraud_score`, `lua_routed`, the inbound-carrier attribution `inbound_carrier` / `inbound_carrier_pop` (from Kamailio's X-Inbound-Carrier/X-Inbound-PoP; "bandwidth"/"" when absent), and the on-net set `origin_customer_id`, `terminating_customer_id`, `on_net`, `on_net_hops`. These are all A-leg only. Carrier B-legs additionally get the per-leg `cdr_*` set (never on the A-leg) — see "CDR A/B leg split". IVR calls add `ivr_flow_id`, `ivr_flow_version`, `ivr_exit`, `ivr_path`, `ivr_transfer_to`, `ivr_seconds` (see "Visual IVR").
+1. `get_termination_trunks(fs_zone)` → `lib/term_trunks.lua` `get()`:
+   `SELECT … FROM carrier_trunks WHERE direction IN ('outbound','both') AND enabled ORDER BY COALESCE(priority_<zone>, priority), id`.
+2. Cached 60 s per process in the global `term_trunks2_<zone>`. A trunk disabled in TED stops being used within about a minute.
+3. Class filter by `classify_destination(forward_to)`:
 
-### trunk_outbound.lua
+| Destination | Eligible rows | No eligible row |
+|---|---|---|
+| Long distance (`ld`) | `traffic_class` `any` or `ld` | WARNING, then the full list is used. LD is never stranded. |
+| NANP 8YY (`tollfree`) | `tollfree` only | ERR, `term_class_blocked=tollfree`, `NO_ROUTE_DESTINATION`. Fail closed. |
 
-**Called per outbound trunk call** from the `trunk_outbound_from_kamailio` or `trunk_outbound` dialplan extensions.
+4. Traffic pattern: when the paying customer's `traffic_grade` is `premium`, Tier 1 rows first, then the others. Any other grade: the list is unchanged.
+5. `build_attempts`: for each trunk, in order, one attempt to `SBC_PROXY_IP` (signaling ILB VIP) then one to `SBC_PROXY_IP_FAILOVER` (SBC-1 direct). `verizon` rows get the first only.
+6. **No attempt cap** (removed 2026-10-30). The bound is 16 cached rows.
+7. `term_trunks_source=db`.
 
-Call flow:
-1. Read trunk_id from channel variable (set by Kamailio's X-Trunk-ID header) or fall back to DB lookup by source IP (`trunk_auth_ips` table)
-2. Validate destination (normalize to E.164)
-3. Validate caller DID belongs to this trunk (`trunk_dids` table). If caller's From number isn't in trunk_dids, look up any DID for this trunk as fallback. Reject if no valid DID found.
-4. [If Redis available] Check high-risk prefix fraud database
-5. CPS: per TRUNK. A Kamailio-authenticated call (X-Trunk-ID) is not checked again — route[TRUNK_AUTH] already enforced `sip_trunks.cps_limit`. Only the IP-lookup fallback path runs `redis_client.cps_check(trunk_id, <trunk cps_limit>)`. (Until 2026-11 this step ran the per-customer `redis_cps.check_cps_with_tier`, whose never-written `account:<id>:limits` key left every trunk customer at the 5 CPS "free" default.)
-6. [If Redis available] Acquire channel (concurrent call limit via Redis sorted set)
-7. [If Redis available] Velocity check (CPM/daily limits)
-8. Set caller ID: outbound_caller_id = trunk DID (carrier auth), effective_caller_id = PBX original
-9. **NANP 8YY destination** (`classify_destination(normalized_dest)` == `tollfree`):
-   carrier_trunks `tollfree` rows ONLY via `lib/term_trunks.lua` — see
-   "Trunk/API 8YY egress" below. Steps 10-11 are skipped.
-10. Otherwise bridge via `sofia/external/dest@sbc_proxy_ip:5060` with X-Carrier=primary
-   (per-leg `[cdr_*]` CDR-split block, `cdr_leg_attempt=1` — see "CDR A/B leg split")
-11. Failover with X-Carrier=secondary if primary fails (`cdr_leg_attempt=2`)
-12. Set `api_hangup_hook=lua channel_release.lua` for channel cleanup
+**Legacy fallback** (`term_trunks_source=fallback`)
 
-### api_outbound.lua
+| When | DB error, zero usable rows, unparsable cache entry, or `lib/term_trunks.lua` failed to load. Negative-cached for 60 s. |
+|---|---|
+| What | Four attempts: `SBC_PROXY_IP` + `X-Carrier=primary`, `SBC_PROXY_IP_FAILOVER` + primary, `SBC_PROXY_IP` + secondary, `SBC_PROXY_IP_FAILOVER` + secondary. |
+| Kamailio | Maps the enum to this zone's Bandwidth PoPs; its own `CARRIER_FAILURE` flip applies. |
+| Class | Class-blind: an 8YY call **can** leave via Bandwidth here. Deliberate fail-open for RCF. |
+| Carrier | Pinned to `primary`/`secondary`. The `X-Inbound-TC` trunk-affinity mapping is present but commented out. |
 
-**RETIRED (API Calling product).** With `API_CALLING_ENABLED` off (default) the
-script rejects `CALL_REJECTED` at the very top and does nothing else; the flow
-below applies only with the flag on.
+**Each attempt**
 
-**Called per ESL-originated outbound API call** from the `outbound_api` dialplan extension.
+| Step | Detail |
+|---|---|
+| Pre-check | `is_sbc_reachable(sbc, 5060)`. See the next section for what it does in production. An attempt skipped here launches no B-leg and is not counted. |
+| Dial string | `{ignore_early_media=false,progress_timeout=<N>,call_timeout=<ring>,sip_h_X-Carrier-IP=<ip>,sip_h_X-Carrier-Label=<carrier>-<pop>,sip_h_X-CID=<A Call-ID>,<inert timer trio>}[cdr_*]sofia/external/<dest>@<sbc>:5060` |
+| `progress_timeout` | `BRIDGE_PROGRESS_TIMEOUT`, default 10 s. Bounds the wait for 180/183 only. |
+| `X-CID` | The A-leg SIP Call-ID. Homer uses it to join A and B legs. |
+| Timer trio | `sip_session_timeout`, `sip_minimum_session_expires`, `enable_timer` are inert; kept so dial strings stay byte-identical. |
+| `carrier_used` | Set before each launched attempt, so the last value is the winner. |
+| STIR | `stir_outcome_reset()` before, `stir_outcome_capture()` after. |
+| Result | `originate_disposition`. `SUCCESS` → stop. |
 
-Call flow:
-1. Read customer_id, destination, webhook_url, callback_url from channel variables (set by ESL originate)
-2. Normalize destination to E.164
-3. [If Redis] Fraud prefix check
-4. [If Redis] CPS check with API tier limits (25/50/100+ CPS via redis_cps)
-5. Get per-call fee from tier (starter=$0.01, professional=$0.008, enterprise=$0.005)
-6. [If Redis] Velocity check with higher API limits (300 CPM, 5000 daily)
-7. **STIR/SHAKEN attestation (STEP 7.5, Task 2.2)** — see the contract below
-8. If webhook_url set: hand off to voice_webhook.lua (TwiML engine) — unchanged for 8YY too
-9. If no webhook and the destination is NANP 8YY: carrier_trunks `tollfree` rows ONLY
-   (see "Trunk/API 8YY egress" below; no `[cdr_*]` block — the API path never had one;
-   failure after the attempts is log-only, same as the Bandwidth path)
-10. Otherwise (no webhook, non-8YY): bridge via `sofia/external/dest@sbc_proxy_ip:5060` with X-Carrier=primary
-11. Failover with X-Carrier=secondary
+**When the loop stops without an answer**
 
-### Trunk/API 8YY egress (2026-10, Sinch close-out)
+| Result of the attempt | Final when | Caller gets |
+|---|---|---|
+| `USER_BUSY` | always | 486 |
+| `NO_ANSWER` (our `call_timeout` ended the ringing) | the ring time is longer than the progress bound | 480 |
+| `NO_USER_RESPONSE` (the phone's network ended the ringing) | the attempt lasted longer than the progress bound | 480 |
+| 503, any other 5xx, `PROGRESS_TIMEOUT`, SBC down, `CALL_REJECTED`, … | never final | next trunk |
+| The caller hung up | `session:ready()` is false | loop ends |
 
-`trunk_outbound.lua` and `api_outbound.lua` terminate NANP 8YY destinations
-(NPAs 800/833/844/855/866/877/888 — `number_utils.classify_destination`) over the
-`carrier_trunks` `tollfree` rows with the SAME machinery as the RCF loop
-(`lib/term_trunks.lua`): same SQL, same 60s process-wide cache entry
-(`term_trunks2_<zone>`, one DB fetch serves all three scripts), per-zone priority
-(`FS_ZONE`), strict class filter, no attempt cap (removed 2026-10-30), trunk-major attempts
-× {`SBC_PROXY_IP`, `SBC_PROXY_IP_FAILOVER`} with the cached TCP pre-check (a dead
-SBC is skipped and not counted in `cdr_leg_attempt`), `X-Carrier-IP` /
-`X-Carrier-Label` selector (Kamailio TO_CARRIER Step 1a validates it and disables
-its own carrier flip), `carrier_used=<carrier>-<pop>` of the winner and
-`term_trunks_source=db|fallback`. Each script keeps its own per-attempt vars
-(trunk: `ignore_early_media=false,sip_enable_soa=false,progress_timeout,call_timeout=60`
-+ `[cdr_*]`; API: origination caller-ID pair + `progress_timeout,call_timeout=60,...`),
-caller-ID/Diversion/X-Original-CID/X-Attestation and `stir_outcome` capture.
+- Every launched attempt failed and the last was not far-end final → `NORMAL_TEMPORARY_FAILURE` (503).
+- An answered call, including the far phone's own voicemail answering, is `SUCCESS` and is never re-dialed.
+- Worst-case post-dial delay on a fully silent sweep: launched attempts × `BRIDGE_PROGRESS_TIMEOUT`.
+- Harness: `tests/lua/onnet_router_harness.lua` cases 7b-7k and 13a-f.
 
-**Fail closed, never Bandwidth:** no enabled `tollfree` row, carrier_trunks
-unresolvable (DB error / zero outbound rows / bad cache → `term_trunks_source=fallback`)
-or `lib/term_trunks.lua` missing → ERR log, `term_class_blocked=tollfree`,
-`lua_routed=true`, hangup `NO_ROUTE_DESTINATION` (404). This is deliberately
-stricter than the RCF loop, whose class-blind legacy fallback still fails open on
-a DB blip. All-attempts-failed: trunk → `NORMAL_TEMPORARY_FAILURE` (503, as
-before); API → log only (as before). Non-8YY destinations never read
-carrier_trunks and are byte-identical to the pre-change scripts.
+### TCP pre-check: what really happens
 
-Current order: 8YY = sinch/denver-tf (40) → sinch/atlanta-tf (45, migration 53,
-seeded disabled). Products are disabled in production today.
+| | |
+|---|---|
+| What the code does | `sbc_tcp_probe` opens a TCP connection to `<sbc>:5060` with a 1 s timeout. The result is cached in the global `sbc_health_<ip>` as `up:<epoch>` (30 s) or `down:<epoch>` (10 s). An unreachable SBC is skipped in under a second instead of costing a full `progress_timeout`. Two copies exist: inline in `inbound_router.lua` and in `lib/term_trunks.lua`; they share the cache. |
+| What it depends on | `require("socket")` (luasocket). If that fails, the probe returns "unknown", the attempt is launched anyway, a WARNING `luasocket unavailable (…) — SBC TCP pre-check disabled, failing open` is logged once per call, and nothing is cached. |
+| Production state | **The pre-check is not running.** The 2026-11-06 maintenance window found that luasocket does not load on the production nodes; the write-up (PR #177, `docs/fs-luasocket-gap`) is not merged into this branch. Not re-checked on a node since. |
+| Why it fails | `socket.lua` is found on the prepended path, but it then does `require("socket.core")`. That lookup reaches mod_lua's bare script-directory entry in `package.path` and raises (see the workaround section). Reproducible with any `lua`: put a bare directory in `package.path` and `require` a missing module. |
+| What that means for calls | No change in the normal case. When the signaling ILB VIP is dark, each attempt to it waits the full `progress_timeout` before the loop moves to SBC-1 direct, instead of skipping in under 1 s. |
+| Likely side effect (not confirmed on a node) | redis-lua needs luasocket too, so the Redis checks in `trunk_outbound.lua` are probably failing open as well. |
+| How to check a node | `sudo docker logs voip-freeswitch 2>&1 \| grep -c "luasocket unavailable"`; and `global_getvar sbc_health_<ip>` stays empty when the probe never runs. |
+| Role when it works | The ILB-bypass detector. It does not make an active-SBC death faster: that is the 10 to 12 s load-balancer flip, during which both targets lead to the dead SBC. |
 
-**STIR/SHAKEN attestation contract (API product = A, Phase 2 Task 2.2).**
-Kamailio `route[TO_CARRIER]` Step 8.5 reads `X-Attestation` ∈ {A,B,div} as the
-SHAKEN signing level and ALWAYS strips it before the carrier (the strip is
-unconditional, outside the `STIR_SHAKEN_SIGN` ifdef — dark-safe). Defense in
-depth, three layers:
+## lib/term_trunks.lua
 
-1. **API edge (`calls.py`)**: `POST /v1/calls` only originates when `from_did`
-   is an ENABLED `api_dids` row owned by the JWT-authenticated tenant
-   (tenant-scoped lookup, cross-tenant → 404 no-leak). It passes
-   `stir_attest=A` through `esl_client.originate_call`. **Path nuance:** the
-   production ESL originate is `sofia/external/{to}@SBC` built straight from
-   the originate `{vars}` — NO dialplan/Lua runs before that INVITE — so
-   esl_client also puts `sip_h_X-Attestation=A` (+ the CDR facts
-   `stir_attest_intent=A`, `stir_inbound_signed=0`) directly in the originate
-   vars. Webhook `<Dial>`/`outbound_api.lua` B-legs inherit the `sip_h_` var.
-2. **api_outbound.lua STEP 7.5** (every dialplan-routed API path):
-   `stir_attest=A` is honored ONLY after re-verifying in PostgreSQL that the
-   presented caller ID (`caller_id_number`) is an `api_dids` row belonging to
-   THIS call's `customer_id` (`db.lookup_api_did` — canonicalizes to +E.164,
-   enabled+active rows only). Not owned / db unavailable / unknown requested
-   level → **B, never A**, with a loud ERR/WARNING log; the call is NOT
-   rejected here (the API already gated; B is the safe floor — same policy as
-   trunk_outbound.lua's `caller_did_owned`). `stir_attest` absent → legacy
-   behavior (no header set; Kamailio defaults the level to B) — EXCEPT if the
-   channel already carries an unsolicited `sip_h_X-Attestation` (inherited
-   from an inbound leg's header), which is overwritten with B (anti-spoof).
-   When a level is set, the same raw CDR facts as trunk are recorded
-   (`stir_attest_intent`, `stir_inbound_signed="0"`, `stir_verstat`,
-   `stir_verstat_source`, `stir_inbound_attest`) so API calls appear in
-   `call_attestations` / the attestation UI + Grafana like trunk/RCF calls.
-3. **Kamailio whitelist**: any value not exactly A/B/C is coerced to B;
-   absent header → B.
+Shared by `inbound_router.lua` (RCF and IVR transfers, all classes), `trunk_outbound.lua` and `api_outbound.lua` (8YY only). No session access except in `run_attempts`. No Redis.
 
-### STIR outcome hand-back — channel variable `stir_outcome`
+| Function | Purpose |
+|---|---|
+| `get(zone, db, tag)` | Validated list in SQL order from the cache or the DB. `nil` on DB error, zero usable rows or an unparsable cache entry. |
+| `classify_destination(n, number_utils)` | `tollfree` for NANP NPAs 800, 833, 844, 855, 866, 877, 888; else `ld`. |
+| `filter_for_class(list, cls)` | The class filter above. Returns an empty list when nothing matches; the caller decides. |
+| `filter_for_tier1(list)`, `apply_traffic_pattern(list, grade)` | Premium ordering: Tier 1 rows first, then the rest. |
+| `build_attempts(list, sbc1, sbc2)` | Trunk-major attempts, label `<carrier>-<pop>`. `VIP_ONLY_CARRIERS = { verizon }` get the `sbc1` attempt only. |
+| `dial_string(lead, attempt, call_id, leg, dest)` | The `X-Carrier-IP` dial string. |
+| `is_sbc_reachable(ip, port, tag)` | The TCP pre-check. |
+| `select_tollfree(zone, db, tag, grade)` | For trunk/API 8YY: `(list, "db")`, `(nil, "db")` when no tollfree row, `(nil, "fallback")` when the table could not be read. |
+| `run_attempts(opts)` | The loop for trunk/API 8YY. |
+| `zone()` | `FS_ZONE`, validated. |
 
-Kamailio composes the ACTUAL Identity set at egress and can fail open at several
-points, so the CDR's `stir_attest_intent` (set here, BEFORE the bridge) is intent,
-not outcome. Kamailio therefore echoes what it really emitted as
-`X-Stir-Outcome: eff=..;mode=..;identities=..;base=..;div=..;stripped=..` on every
-non-100 reply of the carrier leg and of the `X-PBX-Dest` leg
-(`docker/kamailio/CLAUDE.md` §8.14 — full contract and guards live there).
+| Constant | Value | Meaning |
+|---|---|---|
+| `M.TTL` | 60 s | Cache lifetime, positive and negative. |
+| `M.CACHE_MAX` | 16 | Rows kept per zone. The only bound on the hunt. |
+| Health TTLs | 30 s up, 10 s down | SBC pre-check cache. |
 
-`inbound_router.lua`, `trunk_outbound.lua` and `api_outbound.lua` call
-`stir_outcome_reset()` before and `stir_outcome_capture()` after EVERY bridge
-attempt (every attempt of the RCF failover loop included — every table-driven attempt, 4 legacy), and pin the verbatim value in
-the A-leg channel variable **`stir_outcome`** — the name and value format are a
-contract with the CDR ingest; do not change either. The reset clears only the raw
-`sip_rh_`/`sip_ph_` slots; `stir_outcome` **retains the last non-empty value** and
-is overwritten only by a newer non-empty capture, so the final attempt's outcome
-wins when one arrives and an attempt with no hand-back (tm-generated 408 /
-failure_route 503 never run `onreply_route`; a §8.12 peer-handed-off reply fails
-Kamailio's `!IS_INTERNAL_SOURCE` guard) does not blank a real earlier outcome.
-`stir_outcome_attempt` names the attempt the stored value came from.
+Cache entry: `term_trunks2_<zone>` = `<epoch>|carrier,pop,ip,class,t1;…`, or `<epoch>|FALLBACK`. `t1` is the Tier 1 flag. The key was renamed from `term_trunks_<zone>` with migration 64 so old and new Lua never read each other's format during a `git pull`. The older 4-field and 3-field forms still parse.
 
-**No `import` variable is involved.** mod_sofia exports the reply header on the
-B-leg (`sofia.c:6775-6784` → `sofia_glue.c:959-965`; the name filter
-`sofia_test_extra_headers`, `mod_sofia.h:1137`, admits `X-` but not `X-FS-`) as
-`sip_ph_X-Stir-Outcome` on 18x / `sip_rh_X-Stir-Outcome` on finals, then copies it
-to the partner leg with `switch_ivr_transfer_variable(…, "~sip_rh_"/"~sip_ph_")`
-(`sofia.c:6787-6798`, gated only by `sip_copy_custom_headers`, default on). That
-works even while the originate is FAILING, because the B-leg's `signal_bond` points
-at the A-leg from B-leg creation (`switch_core_session.c:711`).
-`import` would NOT help: `switch_ivr_originate()` only reaches
-`switch_process_import()` with a usable `peer_channel` on the success path
-(`switch_ivr_originate.c:3903`); the failure-path call at `:3835` is guarded by
-`if (caller_channel && peer_channel)` and `peer_channel` is NULL there for every
-ordinary failed bridge (assigned non-NULL only inside the attended-transfer
-`if (holding)` block, `:3616-3642`).
+Things that are easy to get wrong:
 
-`stir_outcome_capture()` CONSUMES the `sip_rh_`/`sip_ph_` slots after reading
-(an empty `setVariable` deletes a channel variable, `switch_channel.c:1497-1499`),
-because mod_sofia re-emits those variables as real headers on the responses this
-channel sends (`mod_sofia.c:960/2473/2656/570`) and mod_json_cdr serialises every
-channel variable into the CDR with no allow-list (`switch_ivr.c:3304-3323`).
+- The list is ordered and never keyed by IP. Two rows may share a `source_ip` (an inbound toll-free origination row and an outbound termination row, migration 53); only `outbound`/`both` rows are selected.
+- If migration 64's `tier1` column is missing, the SELECT is retried once without it; every row reads as not Tier 1.
+- Premium: `term_premium_fallback=1` is set only when an attempt on a non-Tier-1 carrier is actually launched. The paying customer is the terminal RCF hop's customer (`paying_traffic_grade()`): the STEP-1 grade, else a grade the hop carries, else one primary-key read on the connection already open. Any failure reads as enterprise.
+- Customer-trunk long distance (non-8YY) does not use this table. It stays on the `X-Carrier` primary/secondary path.
 
-**Gap:** `voice_webhook.lua`'s `<Dial>` legs and the legacy `outbound_api.lua` do
-not capture it; their CDRs keep `stir_outcome` empty.
+Harnesses: `tests/lua/term_trunks_harness.lua`, `tests/lua/onnet_router_harness.lua`.
 
-### RCF From pass-through — `RCF_FROM_PASSTHROUGH` + `X-From-Name`
+### Trunk/API 8YY egress
 
-With `RCF_FROM_PASSTHROUGH=on` (**default OFF** — `docker-compose.media.yml`
-renders `:-off`, and the Lua enables only on the exact values `on|true|1`; unset =
-OFF, so a bare `git pull` of this bind-mounted script inside a running container
-changes nothing) AND the RCF DID's `pass_caller_id=true`, `terminate_rcf` puts the ORIGINAL CALLER in the
-carrier-bound From — number via `origination_caller_id_number`, display name via
-the dedicated `sip_h_X-From-Name` header. `Diversion` stays the RCF DID and
-**P-Asserted-Identity is unchanged in both modes**: Kamailio builds the PAI display
-from `X-Original-CID-Name` (always the RCF line name) and prefers `X-From-Name`
-only for the From display, so the two can no longer move together.
-`pass_caller_id=false`, a non-TN caller (anonymous / Restricted / empty), or
-`RCF_FROM_PASSTHROUGH` off/unset is byte-identical to the pre-2026-09 behavior — no
-`X-From-Name` header is emitted at all.
+`trunk_outbound.lua` and `api_outbound.lua` send NANP 8YY destinations over `tollfree` rows with the same list, cache, pre-check and selector headers as RCF.
 
-**Enabling it (per zone, HARD ordering):** (1) the zone's SBCs must run the
-#120+#122 Kamailio build FIRST — the base RCF-V1 `kamailio.cfg` has no strip for
-`X-From-Name`, so an older SBC would forward the caller's display name to the
-carrier verbatim; (2) one live canary RCF call per carrier PoP (Bandwidth Dallas +
-LA) must confirm the carrier accepts a non-account TN in From (UNVERIFIED today);
-then set `RCF_FROM_PASSTHROUGH=on` in that zone's media-VM `.env` and recreate the
-container. Rollback = remove the line + recreate. Digit form follows the DID's: 10-digit for
-a NANP caller, full +E.164 otherwise. `rcf_from_passthrough` (true/false) is
-recorded as a CDR breadcrumb.
+| | RCF | Trunk / API |
+|---|---|---|
+| No enabled `tollfree` row | `NO_ROUTE_DESTINATION` | `NO_ROUTE_DESTINATION` |
+| Table unreadable (DB error, bad cache, lib missing) | Legacy loop, may use Bandwidth | `term_class_blocked=tollfree`, `NO_ROUTE_DESTINATION`. Never Bandwidth. |
+| All attempts failed | 503 | Trunk: 503. API: log only. |
+| Per-attempt lead variables | `ignore_early_media=false,progress_timeout,call_timeout=<ring>` | Trunk: `ignore_early_media=false,sip_enable_soa=false,progress_timeout,call_timeout=60` |
+| `[cdr_*]` block | yes | Trunk: yes. API: no. |
 
-Display names are passed through `sip_display_safe()` first (caller-supplied
-names additionally lose `$ { }` in `sanitize_display_name`: the pass-through
-name is an `export` argument, and FreeSWITCH expands `${...}` there). Kamailio now assigns
-`$fn = "\"" + $hdr(X-From-Name) + "\""` (and the same for the `X-Original-CID-Name`
-fallback) — `pv_set_xto_attr()` case 3 inserts the value verbatim and adds no quotes
-of its own, so the cfg supplies the RFC 3261 quoted-string and the Lua MUST keep
-stripping `"` and `\` (the only escapes inside a quoted-string) plus `< > @ , ; :`
-and control bytes. An empty sanitised name never produces `""`: `X-Original-CID-Name`
-is emitted only when non-empty and `X-From-Name` falls back to the From number. With the
-pass-through the name is CARRIER-supplied, not admin-supplied — that is why the
-sanitiser exists. Kamailio additionally spoof-strips `X-From-Name`,
-`X-Original-CID` and `X-Original-CID-Name` at every external ingress.
+The asymmetry is deliberate: these products never had an 8YY route, so there is nothing to fail open to.
+
+## Carrier Routing Summary
+
+| Product / destination | Selector | Order | Failover owner; on exhaustion |
+|---|---|---|---|
+| RCF and IVR transfer, long distance | `X-Carrier-IP` + `X-Carrier-Label` | `carrier_trunks` `any`/`ld` rows by zone priority | FreeSWITCH loop; 503 |
+| RCF and IVR transfer, 8YY | `X-Carrier-IP` | `tollfree` rows only | FreeSWITCH loop; no row → `NO_ROUTE_DESTINATION` |
+| RCF, legacy fallback | `X-Carrier` primary, then secondary | Zone `BANDWIDTH_PRIMARY_IP` → `BANDWIDTH_SECONDARY_IP` | Kamailio flip plus the 4 attempts; class-blind |
+| Customer trunk, non-8YY | `X-Carrier` primary, then secondary | as above | Kamailio flip plus the script's second attempt; 503 |
+| Customer trunk / API, 8YY | `X-Carrier-IP` | `tollfree` rows only | FreeSWITCH loop; fail closed |
+| API Calling, non-8YY (**retired**) | `X-Carrier` | as trunk | as trunk |
+
+- Every outbound leg is `sofia/external/<dest>@<sbc>:5060`.
+- Which trunks exist, their IPs, priorities and enabled state are data in `carrier_trunks`; the current picture is in `docs/agents/TELEPHONY.md`. Do not copy it here.
+- Kamailio validates `X-Carrier-IP` against an enabled outbound row (`docker/kamailio/CLAUDE.md`). An 8YY request with an unvalidated selector gets 503 there.
+
+## CDR variables and the ingest contract
+
+How a variable becomes a column:
+
+1. A script sets a plain channel variable (`set_var` / `session:setVariable`).
+2. `mod_json_cdr` posts **every** channel variable of the leg in `variables` (no whitelist; `docker/freeswitch/conf/CLAUDE.md`).
+3. `docker/api/src/routers/cdrs.py` `_process_cdr_body` reads the names it knows. A variable it does not read is ignored.
+
+**To add one:** set it in the Lua, add the read and the column in `cdrs.py` (with an explicit `::type` cast, Gotcha 12) plus a migration, and add a harness assertion. If a carrier B row needs it, add it to `CDR_B_LEG_VARS` in **both** `inbound_router.lua` and `trunk_outbound.lua` with a validator. Keep customer-visible exposure in mind: `docker/api/src/services/tenant_redaction.py`.
+
+**A-leg variables the ingest reads**
+
+| Variable | Set by | Becomes |
+|---|---|---|
+| `customer_id` | STEP 1, then `dispatch_terminal` (terminal customer) | `cdrs.customer_id`; what `rate_cdr()` rates |
+| `product_type` | same | `product_type` |
+| `traffic_grade` | STEP 1 | `traffic_grade` (never shown to customers) |
+| `trunk_id` | STEP 1 / dialplan | `trunk_id` |
+| `direction` | dialplan | `direction` |
+| `carrier_used` | each launched attempt | `carrier_used` (`<carrier>-<pop>` on table-driven attempts; `carrier_primary` / `carrier_secondary` on `X-Carrier` legs; `local` for a local extension) |
+| `inbound_carrier`, `inbound_carrier_pop` | top of `inbound_router.lua` | inbound attribution |
+| `origin_customer_id`, `terminating_customer_id`, `on_net`, `on_net_hops` | seed + `dispatch_terminal` | on-net billing columns |
+| `fs_node`, `fs_zone` | top of each entry script | `freeswitch_node` |
+| `sip_h_X-SBC-ID` | Kamailio header | `sbc_id` |
+| `stir_attest_intent`, `stir_inbound_signed`, `stir_inbound_attest`, `stir_verstat`, `stir_verstat_source` | `terminate_rcf`, `trunk_outbound.lua`, `api_outbound.lua` | `call_attestations` |
+| `stir_outcome` | `stir_outcome_capture()` | `stir_outcome`, `stir_eff_actual` |
+| `ivr_flow_id`, `ivr_flow_version`, `ivr_exit`, `ivr_path`, `ivr_transfer_to`, `ivr_seconds` | `terminate_ivr` | migration 60 columns |
+| `term_premium_fallback` | attempt loop | migration 65 column |
+| `rtp_audio_in_*`, codecs, `sip_call_id`, hangup causes | FreeSWITCH itself | quality, codec and result columns |
+
+**Set but not read by the ingest** (visible in the on-disk CDR under `/var/log/freeswitch/json_cdr`; useful breadcrumbs): `term_trunks_source`, `term_class_blocked`, `forward_to`, `rcf_from_passthrough`, `stir_outcome_attempt`, `lua_routed`, the `vm_*` set.
+
+Stale claims removed: `inbound_router.lua` no longer sets `blocked_reason` or `fraud_score` (they went with Redis). `trunk_outbound.lua` and `api_outbound.lua` still do, on their Redis paths.
+
+### CDR A/B leg split
+
+Contract: `docs/CDR_LEG_SPLIT_CONTRACT.md` (it wins over any plan). LIVE since 2026-09-23.
+
+- One `leg='A'` row per call. One `leg='B'` row per carrier bridge attempt that was launched.
+- The ingest writes a B row **only** when the B channel carries `cdr_leg=B` and `cdr_carrier_leg=true`. It is never inferred from topology.
+
+| B-leg variable | Value |
+|---|---|
+| `cdr_leg`, `cdr_carrier_leg`, `cdr_direction` | `B`, `true`, `outbound` |
+| `cdr_leg_attempt` | 1-based count of bridges launched for this call. Skipped attempts are not counted, so rows are 1..N with no gaps. |
+| `cdr_call_id` | The A-leg `uuid`, which is the inbound SIP Call-ID. |
+| `cdr_customer_id`, `cdr_product_type`, `cdr_trunk_id`, `cdr_on_net`, `cdr_on_net_hops`, `cdr_origin_customer_id`, `cdr_terminating_customer_id`, `cdr_inbound_carrier`, `cdr_inbound_carrier_pop` | The A-leg's same-named variable, read back at bridge time, after the chain resolved. |
+| `cdr_sbc_id` | The A-leg's `sip_h_X-SBC-ID`. |
+
+| Question | Answer |
+|---|---|
+| Where is it built? | `cdr_b_leg_block(attempt)`, inline in `inbound_router.lua` and `trunk_outbound.lua`. Deliberately not a lib: a load failure must never touch the call path. |
+| Which dial strings get it? | Both RCF loops (table-driven and legacy), trunk primary (1) and failover (2), and the trunk 8YY loop (passed as `leg_block`). |
+| Which never do? | `terminate_trunk` PBX delivery, local extension, `terminate_api`, hard rejects, the retired API scripts, and the dialplan's `default_outbound` / `emergency_911`. Their B-legs post and write no row. |
+| Why `[…]` and not `{…}`? | `{}` applies to the whole originate; a leading `[]` applies to that one leg. Both are set only on the new B channel, never written back to the caller. |
+| What if a value is unsafe? | Each value is validated (ints, `true|false`, product `^[%a_]+$`, tokens `^[%w._-]+$`, a Call-ID charset). A failing value is **omitted** with a WARNING, never sanitized into the string. |
+| What if `cdr_customer_id` or `cdr_call_id` is missing? | The ingest logs and drops that B-leg. Attribution fails closed; the call never fails. |
+| Trunk outbound? | Its A-leg has no `on_net`, `origin_*`, `terminating_*` or `inbound_carrier*`, so the B-leg omits them too. |
+| Known follow-up | Carrier B rows still show `<zone>-fs` as their node (Gotcha 17). |
+
+Tests: `tests/lua/onnet_router_harness.lua` §6-§11, `tests/lua/trunk_outbound_cdr_harness.lua` (optional `BASELINE_ROUTER=` / `BASELINE_TRUNK=` pointing at the pre-change script asserts everything but the `[cdr_*]` block is byte-identical).
 
 ### `fs_node` / `fs_zone` channel variables
 
-Set at the top of `inbound_router.lua`, `trunk_outbound.lua` and
-`api_outbound.lua` so the CDR ingest can attribute a row to a node.
-`FreeSWITCH-Hostname` is an EVENT header and never a channel variable (which is
-why `cdrs.freeswitch_node` was NULL on every production row), and
-`switch.conf.xml` pins `switchname` to the same value on every node. `FS_NODE_ID`
-(optional) distinguishes fs-1 from fs-2 within a zone; otherwise `<zone>-fs`.
+- Set at the top of `inbound_router.lua`, `trunk_outbound.lua` and `api_outbound.lua`.
+- `fs_node` = `FS_NODE_ID`, or `<FS_ZONE>-fs` when unset. `fs_zone` = the validated `FS_ZONE`.
+- Why they exist: `FreeSWITCH-Hostname` is an event header, never a channel variable, so `cdrs.freeswitch_node` was NULL on every production row; and `switchname` is the same on every node.
+- The ingest prefers `fs_node`, then `fs_zone`, then a non-default `switchname`, then the zone derived from the media IP (`_derive_fs_node`).
 
-### outbound_api.lua
+### STIR outcome hand-back
 
-**RETIRED (API Calling product)** — same top-of-script `API_CALLING_ENABLED`
-guard as api_outbound.lua (off = reject `CALL_REJECTED`).
+Channel variable `stir_outcome`. The name and value format are a contract with the ingest.
 
-**Legacy/alternative outbound API handler.** Similar to api_outbound.lua but simpler:
-- Uses `require()` instead of `loadfile()` (may fail due to mod_lua path issue)
-- No tier-aware CPS checking
-- Supports webhook handoff to voice_webhook.lua
-- Falls back to simple bridge
+| Fact | Detail |
+|---|---|
+| Why | `stir_attest_intent` is set before the bridge: it is intent. Kamailio composes the real Identity set and can fail open, so it echoes what it emitted. |
+| Wire | `X-Stir-Outcome: eff=..;mode=..;identities=..;base=..;div=..;stripped=..` on every non-100 reply of the carrier leg and the `X-PBX-Dest` leg. Contract: `docker/kamailio/CLAUDE.md` §8.14. |
+| Capture | `stir_outcome_reset()` before and `stir_outcome_capture()` after **every** bridge attempt, in `inbound_router.lua`, `trunk_outbound.lua`, `api_outbound.lua`. |
+| Retention | The reset clears only the raw `sip_rh_` / `sip_ph_` slots. `stir_outcome` keeps the last non-empty value; a later attempt with no hand-back (a locally generated 408 or 503, a peer-handed-off reply) does not blank it. `stir_outcome_attempt` names the attempt it came from. |
+| How it arrives | mod_sofia exports the reply header on the B-leg as `sip_ph_X-Stir-Outcome` (18x) or `sip_rh_X-Stir-Outcome` (final) and copies it to the partner leg, even while the originate is failing. No `import` variable is involved, and `import` would not work: it only runs on the success path. |
+| Why capture consumes the slots | mod_sofia would re-emit those variables as real headers on responses this channel sends, and `json_cdr` would serialise them. An empty `setVariable` deletes the variable. |
+| Gap | `voice_webhook.lua` `<Dial>` legs and `outbound_api.lua` do not capture it (both retired). |
 
-### voice_webhook.lua
+Source basis for the mod_sofia behaviour, at the pinned ref: `sofia.c` (reply-header export and `switch_ivr_transfer_variable` with `~sip_rh_` / `~sip_ph_`), `switch_ivr_originate.c` (import only with a usable peer channel). Exact line numbers are in the comments above `stir_outcome_reset()` in `inbound_router.lua`.
 
-**TwiML-compatible XML execution engine** for API calling product.
-**RETIRED:** only reachable with `API_CALLING_ENABLED=true` (its callers
-terminate_api / api_outbound.lua / outbound_api.lua are gated); code kept.
+## RCF From pass-through
 
-Supports these verbs: Say, Play, Gather, Dial, Hangup, Pause, Redirect, Reject.
+`RCF_FROM_PASSTHROUGH`. Built; **off by default**; awaiting a per-PoP canary. On only for `on`, `true` or `1`.
 
-Flow:
-1. Build payload from session variables (caller, destination, customer_id, direction)
-2. HTTP POST to customer's voice_url with call details (form-encoded)
-3. Parse XML response (custom parser, not libxml -- handles `<Response>` root with verb children)
-4. Execute verbs sequentially:
-   - `<Say>` -- Text-to-speech (mod_say_en or tone fallback)
-   - `<Play>` -- Audio file playback (URL or local file)
-   - `<Gather>` -- DTMF collection with nested Say/Play prompts; posts digits to action URL
-   - `<Dial>` -- Bridge to number via external profile + Kamailio
-   - `<Hangup>` -- End call
-   - `<Pause>` -- Sleep
-   - `<Redirect>` -- Fetch new instructions from URL (up to 10 depth)
-   - `<Reject>` -- Reject with reason
-5. POST to status_callback URL when call ends
+| Condition | Carrier-bound From |
+|---|---|
+| Flag off or unset (today) | The RCF number, always. |
+| Flag on **and** the number's `pass_caller_id=true` **and** the caller is a real number | The original caller: number via `origination_caller_id_number`, display name via the dedicated `sip_h_X-From-Name` header. |
+| `pass_caller_id=false`, or an anonymous / restricted / empty caller | The RCF number. No `X-From-Name` is emitted. |
 
-Uses `session:execute("curl", ...)` for HTTP requests with 5s timeout. Supports relative URL resolution against base voice_url.
+- `Diversion` stays the RCF number. P-Asserted-Identity is the same in both modes: Kamailio builds its display from `X-Original-CID-Name` and uses `X-From-Name` only for the From display.
+- Digit form follows the number's: 10-digit for a NANP caller, full `+E.164` otherwise.
+- `rcf_from_passthrough` (`true`/`false`) is recorded on the A-leg as a breadcrumb.
 
-### lookup_user_did.lua
+**Enable order, per zone. The order is a hard requirement:**
 
-**Called from default_outbound dialplan** before bridging registered user calls to PSTN.
+1. The zone's SBCs run the Kamailio build that strips `X-From-Name` (PRs #120 + #122). An older SBC would forward the caller's display name to the carrier.
+2. One live canary RCF call per carrier PoP confirms the carrier accepts a non-account number in From. This is unverified today.
+3. Set `RCF_FROM_PASSTHROUGH=on` in that zone's media-VM `.env` and recreate the container.
 
-Queries `extensions.assigned_did` for the calling extension number. Sets `effective_caller_id_number` to the user's DID so the carrier receives a valid number instead of "1001". Falls back to platform default DID `+17743260301`.
+Rollback: remove the line and recreate.
 
-### xml_handler.lua
+**Display-name safety**
 
-**Dynamic dialplan generator.** Called by FreeSWITCH when looking up dialplan (if configured). Returns a basic XML dialplan that routes everything to `inbound_router.lua`. This is a fallback mechanism; the static dialplan in `public.xml` is the primary routing path.
+- With pass-through the name is carrier-supplied, not admin-supplied. That is why the sanitiser exists.
+- `sip_display_safe()` strips `"` and `\` (the only escapes inside a SIP quoted-string), `< > @ , ; :` and control bytes.
+- `sanitize_display_name()` also strips `$ { }`: the name is an `export` argument and FreeSWITCH expands `${…}` there.
+- Kamailio assigns the From display as a quoted string itself and adds no quotes of its own, so the Lua must keep stripping.
+- An empty sanitised name never produces `""`: `X-Original-CID-Name` is sent only when non-empty, and `X-From-Name` falls back to the number.
+- Kamailio also strips `X-From-Name`, `X-Original-CID` and `X-Original-CID-Name` from every external ingress.
 
-### channel_release.lua
+## Encrypted voicemail
 
-**Hangup hook** for trunk calls. Called via `api_hangup_hook` channel variable.
+`terminate_vvm` → `lib/vm_box.lua`. Early access, merged 2026-10-23. Contract: `docs/ENCRYPTED_VOICEMAIL_INTERFACES.md` §5, §6. Plan: `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md`. Harness: `tests/lua/voicemail_harness.lua`.
 
-Reads `trunk_id` and `uuid` from session/event, calls `redis.release_channel()` to remove the call UUID from the trunk's Redis sorted set (releasing the concurrent channel slot).
+**Routing**
 
-Tries multiple sources for variables: session -> argv -> event headers.
+| Entry | How |
+|---|---|
+| Direct dial | STEP-1 arm d (`db.lookup_voicemail_did`). |
+| On-net | An RCF forward or chain whose terminal is the view's voicemail arm (`product_ref_id` = mailbox id). No carrier leg, no `[cdr_*]` block. |
+| Rejected | Disabled mailbox, `voicemail_enabled=false`, or suspended customer → `CALL_REJECTED` (603). |
+| Cost to other calls | None: `vm_box` is loaded lazily inside `terminate_vvm`. |
 
----
+**Flow** (`lib/vm_box.lua` `flow`)
+
+1. Preflight: API host and port valid, ingest header file valid, `/dev/shm/vm` is a real tmpfs mount, a UUIDv4 for the message. Any failure → play `unavailable`, hang up.
+2. Set `rtp_timer_name=soft` and `jitterbuffer_msec=60:200`, then `answer`.
+3. `GET /v1/voicemail/fs/mailbox/{id}` (1 s connect, 3 s total). Full, inactive, 404, 401, 403 → prompt and hang up. Other failures → the replica fallback below.
+4. Greeting: the custom one (fetched to `/dev/shm/vm/g_<uuid>.wav`, played, unlinked at once) or `sounds/vm/default_greeting.wav`. `#` skips it.
+5. Beep, then `record /dev/shm/vm/<msg_uuid>.wav <max> 200 10` at 8 kHz: energy threshold 200, 10 s of continuous silence ends the message, `#` ends it. Default maximum 300 s.
+6. Hang up a caller who is still connected.
+7. Messages under 1 s are not deposited.
+8. Deposit: `POST /v1/voicemail/fs/deposit`, up to 3 attempts of 15 s with 1 s and 2 s backoff.
+9. Unlink the recording on every path. Sweep files older than 15 min (at most once per 5 min).
+
+### Recording jitter buffer
+
+| What breaks | Without a timer, RTP reads are paced by packet arrival; a jitter buffer read that way grows by one frame per lost packet, and a silence detector stops counting when RTP stops. |
+|---|---|
+| The rule | Set both variables on the A-leg **before** `answer`. FreeSWITCH reads them only when the answer creates the RTP session. Nothing earlier on the route may pre-answer. |
+| Effect | Caller audio is written in sequence order; a lost or late packet becomes 20 ms of concealment instead of a gap, so the WAV keeps real time. No SDP change. |
+| Scope | This leg only. Relayed RCF and trunk legs are untouched, and FreeSWITCH pauses a jitter buffer during a bridge anyway. |
+| Check | A voicemail CDR has `rtp_use_timer_name=soft` and `rtp_audio_in_jitter_packet_count` > 0. |
+
+**After the caller hangs up.** The script keeps running in the session thread; `record` returns and `session:ready()` is false. The deposit and the `vm_*` variables happen there. `session:sleep` does nothing on a dead channel, so backoff uses `freeswitch.msleep`. FreeSWITCH stamps the end time after the script returns, so a voicemail CDR's `billsec` / `duration` include the deposit time: normally under 1 s, up to about 50 s if the API is down.
+
+**East outage** (`docs/VOICEMAIL_OUTAGE_RESILIENCE.md`, migration 58)
+
+| Step | Behaviour |
+|---|---|
+| API answers | Identical to the flow above. |
+| Mailbox check fails to connect | Falls back to the zone replica view `vm_fs_mailbox` (`lib/vm_replica.lua`), with the same accepting rules. The greeting is the default: custom greetings need East to decrypt. |
+| Final deposit attempt fails | `lib/vm_spool.lua` seals the WAV with `openssl cms` (AES-256-GCM, RSA-OAEP to the certificates in `/run/revup/vm_spool_recipients.pem`) into `/var/lib/crag/vm-spool/<msg_uuid>.cms` plus metadata, then unlinks the plaintext. `vm_result=spooled`. |
+| East returns | The `vm-forwarder` container posts it to `/v1/voicemail/fs/deposit-sealed`, keeping the original time; idempotent on the message uuid. |
+| Guarantees | No plaintext and no private key on a media VM's disk. The Lua refuses to seal unless the spool is a real mount. |
+
+**Safety rules in this code**
+
+| Rule | Detail |
+|---|---|
+| Shell commands (`lib/vm_deposit.lua`) | `curl` through `io.popen`. The only variable parts are the validated API base URL and integer id, a `/dev/shm/vm/<uuidv4>.wav` path, and the `X-VM-Meta` base64url value (charset checked). Caller data, Call-ID and number live only inside that base64url JSON. |
+| The secret | Only in the header file, passed as `-H @/run/revup/vm_ingest.header`. Never on a command line. |
+| Plaintext | Every tmpfs path is registered before it can exist and unlinked on every exit: success, rejection, retries exhausted, too short, hangup mid-greeting, Lua error. `startup.lua` sweeps files older than 1 min at start. |
+| Prompts | `sounds/vm/default_greeting.wav`, `mailbox_full.wav`, `unavailable.wav`. They are espeak-ng placeholders; replace in place, same format. A missing file falls back to a tone, never a failure. |
+
+Needs: migration 54, the API's FS endpoints, and the compose mounts (`docker/freeswitch/CLAUDE.md` → "Operator steps per FS node").
+
+## Visual IVR
+
+`terminate_ivr` + `lib/ivr_engine.lua`. Built 2026-10-25. Runs in a zone only when that media VM has `IVR_ENABLED=true`; check before calling it live. Contract: `docs/IVR_INTERFACES.md` §3-§6. Plan: `docs/IVR_PRODUCT_PLAN.md` §7.
+
+**Gate.** `IVR_ENABLED`, on only for exactly `true`. Off: an IVR number, dialed directly or reached as an on-net terminal, gets `CALL_REJECTED` (603), is never answered and never sent to a carrier. No other product reads the flag.
+
+**Lookup.** `db.lookup_ivr_did` reads the `ivr_fs_number` view once per IVR entry: owner, `max_channels`, computed `enabled`, and the **published** plan (`plan_json`). A publish during a call never changes that caller's menu. No row = not ours (404). `enabled=f` or no plan = 603.
+
+**Call path** (`terminate_ivr`)
+
+1. `lua_routed=true`; set `ivr_flow_id`, `ivr_flow_version`.
+2. `limit hash ivr <did> <max_channels> !USER_BUSY`. Over the limit → 486, `ivr_exit=limit`, never answered.
+3. Load `media_leg`, `ivr_prompts`, `ivr_engine`, `schedule`, `rules` (lazily: other calls never parse them).
+4. Decode and validate the plan, closed-world.
+5. Prefetch every prompt into the local cache **before** answering. If anything must be fetched, send 180 (`ring_ready`) first so the caller hears ringback.
+6. `media_leg.prepare` (the per-leg timer and jitter buffer), `playback_terminators=none`, answer.
+7. Run the engine.
+8. Write the CDR variables. Always hang the channel up before returning; otherwise the dialplan fallback would `respond 503` on an answered call.
+
+Any failure (bad plan, prompt missing or corrupt, module missing, engine error): answer, play `sounds/ivr/technical_difficulty.wav` (tone fallback), hang up `NORMAL_TEMPORARY_FAILURE`, `ivr_exit=error`.
+
+**Engine**
+
+| Part | Behaviour |
+|---|---|
+| Menu | One `play_and_get_digits 1 1 1 <ms> none <file> silence_stream://20 ivr_digit . <ms>` per try. Barge-in on the prompt. Terminators are `none`, so `#` and `*` are ordinary menu keys. Every key is checked in Lua. |
+| No key | The next try plays `file_string://<no-input prompts>!<menu prompts>`. |
+| Wrong key | The next try plays `<invalid prompts>!<menu prompts>`. |
+| Retries used up | The last failure's prompt plays and the menu exits `on_noinput` or `on_nomatch`, by the last failure type. Same as `docker/api/src/services/ivr/simulator.py`. |
+| Hours | `lib/schedule.lua`: a pinned timezone list (includes America/Puerto_Rico), exact US DST. |
+| Caller check | `lib/rules.lua`: prefix or equals on canonical `+E.164`, and anonymous. |
+| Budgets | `max_steps` node entries (a transfer counts once) and `max_seconds` from answer. Exceeded → `goodbye.wav`, hang up, `ivr_exit=limit`. |
+
+**Prompt cache** (`lib/ivr_prompts.lua`)
+
+- Path `/var/lib/crag/ivr-prompts/<sha256>.wav` (volume `ivr_prompts`).
+- Hit: the file's canonical 44-byte header matches its length. No re-hash.
+- Miss: `SELECT encode(wav,'hex') FROM ivr_prompt_audio WHERE sha256=…` on the **local** replica → hex-decode → SHA-256 in pure Lua → check RIFF, PCM, mono, 8 kHz, 16-bit, one data chunk → write a temp file → `os.rename`.
+- A corrupt cached file counts as a miss. No eviction in v1 (content-addressed; the API caps audio per customer).
+- An IVR call never needs the East API.
+
+**Transfers reuse the RCF egress** (`ivr_transfer`)
+
+- A Transfer or Voicemail block calls `run_onnet_chain` with a pseudo-hop `{ did = IVR number, forward_to = target, product_type = ivr, terminator = rcf }` in `egress_return_mode`.
+- It therefore gets everything RCF has: on-net resolution, the pre-check, the `carrier_trunks` loop and legacy fallback, `progress_timeout`, the 8YY rule, STIR `div`, `stir_outcome`, and the `[cdr_*]` block (`cdr_product_type=ivr`).
+- From = the IVR number. PAI/RPID = the caller or the IVR number, per block. Diversion = the IVR number.
+
+What return mode changes, and only return mode:
+
+| Situation | RCF call | IVR transfer |
+|---|---|---|
+| No answer, busy, all attempts failed | Hang up with 480 / 486 / 503 | Return to the engine (`on_noanswer`) |
+| Hard reject (disabled, no longer the customer's, loop, hop limit) | Hang up | Recorded; the engine plays the technical-difficulty prompt and hangs up with that cause |
+| A capped own number that is full | The `limit` app hangs up 486 | "busy" (checked first with `limit_usage`) |
+| Ring time | The number's `ring_timeout`; 60 s to a PBX | The block's ring time |
+| A-leg `customer_id` / `product_type` | The terminal's | Stay the IVR owner's and `ivr` |
+
+`egress_return_mode` is true only inside `ivr_transfer` and is restored when it returns. Per transfer, the caller-ID composition, hop count, visited set and egress variables are reset.
+
+**CDR variables** (A-leg): `ivr_exit` is one of `transfer`, `voicemail`, `hangup`, `caller_hangup`, `timeout` (a no-input exit into an empty branch), `error`, `limit`. `ivr_path` looks like `n_a>n_m:1>n_x:noanswer>n_vm`, at most 512 bytes, ending `…` when cut. `ivr_seconds` runs from answer to the final transfer's start, or to the end. A nested IVR shares the call's state: the path continues and the first flow's id and version stay.
+
+**Why the engine is closed-world.** FreeSWITCH expands `${var}` and `${api(args)}` in every `session:execute` argument. The plan is validated before the answer: ids, digits, prompt hashes, `+E.164` shape plus a premium / N11 / 555-01xx denylist for outside targets, pinned timezones, integer bounds. The only strings that reach FreeSWITCH are cache paths of validated hashes, fixed literals, integers and validated numbers. The harness asserts an allowlist over every `execute` of every run and that hostile plans take the error path.
+
+**Tests:** `tests/lua/ivr_engine_harness.lua`, `ivr_schedule_rules_harness.lua`, `ivr_egress_identity_harness.lua` (opt-in with `BASELINE_REF`; re-run it whenever `run_onnet_chain()` or the RCF egress is refactored). Shared sandbox: `tests/lua/ivr_sandbox.lua`.
+
+**System prompts:** `sounds/ivr/technical_difficulty.wav`, `goodbye.wav` are espeak-ng placeholders. Regenerate with the TTS sidecar (`docker/tts`); keep the format and names.
+
+Needs: migrations 59 and 60 and the `ivr_prompts` volume.
+
+### Visual IVR libraries
+
+All pure Lua 5.3, no FreeSWITCH globals at module scope, so the harnesses can load them.
+
+| Module | Purpose |
+|---|---|
+| `lib/ivr_engine.lua` | Strict JSON decoder that preserves null, plan validation (`load_plan`, `validate_plan`), the executor (`run`), the CDR builder (`cdr_vars`). |
+| `lib/ivr_prompts.lua` | The cache (`prefetch`, `ensure`, `all_cached`), SHA-256, hex decode, WAV check, system prompts with tone fallback. |
+| `lib/media_leg.lua` | `prepare(session)`: `rtp_timer_name=soft`, `jitterbuffer_msec=60:200`. Called only by `terminate_ivr`. `vm_box.lua` keeps its own copy of the two values; keep them in step. |
+| `lib/schedule.lua` | `hours_open(node, now)`, `local_time`, `matches`. Ported from the `unified` branch. |
+| `lib/rules.lua` | `caller_matches(mode, values, caller)`, `is_anonymous`, `first_match`. Ported from `unified`. |
+
+## API Calling product — RETIRED
+
+Switched off 2026-09-23. The code is kept. Flag: `API_CALLING_ENABLED`, on only for exactly `true`.
+
+| While off | Behaviour |
+|---|---|
+| Direct call to an API number | STEP 1 still recognises it as ours. STEP 2 rejects `CALL_REJECTED` (603) with `lua_routed=true`. Never answered, never handed to `voice_webhook.lua`, never sent to a carrier. |
+| On-net chain ending on an API number | Rejected 603 in the chain loop. The terminal is never dispatched, so `customer_id` stays the origin RCF customer. |
+| `api_outbound.lua`, `outbound_api.lua` | A guard at the top, before any Redis or DB load: log and hang up `CALL_REJECTED`. The dialplan extensions are left in place. |
+| `number_routing` and `db.lookup_api_did` | Unchanged: the API arm stays so the number resolves as "ours → reject", not "not ours → carrier". |
+| Log line | `API Calling retired (API_CALLING_ENABLED off)` |
+
+The retirement took effect with `git pull` alone. Re-enabling needs `API_CALLING_ENABLED=true` in `.env` here, the same on the services VM and in the UI constant, and a container recreate.
+
+**What the code does when the flag is on**
+
+| Script | Role |
+|---|---|
+| `terminate_api` (in `inbound_router.lua`) | Answer, run `voice_webhook.lua`. |
+| `voice_webhook.lua` | A TwiML-style engine: POSTs call details to the customer's `voice_url`, parses the XML reply with its own parser, executes `Say`, `Play`, `Gather`, `Dial`, `Hangup`, `Pause`, `Redirect` (up to 10 deep), `Reject`, then POSTs a status callback. HTTP through `session:execute("curl", …)`, 5 s timeout. |
+| `api_outbound.lua` | ESL-originated calls: normalize, Redis fraud prefix / tier CPS / velocity checks (fail open), per-call fee by tier, STIR attestation (below), then a webhook hand-off, or the 8YY loop, or `X-Carrier` primary then secondary. No `[cdr_*]` block. |
+| `outbound_api.lua` | Older, simpler variant. Uses `require()` for local modules, which the workaround section says not to do. |
+
+**STIR attestation contract for API calls.** Three layers:
+
+1. API edge (`docker/api/src/routers/calls.py`): originates only when `from_did` is an enabled `api_dids` row owned by the authenticated tenant, and passes `stir_attest=A`. The ESL originate builds the INVITE straight from the originate variables, with no dialplan or Lua before it, so `esl_client` also sets `sip_h_X-Attestation=A` directly.
+2. `api_outbound.lua` STEP 7.5: honours `A` only after re-checking in PostgreSQL that the presented caller ID is an `api_dids` row of this call's customer. Not owned, DB unavailable or an unknown level → `B`, never `A`, with a loud log; the call is not rejected. An unsolicited inherited `sip_h_X-Attestation` is overwritten with `B`.
+3. Kamailio: any value that is not exactly A, B or C becomes B; it always strips the header before the carrier.
+
+## trunk_outbound.lua
+
+Customer PBX → PSTN. Early access: the call path is live. Entered from `trunk_outbound_from_kamailio` (Kamailio authenticated the source IP and added `X-Trunk-ID`) or the legacy `trunk_outbound` extension.
+
+| Step | What |
+|---|---|
+| 1 | Trunk id from the channel variable, else a lookup by source IP (`db.lookup_trunk_by_ip`). Unknown IP → `CALL_REJECTED`. DB down → `NORMAL_TEMPORARY_FAILURE`. |
+| 2 | Normalize the destination to E.164. |
+| 3 | The caller's number must be a `trunk_dids` row of this trunk (`caller_did_owned`). If not, any number of the trunk is used as the From; if the trunk has none → `CALL_REJECTED`. |
+| 4 | Redis: high-risk prefix check. |
+| 5 | Redis: CPS, per **trunk**, only on the IP-lookup path. A Kamailio-authenticated call was already limited by `route[TRUNK_AUTH]` against `sip_trunks.cps_limit`. |
+| 6 | Redis: acquire a channel slot; on success set `api_hangup_hook=lua channel_release.lua` to release it. |
+| 7 | Redis: velocity (calls per minute, daily). |
+| 8 | Bridge. Caller ID: `outbound_caller_id` = the trunk's number (carrier auth), `effective_caller_id` = the PBX's original. STIR: `X-Attestation` = `A` when the caller number is owned, else `B`. |
+| 8a | 8YY destination: the `tollfree` loop ([Trunk/API 8YY egress](#trunkapi-8yy-egress)). |
+| 8b | Otherwise: `X-Carrier=primary` (`cdr_leg_attempt=1`), then `secondary` (`2`), to `SBC_PROXY_IP` only. All failed → 503. |
+
+Steps 4-7 run only if `lib/redis_client.lua` loaded and connected, and every one fails open. See the pre-check section: in production they are probably all skipped.
+
+## Script Reference
+
+| Script | State | Called by | What it does |
+|---|---|---|---|
+| `inbound_router.lua` | LIVE | `inbound_handler` | See above. |
+| `trunk_outbound.lua` | LIVE (early access) | `trunk_outbound_from_kamailio`, `trunk_outbound` | See above. |
+| `startup.lua` | LIVE | mod_lua `startup-script` | Fixes paths, logs the configuration, tests Redis and PostgreSQL connectivity (warnings only), sweeps `/dev/shm/vm` files older than 1 min, warns if the tmpfs or the ingest header file is missing. Never blocks startup. A `reload mod_lua` re-runs it. |
+| `lookup_user_did.lua` | Local testing only | `default_outbound` | Sets `effective_caller_id_number` from `extensions.assigned_did` for a registered user; otherwise a hardcoded default number. |
+| `channel_release.lua` | LIVE with trunk outbound | `api_hangup_hook` | Releases the trunk's Redis channel slot. Uses `require("redis_client")`. |
+| `api_outbound.lua`, `outbound_api.lua`, `voice_webhook.lua` | Retired | see above | |
+| `xml_handler.lua` | Dead | nothing: the `xml-handler-script` param in `lua.conf.xml` is commented out | A dynamic-dialplan stub. |
 
 ## Library Reference
 
 ### lib/db_client.lua
 
-PostgreSQL client with connection pooling.
+The only SQL FreeSWITCH runs. Read-only in practice: on West and Central the database is a replica.
 
-**Connection Management:**
-- Single persistent connection per mod_lua thread (module-level `conn` variable)
-- 5-minute idle timeout (`CONN_IDLE_TIMEOUT=300`)
-- Reconnects on failure (tests with `SELECT 1` before reuse)
-- Uses `PG_CONNSTRING` global from startup.lua
-- Direct `package.loadlib()` for luasql.postgres (bypasses mod_lua path issues)
-
-**SQL Injection Protection:**
-- `escape_string()` -- doubles quotes, escapes backslashes, removes null bytes
-- `sql_string()` -- wraps in quotes
-- `sql_number()` -- validates as number
-- `validate_did()` -- strips non-digit except +, validates 10-15 digits
-- `validate_ip()` -- validates IPv4 octets 0-255
-
-**Query Functions:**
-
-| Function | Table(s) | Returns |
-|---|---|---|
-| `lookup_rcf(did)` | rcf_numbers JOIN customers | forward_to, customer_id, pass_caller_id, ring_timeout, traffic_grade, cpm_limit, daily_limit |
-| `resolve_destination(did)` | `number_routing` view (rcf/api/trunk[/voicemail after migration 54] UNION ALL JOIN customers) | 0/1 row: did, product_type, customer_id, product_ref_id, product_enabled, customer_status, forward_to, pass_caller_id, ring_timeout, max_channels, product_name, voice_url, trunk_id. **UNFILTERED** on enabled/active — caller decides on-net vs hard-reject. |
-| `lookup_voicemail_did(did)` | `number_routing` (product_type='voicemail') JOIN customers | 0/1 row: did, product_type, customer_id, product_ref_id (mailbox id), product_enabled, customer_status, product_name (label), traffic_grade. **UNFILTERED** (603 in terminate_vvm). STEP-1 arm, runs last. |
-| `lookup_ivr_did(did)` | `ivr_fs_number` JOIN customers | 0/1 row: did, ivr_number_id, customer_id, max_channels, enabled, flow_id, flow_version, plan_json, traffic_grade. **UNFILTERED** (603 for enabled=f / NULL plan). STEP-1 arm e (last). |
-| `fetch_ivr_prompt_hex(sha)` | `ivr_prompt_audio` | `encode(wav,'hex')` or nil + reason; `sha` must be `^[0-9a-f]{64}$` (checked before interpolation) |
-| `lookup_api_did(did)` | api_dids JOIN customers | voice_url, fallback_url, customer_id, traffic_grade, cpm_limit, daily_limit |
-| `lookup_trunk_did(did)` | trunk_dids JOIN sip_trunks JOIN customers | trunk_id, customer_id, max_channels, traffic_grade |
-| `lookup_trunk_by_ip(ip)` | trunk_auth_ips JOIN sip_trunks JOIN customers | trunk_id, customer_id, max_channels, cps_limit, traffic_grade |
-| `get_trunk_endpoint_ips(trunk_id)` | trunk_auth_ips | Array of IP strings (for inbound trunk routing to customer PBX) |
-| `lookup_customer(customer_id)` | customers | id, name, status, traffic_grade, cpm_limit, daily_limit, balance |
-| `get_customer_tier(customer_id, tier_type)` | customers JOIN cps_tiers | tier_id, tier_name, cps_limit, monthly_fee, per_call_fee, features |
-| `get_available_tiers(tier_type)` | cps_tiers | Array of tier objects sorted by sort_order |
-| `lookup_extension_did(did)` | extensions | extension, customer_id, display_name |
-| `lookup_did_for_extension(ext)` | extensions | assigned_did |
-| `insert_cdr(cdr)` | cdrs | boolean success |
-
-All queries filter on `enabled=true` / `status='active'` **except `resolve_destination`**, which is deliberately unfiltered so the on-net resolver can distinguish "not ours" (0 rows) from "ours but disabled/suspended" (row present → hard reject).
-
-### lib/term_trunks.lua
-
-Shared table-driven termination (carrier_trunks) for `inbound_router.lua` (RCF,
-all classes), `trunk_outbound.lua` and `api_outbound.lua` (NANP 8YY only).
-Loaded with `loadfile()`; uses the mod_lua `freeswitch` global; no Redis.
-
-| Function | Purpose |
+| Topic | Detail |
 |---|---|
-| `get(zone, db, tag)` | Cached (60s, `term_trunks2_<zone>` = `<epoch>\|carrier,pop,ip,class,t1;...` — t1 = tier1 1/0; the 4-field pre-64 and 3-field pre-44 forms still parse — negative `\|FALLBACK`) validated trunk list in SQL order, or nil (DB error / zero usable rows / unparsable cache). `tag` keeps each script's log prefix. |
-| `classify_destination(n, number_utils)` | `tollfree` (NANP 8YY) / `ld`; delegates to number_utils, identical inline fallback. |
-| `filter_for_class(list, cls)` | Strict TF: `tollfree` → only `tollfree` rows; `ld` → `any`/`ld`. |
-| `build_attempts(list, sbc1, sbc2)` | Trunk-major {SBC-1, SBC-2} attempts, label `<carrier>-<pop>`. No cap (`M.MAX`/`cap()` removed 2026-10-30). Rows whose carrier is in `VIP_ONLY_CARRIERS` (`verizon`) emit the SBC-1 (signaling VIP) attempt only. |
-| `dial_string(lead, attempt, call_id, leg, dest)` | `{<lead>,sip_h_X-Carrier-IP=..,sip_h_X-Carrier-Label=..,sip_h_X-CID=..,<inert timer trio>}<leg>sofia/external/<dest>@<sbc>:5060` |
-| `is_sbc_reachable(ip, port, tag)` | Cached TCP pre-check, same `sbc_health_<ip>` cache as inbound_router's inline copy. |
-| `filter_for_tier1(list)` / `apply_traffic_pattern(list, grade)` | Premium traffic pattern (migrations 63/64, TED contract C7): `premium` → tier1 rows first, then the other class-filtered rows (each in zone priority order); `term_premium_fallback=1` (CDR column 65) is set when a non-Tier-1 attempt is actually launched (Tier 1 failed or none eligible); a reached phone (486 / ring-out) is still not re-dialed; any other grade → the SAME table (enterprise unchanged). Applied after the class filter, before the cap: RCF forwards + IVR transfers (paying customer = the terminal RCF hop's customer; `paying_traffic_grade()`: the STEP-1 grade, else a grade the hop carries — an IVR transfer's pseudo-hop has the IVR owner's — else one `db.lookup_customer_grade` PK read on the connection already in use that never connects/reconnects; any failure = enterprise at once) and trunk/API 8YY. Customer SIP-trunk non-8YY LD stays on the Bandwidth primary/secondary path (Bandwidth is Tier 1 by seed). |
-| `select_tollfree(zone, db, tag, grade)` / `run_attempts(opts)` | Trunk/API 8YY: eligible list (after the traffic pattern) + `db`/`fallback` source + premium-fallback flag; the failover loop (pre-check, `carrier_used`, SUCCESS/ready breaks, stir reset/capture callbacks). |
+| Driver | `luasql.postgres`, loaded with `package.loadlib()`. |
+| Connection | One per script run. Reused within the run, tested with `SELECT 1`, 5 min idle limit, `connect_timeout=5`. Built from `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`. |
+| Target | The zone-local PgBouncer on 6432, in transaction mode: no prepared statements, no session state. |
+| Injection safety | Values are interpolated, so every input is validated first: `validate_did()` (digits and `+`, 10-15 digits), `validate_ip()`, `sql_number()`, `sql_string()` / `escape_string()`. A prompt hash must match `^[0-9a-f]{64}$` before it is used. Never interpolate an unvalidated value. |
 
-The list is never keyed by IP, so two rows sharing a `source_ip` (migration 53:
-an inbound 8XX-T orig row + an outbound redundant termination row) never
-collapse — and only outbound/both rows are ever selected. Harness:
-`tests/lua/onnet_router_harness.lua` resolves this lib from the repo.
+| Function | Reads | Notes |
+|---|---|---|
+| `lookup_rcf(did)` | `rcf_numbers` JOIN `customers` | forward_to, customer, `pass_caller_id`, `ring_timeout`, `max_channels`, name, grade. Enabled and active only. |
+| `lookup_api_did(did)` | `api_dids` JOIN `customers` | Enabled and active only. |
+| `lookup_trunk_did(did)` | `trunk_dids` JOIN `sip_trunks` JOIN `customers` | Enabled and active only. |
+| `lookup_voicemail_did(did)` | `number_routing` (voicemail) JOIN `customers` | **Unfiltered.** |
+| `lookup_ivr_did(did)` | `ivr_fs_number` JOIN `customers` | **Unfiltered.** Returns the published plan. |
+| `resolve_destination(did)` | `number_routing` | **Unfiltered.** The on-net oracle. 0 or 1 row. |
+| `fetch_ivr_prompt_hex(sha)` | `ivr_prompt_audio` | Cache misses only. |
+| `get_termination_trunks(zone)` | `carrier_trunks` | The termination list, with the pre-64 retry. |
+| `lookup_customer_grade(id)` | `customers` | Premium routing on a cross-customer chain. Never connects or reconnects; any failure returns nil. |
+| `get_trunk_endpoint_ips(trunk_id)` | `trunk_auth_ips` | Where to deliver a trunk DID call. |
+| `lookup_trunk_by_ip(ip)` | `trunk_auth_ips` JOIN `sip_trunks` JOIN `customers` | Trunk outbound fallback auth. |
+| `lookup_customer`, `get_customer_tier`, `get_available_tiers` | `customers`, `cps_tiers` | API Calling paths. |
+| `lookup_extension_did`, `lookup_did_for_extension` | `extensions` | Local-test paths. |
+| `insert_cdr(cdr)` | `cdrs` | Present but not used: CDRs go through `mod_json_cdr` and the API. |
 
-### Visual IVR libraries
+Harness: `tests/lua/db_client_harness.lua`.
 
-All pure Lua 5.3, loaded lazily by `terminate_ivr` with `load_module()`; no
-FreeSWITCH globals at module scope (harness-loadable). See "Visual IVR" above.
+### lib/redis_client.lua and lib/redis_cps.lua
+
+Used by `trunk_outbound.lua`, `api_outbound.lua`, `outbound_api.lua`, `channel_release.lua`. Never by `inbound_router.lua`. Every operation fails open: if Redis is unreachable the call proceeds unlimited.
+
+| `redis_client` function | Redis key | Purpose |
+|---|---|---|
+| `check_prefix(destination)` | `hrp:{prefix}` | Longest-match high-risk prefix. |
+| `cps_check(id, limit, prefix)` | `cps:{prefix}:{id}` sorted set | 1 s sliding window. |
+| `acquire_channel(trunk_id, max, uuid)` / `release_channel` | `trunk:{id}:calls` set, 2 h TTL | Concurrent-call limit per trunk. |
+| `velocity_check(customer_id, cpm, cph, daily, cost)` | `vel:{id}:cpm`, `spend:{id}:{date}` | Calls per minute and daily spend. |
+| `get_rcf_cache` / `set_rcf_cache` | `rcf:{did}` | Unused since Redis left the inbound router. |
+| `health_check()` | | PING. |
+
+`redis_cps.lua` is the tier-aware CPS layer for API Calling (API tiers 25 / 50 / 100 / 9999 CPS; trunk tiers 5 and 10). It keeps its own Redis connection. `trunk_outbound.lua` stopped using it in 2026-11: its never-written `account:<id>:limits` key left every trunk customer at the 5 CPS default.
+
+Redis keys and scripts: `docker/redis/CLAUDE.md`.
+
+### Other libraries
 
 | Module | Purpose |
 |---|---|
-| `lib/ivr_engine.lua` | Null-preserving strict JSON decoder, closed-world plan validation (`load_plan`), the executor (`run`), CDR var builder (`cdr_vars`) |
-| `lib/ivr_prompts.lua` | Content-addressed prompt cache (`prefetch` / `ensure` / `all_cached`), pure-Lua SHA-256, hex decode, canonical WAV check, system prompts with tone fallback |
-| `lib/media_leg.lua` | `prepare(session)`: `rtp_timer_name=soft` + `jitterbuffer_msec=60:200` before answer (terminated legs only) |
-| `lib/schedule.lua` | Ported from `unified`: pinned TZ table (+ Puerto Rico), exact US DST, `hours_open(node, now)`, unified `matches()` |
-| `lib/rules.lua` | Ported from `unified`: `caller_matches(mode, values, caller)`, `is_anonymous`, unified `first_match()` |
-
-### lib/redis_client.lua
-
-Redis client with connection pooling and atomic operations.
-
-**IMPORTANT: Disabled in inbound_router.lua for RCF-V1** due to redis-lua connection pooling issues in mod_lua's threading model. Still used by trunk_outbound.lua and api_outbound.lua (which may also hit the same issues).
-
-**Connection Management:**
-- Single persistent connection per mod_lua thread
-- PING health check every 30 seconds
-- 3 retry attempts on connection failure with 100ms delay
-- Defaults to 127.0.0.1:6379 (host networking)
-
-**Key Functions:**
-
-| Function | Redis Keys | Purpose |
-|---|---|---|
-| `velocity_check(customer_id, cpm, cph, daily, cost)` | `vel:{id}:cpm`, `spend:{id}:{date}` | Atomic CPM + daily spend check via Lua script. Returns (bool, reason, count). |
-| `check_prefix(destination)` | `hrp:{prefix}` | Longest-match prefix lookup for fraud detection. Returns (is_risky, level, prefix). |
-| `get_rcf_cache(did)` | `rcf:{did}` hash | Returns cached RCF routing data or nil. |
-| `set_rcf_cache(did, ...)` | `rcf:{did}` hash | Caches RCF data with TTL (default 300s). Fields: forward_to, customer_id, pass_caller_id, traffic_grade, ring_timeout. |
-| `acquire_channel(trunk_id, max, uuid)` | `trunk:{id}:calls` set | Atomic channel acquisition. Returns (bool, current, max). 2hr TTL. |
-| `release_channel(trunk_id, uuid)` | `trunk:{id}:calls` set | Removes call from set. Returns remaining count. |
-| `cps_check(id, limit, prefix)` | `cps:{prefix}:{id}` sorted set | Sliding window CPS check. 1-second window, 2s key expiry. |
-| `health_check()` | -- | PING/PONG test. Returns (bool, status). |
-
-**Fail-open policy:** All Redis operations fail open -- if Redis is unreachable, calls proceed without rate limiting.
-
-### lib/redis_cps.lua
-
-Tier-aware CPS (Calls Per Second) limiting.
-
-**Tier Definitions:**
-
-| Product | Tier | CPS Limit |
-|---|---|---|
-| Trunk | free | 5 |
-| Trunk | paid | 10 |
-| API | starter | 25 |
-| API | professional | 50 |
-| API | enterprise | 100 |
-| API | unlimited | 9999 |
-
-Trunk max CPS hard cap: 10. Must upgrade to API for higher.
-
-**Key Functions:**
-
-| Function | Purpose |
-|---|---|
-| `get_account_limits(account_id, type)` | Reads `account:{id}:limits` hash from Redis. Returns defaults if not found. |
-| `set_account_limits(account_id, tier, cps, type)` | Provisions tier info in Redis (for admin use). |
-| `cps_check(id, limit, prefix)` | Sliding window CPS check (same as redis_client but with call_id uniqueness). |
-| `check_cps_with_tier(account_id, type)` | Main entry point. Gets tier limits, performs CPS check, returns result with upgrade_message if denied. |
-| `should_upgrade_to_api(account_id)` | Returns true if trunk customer is at max CPS (10). |
-| `get_current_cps(account_id, type)` | Monitoring: returns current CPS count without incrementing. |
-| `record_call(account_id, type)` | Records a call for CPS tracking without checking limits. |
-
-**Has its own Redis connection** (separate from redis_client.lua). Both maintain independent connection state.
-
----
+| `lib/number_utils.lua` | `to_e164`, `to_10digit`, `classify_destination`. The same normalizer exists in Python (`docker/api/src/utils/phone.py`) and TypeScript (`docker/ui/app/src/utils/phone.ts`); the toll-free NPA set must also match Kamailio's `route[TF_CLASSIFY]` (`tests/test_classify_destination.py`). |
+| `lib/json.lua` | Encode and decode for voicemail. Escapes control characters, replaces invalid UTF-8 with U+FFFD, depth-capped. |
 
 ## Database Schema Dependencies
 
-The Lua scripts assume these PostgreSQL tables exist:
+Tables and views the scripts read. FreeSWITCH has no grant on the voicemail or IVR base tables; it reads them only through the views.
 
-```
-customers         (id, name, status, traffic_grade, cpm_limit, daily_limit, balance, trunk_tier_id, api_tier_id)
-rcf_numbers       (did, forward_to, customer_id, pass_caller_id, ring_timeout, enabled)
-api_dids          (did, voice_url, fallback_url, customer_id, enabled)
-trunk_dids        (did, trunk_id)
-sip_trunks        (id, customer_id, max_channels, cps_limit, enabled)
-trunk_auth_ips    (trunk_id, ip_address, description)
-extensions        (extension, customer_id, display_name, assigned_did, status)
-cps_tiers         (id, name, tier_type, cps_limit, monthly_fee, per_call_fee, description, features, is_active, sort_order)
-cdrs              (uuid, customer_id, product_type, trunk_id, direction, caller_id, destination, start_time, end_time, duration_ms, hangup_cause, carrier_used, traffic_grade, origin_customer_id, terminating_customer_id, on_net, on_net_hops)
-number_routing    VIEW: UNION ALL over rcf_numbers/api_dids/trunk_dids[/voicemail_boxes, migration 54][/ivr_numbers, migration 59] JOIN customers (on-net oracle; resolve_destination, lookup_voicemail_did). FS has NO grant on voicemail_* tables.
-ivr_fs_number     VIEW (migration 59): did, ivr_number_id, customer_id, max_channels, enabled, flow_id, flow_version, plan_json — FS's ONLY IVR read path (no grant on ivr_numbers / call_flows / call_flow_versions)
-ivr_prompt_audio  (sha256 PK, wav BYTEA, bytes) — content-addressed IVR prompt audio (migration 59; FS SELECT)
-```
+| Object | Read for |
+|---|---|
+| `rcf_numbers`, `api_dids`, `trunk_dids`, `sip_trunks`, `customers` | STEP 1 |
+| `number_routing` (view: rcf, api, trunk, voicemail [54], ivr [59]) | On-net oracle; voicemail STEP-1 arm |
+| `ivr_fs_number` (view, 59), `ivr_prompt_audio` (59) | IVR number, plan, prompt audio |
+| `vm_fs_mailbox` (view, 58) | Voicemail mailbox check when East is down |
+| `carrier_trunks` (`tier1` since 64) | Termination list |
+| `trunk_auth_ips` | Trunk PBX addresses; trunk outbound auth fallback |
+| `extensions`, `cps_tiers` | Local-test and API Calling paths |
 
----
-
-## Carrier Routing Summary
-
-| Product / destination | Selector header | Endpoint order | Failover owner / on exhaustion |
-|---|---|---|---|
-| **RCF, LD (table-driven, PRIMARY path)** | `X-Carrier-IP` + `X-Carrier-Label` (`carrier_trunks` `any`/`ld` rows) | Per zone `COALESCE(priority_<zone>, priority)`: Bandwidth 10/20 (East/Central Dallas 67.231.2.12 first, West LA 216.82.238.134 first) → sinch/atlanta-ld 206.146.98.26 (30) → sinch/denver-ld 206.146.100.25 (35, seeded disabled) → verizon/<zone> (50, own zone first; TEST-NET placeholders, seeded disabled, migration 62) | FS loop (Kamailio flags 8+9 set); every eligible trunk × 2 SBC paths (verizon: signaling VIP only), no cap; all fail → 503 |
-| **RCF, NANP 8YY (table-driven)** | `X-Carrier-IP` (`tollfree` rows only) | sinch/denver-tf 206.146.100.26 (40) → sinch/atlanta-tf 206.146.98.25 (45, seeded disabled) | FS loop; no enabled tollfree row → NO_ROUTE_DESTINATION (fail CLOSED) |
-| RCF, legacy fallback (DB/lib failure only) | `X-Carrier` = primary, then secondary | Zone `BANDWIDTH_PRIMARY_IP` → `BANDWIDTH_SECONDARY_IP` | Kamailio CARRIER_FAILURE flip (flags 8/9); class-blind (8YY can go to Bandwidth) |
-| Trunk, non-8YY | `X-Carrier` = primary, failover secondary | Zone `BANDWIDTH_PRIMARY_IP` → `BANDWIDTH_SECONDARY_IP` | Kamailio CARRIER_FAILURE flip + trunk_outbound's 2nd attempt |
-| API Calling (RETIRED — only with `API_CALLING_ENABLED=true`), non-8YY | `X-Carrier` = primary, failover secondary | as Trunk | as Trunk |
-| Trunk / API, NANP 8YY destination | X-Carrier-IP / X-Carrier-Label (carrier_trunks `tollfree` rows) | Sinch denver-tf 206.146.100.26, then atlanta-tf 206.146.98.25 | next tollfree row × SBC; none enabled → NO_ROUTE_DESTINATION (never Bandwidth) |
-
-All outbound bridges: `sofia/external/{dest}@{sbc_proxy_ip}:5060`, carrying either `sip_h_X-Carrier-IP` (table-driven) or `sip_h_X-Carrier={carrier}` (legacy enum). Kamailio `route[TO_CARRIER]` Step 1a validates `X-Carrier-IP` against an enabled outbound/both `carrier_trunks` row (or this zone's `BANDWIDTH_IP_1/2`) and sets `$rd` / `$du`. Otherwise it maps the `X-Carrier` enum. An 8YY R-URI with an unvalidated `X-Carrier-IP` gets `503` (fail-closed).
-
----
+A column these queries select must exist on the replicas before the script that selects it is pulled. Migrations are applied by hand on the East primary and replicate (`docs/agents/GOTCHAS.md` Gotcha 16, `docker/postgres/CLAUDE.md`).
 
 ## Error Handling Patterns
 
-1. **All external calls wrapped in pcall()** -- Redis, PostgreSQL, session operations
-2. **Fail-open for rate limiting** -- If Redis unreachable, calls proceed without limits
-3. **Fail-closed for DID lookup** -- If DB unreachable, call gets UNALLOCATED_NUMBER
-4. **lua_routed=true** -- Set when Lua finds the DID. Prevents dialplan fallback from returning 404 when the bridge fails (should be 503 instead)
-5. **continue_on_fail=true** -- Allows failover bridge after primary fails
-6. **hangup_after_bridge=true** -- Clean teardown when bridge ends
+| Pattern | Rule |
+|---|---|
+| `pcall` | Every external call (SQL, session operations, module loads) is wrapped. A Lua error must never strand a call. |
+| Number lookup | Fails closed: DB unreachable → the number is not found → `UNALLOCATED_NUMBER`. |
+| On-net resolve | Fails open to the carrier. |
+| Termination table | RCF fails open to the legacy loop. Trunk and API 8YY fail closed. |
+| Rate limiting (Redis) | Fails open. |
+| Product flags | Off unless exactly the enabling value; off means reject, not carrier. |
+| `lua_routed=true` | Set when Lua owns the outcome. |
+| `continue_on_fail=true` | Lets the next attempt run after a failed bridge. |
+| `hangup_after_bridge=true` | Clean teardown when the bridge ends. |
+| Optional facts | A missing CDR fact or a failed premium lookup is omitted or defaulted. It never fails the call. |
+
+## Known gaps
+
+| Gap | Where |
+|---|---|
+| luasocket does not load in production; the TCP pre-check and probably the trunk Redis checks are skipped. | [TCP pre-check](#tcp-pre-check-what-really-happens) |
+| Two copies of the pre-check and of `cdr_b_leg_block` must be edited together. | `inbound_router.lua`, `lib/term_trunks.lua`, `trunk_outbound.lua` |
+| `vm_box.lua` and `media_leg.lua` each hold the timer and jitter-buffer values. | keep in step |
+| Voicemail and IVR system prompts are placeholders. | `sounds/vm/`, `sounds/ivr/` |
+| Carrier B rows report `<zone>-fs`, not the node id. | Gotcha 17 |
+| The header comment of `inbound_router.lua` and several log lines still say "attempt N/4". | cosmetic |
+
+## History
+
+- 2026-04-29/30 (first multi-VM debugging): gateway dial strings replaced by `sofia/external/…@sbc`. The two-SBC attempt loop and TCP pre-check followed (undated).
+- RCF-V1: Redis route cache, fraud prefix check and velocity limiting deleted from `inbound_router.lua`.
+- On-net routing: terminators, `number_routing` oracle, in-memory RCF chains (`docs/ONNET_ROUTING_DESIGN.md`).
+- 2026-08-27: `SBC_PROXY_IP` becomes the signaling ILB VIP; the pre-check becomes the ILB-bypass detector.
+- Undated: table-driven termination from `carrier_trunks` (traffic class added by migration 44), with the legacy loop kept as fallback.
+- 2026-09-23: CDR A/B leg split. API Calling retired.
+- 2026-09-24: `sofia_session_timeout=1800` on the A-leg; the no-op session-timer exports removed.
+- 2026-09: STIR outcome hand-back; RCF From pass-through (off).
+- 2026-10: strict toll-free class; `lib/term_trunks.lua` extracted; trunk/API 8YY egress.
+- 2026-10-23: encrypted voicemail (`terminate_vvm`).
+- 2026-10-25: Visual IVR (`terminate_ivr`, `run_onnet_chain` extracted); voicemail outage spool; a reached phone is never re-dialed (`far_end_final`).
+- 2026-10-30: attempt cap removed; Verizon rows VIP-only.
+- 2026-11: premium traffic pattern (migrations 63-65), cache key `term_trunks2_<zone>`; trunk CPS moved to the per-trunk check.
+- 2026-11-06: luasocket gap found.

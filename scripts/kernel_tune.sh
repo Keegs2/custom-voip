@@ -1,4 +1,14 @@
 #!/bin/bash
+# ==========================================================================
+# NOT VERIFIED FOR THE GCP FLEET (marked 2026-12-22) - DO NOT RUN on a
+# production VM without the owner's decision, in a maintenance window.
+# Why: written for the pre-GCP VCenter host. It rewrites sysctl, file limits and
+# transparent-hugepage settings and recommends a reboot. Whether it was ever
+# applied to the GCP VMs is not recorded in the repo.
+# Use instead: nothing replaces it yet. Kernel settings for the Verizon
+# gateways are in infra/vz-ipsec/sysctl.d/; PostgreSQL memory tuning is
+# scripts/services-tuning/apply_pg_32gb.sh.
+# ==========================================================================
 # Kernel Tuning for High-Volume Voice Platform
 # Run on the VCenter VM host (not in containers)
 #

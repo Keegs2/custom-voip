@@ -1,4 +1,12 @@
 #!/bin/bash
+# ==========================================================================
+# OBSOLETE (marked 2026-12-22) - DO NOT RUN against production.
+# Why: it targets the Homer 7 web app on localhost:9080 with the Homer default
+# login. That app exists only in the local-dev docker-compose.yml. Production
+# SIP capture is heplify-server + qryn/ClickHouse and has no such API.
+# Use instead: docker/homer/scripts/ip-alias.lua (IP -> node name map), then
+# restart heplify-server (docs/agents/DEPLOY.md).
+# ==========================================================================
 # Configure Homer 7 node aliases for SIP ladder readability
 
 # Get auth token

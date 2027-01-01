@@ -71,7 +71,7 @@ emit (single line): `python3 infra/monitoring/test_revup_alert_extractors.py`
 
 ## Apply (workstation, single lines)
 
-1. `cd /Users/keegan/revup/infra/monitoring && tofu init`
+1. From the repo root: `cd infra/monitoring && tofu init`
 2. `cp terraform.tfvars.example terraform.tfvars` — set `notification_email` (and ideally `pagerduty_service_key`), and `pubsub_notification_channel_ids` (see above)
 3. `tofu plan` — expect ~12 adds (3 uptime checks, 8 policies/channels, 2 firewall rules), zero destroys
 4. `tofu apply`
@@ -79,7 +79,7 @@ emit (single line): `python3 infra/monitoring/test_revup_alert_extractors.py`
 
 ## Ops Agent (required for disk/memory alerts + `revup-alert` paging)
 
-Run on **each of the 4 VMs** (single line):
+Run on **each production VM** that the disk/memory and `revup-alert` policies should cover (the monitored VM names are `var.instances` in `variables.tf`; "4 VMs" in older text was the single-zone fleet). Single line:
 
 `cd /opt/revup && sudo git pull && sudo bash scripts/monitoring/install_ops_agent.sh`
 
@@ -145,9 +145,12 @@ consecutive polls it pages once ("vmalert API unreachable"). State lives in
   FS-behind-SBC health — that is the P1 "dispatcher-aware health agent" item
   (audit #15). The Kamailio dispatcher already fails over FS internally.
 - **heplify metrics (`:9096`)**: heplify-server exports Prometheus metrics
-  (HEP packet rates, method/response counts). The compose file now publishes
-  them loopback-only (`127.0.0.1:9096`); `--with-heplify-prom` makes the Ops
-  Agent scrape → Managed Prometheus (`prometheus.googleapis.com/...` metrics).
+  (HEP packet rates, method/response counts). **Correction (2026-12-22, checked
+  against `docker-compose.services.yml`):** the compose file does NOT publish
+  `:9096` to the host (only 9060/9061 are published; 9096 is reachable inside
+  `services-network`, where the services vmagent probes it). So
+  `--with-heplify-prom`, which makes the Ops Agent scrape `127.0.0.1:9096` →
+  Managed Prometheus, has nothing to scrape until a loopback publish is added.
   Useful later for call-rate SLO alerts; deliberately NOT part of the P0
   paging set.
 - **MOS is in CDRs but unwatched** — per-call MOS/R-factor lands in

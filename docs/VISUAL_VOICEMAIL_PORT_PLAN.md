@@ -1,5 +1,7 @@
 # Visual Voicemail — RCF-V1 Port Plan (survey of record, 2026-08-27)
 
+> **Status (2026-12-22):** superseded. Voicemail was built from `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md` instead (2026-10-23, migration 54); the current reference is `docs/ENCRYPTED_VOICEMAIL_INTERFACES.md`. "NOT started" below is the survey-time status; do not use this file as a pickup point.
+
 **Status: surveyed + scoped, NOT started. This doc is the pickup point.**
 Two-agent code audit (unified-branch inventory + RCF-V1 readiness). Verdict: **port-and-adapt, not a rewrite** — a complete Phase-1 VVM product exists on branch `unified` (~7,300 LOC) and RCF-V1 is pre-wired to receive it.
 
