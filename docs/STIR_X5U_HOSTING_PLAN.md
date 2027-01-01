@@ -1,5 +1,7 @@
 # STIR/SHAKEN x5u — Self-Hosted Cert Repository
 
+> **Status (2026-12-22):** delivered, with a different design from the body. The certificate is served by the Caddy container in `docker-compose.x5u.yml` on the services VM at `https://fs-cert.granitevoip.com/stir/8052-2026.pem`; the current reference is `infra/stir/README-x5u.md`. The bucket (`storage.googleapis.com/...`) URLs, load balancer and `gcloud storage` steps in the body were never built and must not be followed.
+
 **Goal:** serve our public STI cert (leaf + intermediate) at an ATIS-1000074-compliant HTTPS URL **we own**, so `STIR_CERT_URL` (the x5u in every signed PASSporT) is fully under our control — no dependency on iconectiv's endpoint. Signing itself already works (local crypto test 12/12); this only serves the **public** cert so downstream carriers can fetch our public key to verify us.
 
 > **⚠️ APPROACH CHANGED (2026-08-05): GCS-public is NOT usable — the org enforces Domain Restricted Sharing (`iam.allowedPolicyMemberDomains`), which blocks `allUsers` (HTTP 412). We pivoted to serving the cert from a dedicated, isolated Caddy container on the services VM (public at the firewall layer, which that policy doesn't gate).** The live design + deploy/runbook is in **`infra/stir/README-x5u.md`** + `docker-compose.x5u.yml` + `infra/stir/Caddyfile`. URL: `https://fs-cert.granitevoip.com/stir/8052-2026.pem`. The GCS sections below are retained only as the (blocked) original plan / reference.
@@ -9,6 +11,8 @@ STIR/SHAKEN trust comes from (a) the cert chaining to an STI-PA-registered root 
 
 ## What we serve (built + validated)
 `granite-shaken-8052-x5u.pem` = **leaf (`CN=SHAKEN 8052`) + Neustar CA-2 intermediate**, PEM, leaf first. Root excluded (it's the trust anchor; verifiers already hold it). **Private key is NEVER in this file / bucket / git.** sha256 `1ad51378406ebe72e38b7a45a9856e1d02e6a4ea4eb6dc9a7d446f33360aebf7`; chain verified to Neustar Root; leaf expires 2027-05-08.
+
+> **Note (2026-12-22):** from here down, every `storage.googleapis.com` URL, bucket, load balancer and `gcloud` step is the abandoned design. The live URL is the "Branded" one, served by Caddy.
 
 ## The URL (ATIS-1000074 §5.3.1 — https, :443, no query/path-params/fragment/userinfo)
 - **Direct (core):** `https://storage.googleapis.com/granite-stir-x5u/stir/8052-2026.pem`
@@ -42,6 +46,7 @@ Versioned filename (`-2026`) ⇒ the object is **immutable** ⇒ long cache + cl
 6. **IaC.** Codify the bucket + object (+ LB when branded) in OpenTofu (`infra/`), consistent with `infra/OPENTOFU_PLAN.md`.
 
 ## Phase 1 — exact gcloud (project `rugged-night-193017`)
+> **Do not run (2026-12-22):** abandoned bucket design; org policy rejects it (HTTP 412) and the project is shared.
 ```
 gcloud storage buckets create gs://granite-stir-x5u --project=rugged-night-193017 --location=US --uniform-bucket-level-access --no-public-access-prevention
 gcloud storage buckets update gs://granite-stir-x5u --versioning

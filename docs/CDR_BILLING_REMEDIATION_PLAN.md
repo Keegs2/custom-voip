@@ -1,5 +1,7 @@
 # CDR Billing Remediation — Maintenance Plan
 
+> **Status (2026-12-22):** delivered. The A/B leg split and unbillable ring time were built and deployed 2026-09-23 (migrations 48/49 in `docker/postgres/init/`, record `docs/runbooks/MAINTENANCE_2026-09-23.md`); the current reference is `docs/CDR_LEG_SPLIT_CONTRACT.md`. "NOT executed" below is the design-time status.
+
 **Status:** Designed, reviewed by three independent expert passes (FreeSWITCH CDR emission, schema/ingest/export, maintenance mechanics). NOT executed.
 **Trigger:** the CDR exporter was enabled 2026-09-15 and Equinox integration is in progress.
 **Two objectives:** (A) make ring time and unanswered calls structurally unbillable; (B) split forwarded calls into separately-rateable inbound and outbound leg CDRs.

@@ -1,5 +1,7 @@
 # FreeSWITCH: luasocket never loads — the SBC TCP pre-check is off in production (and Redis probably is too)
 
+> **Status (2027-01-01):** open, nothing built. The checks in §6.1 have not been run. Paths, line numbers and `CLAUDE.md` section names below are as of `c7f21a2`; the 2026-12 docs pass has since moved that text to `docs/agents/TELEPHONY.md` and `docs/agents/GOTCHAS.md`, which already state this gap.
+
 Found 2026-11-06 during the #168–#174 maintenance window. Status: **open, not fixed.**
 This doc describes the problem and the plan for closing it. It changes no code.
 
@@ -85,7 +87,7 @@ The probe has been dormant since it shipped. Switching it on is a **behaviour ch
 
 Kamailio listens on `tcp:SIGNALING_VIP:5060` and `tcp:SBC_INTERNAL_IP:5060` (`kamailio.cfg:217`, `:251`) [V]. The signaling ILB was built `L3_DEFAULT` / all ports, explicitly "UDP 5060 SIP + the TCP 5060 pre-check" (`SBC_ACTIVE_STANDBY_RUNBOOK.md:13`, `infra/OPENTOFU_PLAN.md:1811`) [V, design]. **No one has ever run a TCP connect from an FS to either target**, because the probe never did. That's check §6.1-3.
 
-## 6. Plan (for 2026-11-07)
+## 6. Plan (not scheduled)
 
 ### 6.1 Read-only checks first (owner runs them; one line per FS, 6 nodes)
 

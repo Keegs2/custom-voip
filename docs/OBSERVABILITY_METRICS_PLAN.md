@@ -1,5 +1,7 @@
 # Production Metrics Plane — Prometheus (VictoriaMetrics + vmagent)
 
+> **Status (2026-12-22):** delivered. The metrics plane is built (`docker/vmagent/`, `docker/vmalert/rules/`, the exporter services in all four `docker-compose.*.yml` role files); the current reference is `docs/agents/OBSERVABILITY.md`. The "NOT built" line below is the original design-time status.
+
 **Status:** Designed + reconciled, NOT built. Awaiting operator review before any repo change or deploy.
 **Authors:** telephony-systems-expert (SIP exporters) + python-backend-architect (collection/store/data path), reconciled here.
 **Decision (locked):** VictoriaMetrics (central, East) + per-zone vmagent scraping local exporters and remote-writing to it. qryn/ClickHouse stays as-is for HEP/logs — untouched.
@@ -424,9 +426,10 @@ Six plain Debian 12 VMs (`{east,west,central}-vz-gw-{a,b}`, `infra/vz-ipsec/`, i
 
 **Rules** (`docker/vmalert/rules/vz_ipsec.yml`, group `vz_ipsec`, 30 s; all page through the vmalert pager → `revup-alert`, keyed `alertname|zone`): `VzIpsecGatewayDown` (warning, 2 m: healthy==0 and not drained, or unscrapable), `VzIpsecZoneDown` (**critical**, 1 m: no gateway in the zone healthy with a fresh heartbeat), `VzIpsecDrained` (info, 30 m), `VzIpsecReplayDrops` / `VzIpsecOutNoStates` (warning, `increase(...[5m]) > 0`), `VzIpsecUdpEncap` (warning: NAT-T engaged, §3.4 MTU margin gone), `VzIpsecHeartbeatStale` (warning, healthd sample > 90 s old). The down/dark rules fire only for a gateway/zone that has reported `vz_ipsec_healthy == 1` at least once in 30 d — pre-turn-up gateways are legitimately unhealthy (`route_ok` fails on empty `VZ_PREFIXES`) and must not page. VM death is additionally paged by `infra/monitoring` `vm_down` (the six names are in `var.instances`); disk/memory policies need the Ops Agent on the gateways (`scripts/monitoring/install_ops_agent.sh`, not part of `infra/vz-ipsec/install.sh`).
 
-**Deploy / confirm** (media VMs — all six, single lines; vmagent reloads on HUP, FreeSWITCH untouched):
+**Deploy / confirm** (media VMs — all six, single lines; FreeSWITCH untouched).
+**Corrected 2026-12-22:** a HUP is not enough. `scrape-media.yml` is a single-file bind mount; `git pull` replaces the file with a new inode and the container keeps the old one, so vmagent re-reads the old copy. Recreate vmagent only (`--no-deps` keeps FreeSWITCH out of it):
 ```
-cd /opt/revup && sudo git pull && sudo docker kill -s HUP voip-vmagent
+cd /opt/revup && sudo git pull && sudo docker compose -f docker-compose.media.yml up -d --no-deps --force-recreate vmagent
 curl -s http://127.0.0.1:8429/targets | grep -c vz_gateway        # expect 2 (this zone's pair)
 curl -s http://<gateway NIC>:9100/metrics | grep vz_ipsec        # 10 series incl. vz_ipsec_healthy{zone="…",gw="a"}
 ```

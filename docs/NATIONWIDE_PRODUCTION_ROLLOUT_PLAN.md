@@ -1,5 +1,7 @@
 # RCF Nationwide Production Rollout Plan
 
+> **Status (2026-12-22):** partly delivered. Phases 0–3 (three zones live, 2026-07-23) and Phase 6 (FS-2 media HA, 2026-08-31) are done, as is the SBC active/standby pair (2026-08-27); Phase 4 DR drills are unlogged, Phase 5 (OpenTofu import) and the Phase 7 gate are open. The current reference is `docs/agents/GCP.md` and `PRODUCTION_ARCHITECTURE.md`; the status line and §0 below are dated 2026-07-23.
+
 **Status:** IN EXECUTION — updated **2026-07-23**. **3‑datacenter deployment COMPLETE + validated** (Phases 0–3 done). Remaining = HA/DR hardening (Phase 6 media HA, Phase 4 DR testing, Phase 7 gate) + IaC import (Phase 5). See §0.
 **Goal:** Take RCF-V1 from a single live zone (East) to a 3-datacenter nationwide GCP deployment with complete HA/DR (hot/cold + backups), pass full testing, and declare readiness for the first beta customer.
 **Branch:** `RCF-V1` (production). The `unified` MVP is on hold (see `project_unified_branch_strategy` memory).

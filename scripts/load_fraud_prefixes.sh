@@ -1,4 +1,13 @@
 #!/bin/bash
+# ==========================================================================
+# OBSOLETE (marked 2026-12-22) - DO NOT RUN expecting an effect on RCF.
+# Why: it loads hrp:* high-risk-prefix keys into Redis. The Redis fraud-prefix
+# check was deleted from the RCF call path (inbound_router.lua routes from
+# PostgreSQL only); only the trunk/API Lua still loads the Redis client, and it
+# fails open. Nothing in the repo calls this script.
+# Use instead: nothing. Re-adding the check needs a synchronous Redis client
+# first (docker/freeswitch/scripts/CLAUDE.md).
+# ==========================================================================
 # Load high-risk prefixes into Redis for fast lookups
 # Run after starting Redis
 set -e

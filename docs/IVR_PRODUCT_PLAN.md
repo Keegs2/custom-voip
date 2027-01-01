@@ -1,5 +1,7 @@
 # Visual IVR — Product Build Plan (plan of record, 2026-10-25)
 
+> **Status (2026-12-22):** delivered. Visual IVR was built 2026-10-25 (migrations 59/60/61, `docker/api/src/services/ivr/`, `docker/freeswitch/scripts/lib/ivr_engine.lua`); the current reference is `docs/IVR_INTERFACES.md` and `docs/agents/PRODUCTS.md`. Open: pricing (IVR CDRs rate at $0) and the per-zone `IVR_ENABLED` state, which the repo cannot show. "The build is in progress" below is the build-time status.
+
 **Status:** APPROVED by the owner on 2026-10-25. The build is in progress. Claude pushes the PRs; the owner reviews, merges and runs P5 live testing. The interface contract is in `docs/IVR_INTERFACES.md`.
 **Pre-check done:** prod `ivr_flows` has 0 rows, so the legacy importer is cut.
 **Scope:** the visual IVR product (CRAG API + FreeSWITCH + portal + TED), plus voicemail outage resilience (D11).

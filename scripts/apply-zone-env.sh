@@ -1,4 +1,16 @@
 #!/usr/bin/env bash
+# ==========================================================================
+# OBSOLETE (marked 2026-12-22) - DO NOT RUN on any production VM.
+# Why: it overwrites /opt/revup/.env with 2026-07 West bring-up values that are
+# wrong today: SBC_PROXY_IP / SBC_PROXY_IP_FAILOVER as the two SBCs' direct IPs
+# (now the signaling VIP 10.138.0.250 + SBC-1 direct), DB_HOST as the East
+# primary (West reads west-db 10.138.0.2), and it sets none of
+# SBC_SIGNALING_VIP, SBC_PEER_INTERNAL_IP, FREESWITCH_IP_2, FS_ZONE, FS_NODE_ID.
+# Its redeploy hint also drops the STIR key overlay (Gotcha 15).
+# Use instead: docs/agents/ENVIRONMENT.md for the variables and
+# docs/agents/GCP.md for the per-zone values; the owner edits .env by hand.
+# Kept as a record of the West bring-up (infra/WEST_ZONE_BUILDOUT.md).
+# ==========================================================================
 # Apply per-zone, per-role .env values (non-secret infra) to /opt/revup/.env.
 #
 # Workflow: this lives in the repo, you `git pull` it onto the VM and run it.

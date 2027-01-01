@@ -1,6 +1,6 @@
 # Plan: Encrypted-at-Rest Voicemail for Granite CRAG
 
-> **SUPERSEDED 2026-10-20** by `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md` (per-customer Cloud KMS *software* keys, no HSM/FIPS in v1, port of the `unified` branch). Kept for history.
+> **Status (2026-12-22):** superseded. Replaced 2026-10-20 by `docs/ENCRYPTED_VOICEMAIL_BUILD_PLAN.md` (per-customer Cloud KMS software keys, no HSM in v1), which was built 2026-10-23; the current reference is `docs/ENCRYPTED_VOICEMAIL_INTERFACES.md`.
 
 ## Context
 

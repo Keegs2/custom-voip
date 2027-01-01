@@ -2,11 +2,28 @@
 # =============================================================================
 # Replication-slot WAL watchdog — pages before a dead standby fills the disk.
 # =============================================================================
-# THE TRAP (audit finding): the sandbox standby streams from prod via the
-# `sandbox_replica` physical slot (infra/replica/). A physical slot makes the
-# primary RETAIN WAL until the standby consumes it. If the standby is down or
-# unreachable, prod retains WAL forever and silently fills the services VM
-# disk — taking down PostgreSQL and with it 100% of new-call DID lookups.
+# THE TRAP (audit finding): every standby streams from the primary through a
+# physical replication slot. Today's slots (checked 2026-12-22 against
+# docker/postgres/CLAUDE.md): east_standby (east-db-standby, HA failover
+# target), west_standby (west-db) and central_standby (central-db). The
+# `sandbox_replica` slot this script was first written for (infra/replica/) is
+# ABSENT from the primary. A physical slot makes the primary RETAIN WAL until
+# the standby consumes it. If the standby is down or unreachable, prod retains
+# WAL forever and silently fills the services VM disk — taking down PostgreSQL
+# and with it East's new-call DID lookups and every write (CDRs, provisioning).
+#
+# DROPPING A SLOT IS NOT A CHEAP FIX. The page text further down still says
+# "Check the sandbox standby, or drop the slot" (wording from the sandbox era;
+# it is program output, left unchanged here). With today's slots, dropping one
+# (or letting it hit the 16 GB cap) means that standby can no longer catch up
+# and must be RE-CLONED with pg_basebackup:
+#   - west_standby / central_standby: that zone's SBCs and FreeSWITCH read DID
+#     lookups from a replica that stops receiving changes (stale routing) until
+#     the re-clone finishes.
+#   - east_standby: no HA failover target for the primary until it is re-cloned.
+# First find out why the standby is behind (VM down, network, replica disk).
+# Drop a slot only as the last step before the primary's disk fills, and only
+# on the owner's decision. Runbook: docs/runbooks/DB_FAILOVER_RUNBOOK.md.
 #
 # Two defenses, both delivered by this repo:
 #   1. max_slot_wal_keep_size='16GB' (set by setup_pgbackrest.sh) — hard cap:

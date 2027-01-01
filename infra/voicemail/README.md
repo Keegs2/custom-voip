@@ -38,7 +38,7 @@ let one API bug or a compromised API host destroy the key that protects
 
 See the runbook §1–§3 for the pre-checks and expected output.
 
-1. `cd /Users/KeGrabhorn/custom-voip/infra/voicemail && tofu init`
+1. From the repo root: `cd infra/voicemail && tofu init`
 2. Optional: `cp terraform.tfvars.example terraform.tfvars`. Only option B or non-default names need it.
 3. `tofu plan -out=/tmp/voicemail.tfplan`: expect **20 to add** (option A default) or 17 (option B), with **0 to change and 0 to destroy**.
 4. `tofu apply /tmp/voicemail.tfplan`
