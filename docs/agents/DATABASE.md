@@ -18,7 +18,7 @@ Detail for each migration file, the roles and the replication procedures is in `
 
 | Path | What it is |
 |---|---|
-| `docker/postgres/init/NN_*.sql` | Schema and migrations `01`..`65` |
+| `docker/postgres/init/NN_*.sql` | Schema and migrations `01`..`66` |
 | `docker/postgres/CLAUDE.md` | What each migration does, apply procedures, roles, replication |
 | `scripts/db/check_migrations.sql` | Read-only report of which migrations a database has |
 | `docker/api/src/db/database.py` | The API's asyncpg pool |
@@ -99,11 +99,11 @@ The API pool is 3–25 connections per worker with a 30 s command timeout (`dock
 
 The full process, the per-file reference and the recorded apply procedures are in `docker/postgres/CLAUDE.md`. The essentials:
 
-1. Files live in `docker/postgres/init/`, numbered. The next number after `65` is free.
+1. Files live in `docker/postgres/init/`, numbered. The next number after `66` is free.
 2. They run automatically **only on a first `initdb`** of an empty data directory. On any existing database, including production, each file is applied by hand.
 3. The owner applies it on the East primary. It reaches every replica by replication.
 4. Every file must be safe to run twice. The one exception is `43` (a one-shot data backfill): never re-run it.
-5. Before a deploy the owner runs `scripts/db/check_migrations.sql`. It reports `22`, `23` and `37`..`65`; it has no check for `24`..`36`.
+5. Before a deploy the owner runs `scripts/db/check_migrations.sql`. It reports `22`, `23` and `37`..`66`; it has no check for `24`..`36`.
 6. Each migration states its order relative to the API build and the media `git pull`. Most must be applied **before** the code that names the new column.
 7. Each migration ships with a test that applies the real file twice on a scratch database.
 

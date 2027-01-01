@@ -24,7 +24,7 @@ How a merged change reaches the production VMs, what each kind of change interru
 | `docker-compose.x5u.yml` | STIR certificate endpoint (Caddy) on `services`. Separate file, same compose project. |
 | `docker-compose.db.yml` | `west-db`, `central-db`: metrics sidecars only. PostgreSQL runs on the host. |
 | `docker-compose.yml` | Local development only. Never run it on a production VM. |
-| `scripts/db/check_migrations.sql` | Read-only report of which migrations (22..65) are applied. |
+| `scripts/db/check_migrations.sql` | Read-only report of which migrations (22..66) are applied. |
 | `docs/runbooks/MAINTENANCE_2026-11-03.md` | The most recent full-fleet window. Use it as the template for a new runbook. |
 
 **Commands**

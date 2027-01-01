@@ -323,6 +323,10 @@ Login does not reveal which accounts exist:
 
 - `account_type`: `rcf`, `trunk`, `hybrid` (RCF + SIP Trunking), `ucaas`. `api` → 422 while API Calling is retired.
 - `traffic_grade`: `enterprise` (all carriers by zone priority) or `premium` (Tier 1 carriers first). Staff only; never returned to tenants.
+- **Account numbers** (migration 66): `macnum`, `parent_macnum`, `salesforce_account_id`, `connectwise_account_number`, `connectwise_company_id`. Each is a string or null. Staff only; never returned to tenants.
+  - The staff list, `GET /{id}`, `POST` and `PUT` always return all five keys, null when empty. TED reads a missing key as "not supported".
+  - MACNUMs: 1 to 8 digits, stored padded to 8, not all zeros. Salesforce ID: exactly 18 letters or digits, case kept. ConnectWise fields: at most 64 characters. Outer spaces are trimmed. Anything else, a JSON number included, is a 422.
+  - `PUT`: not sent = unchanged; `null` or `""` = cleared. Every other field still ignores `null`.
 - A tenant's customer record is the allowlist `{id, name, account_type, status, ucaas_enabled, created_at}`.
 - `/me` `counts` = `{rcf, api_dids, trunks, numbers: {total, by_product}}`.
   - `numbers` covers every product the account owns, read from `number_routing`. Zero-count products are omitted.
@@ -822,6 +826,7 @@ Implementation (wire format, aliasing, job lifecycle, repair loop, eval): `docke
 
 ## History
 
+- 2027-01: customer account numbers (migration 66).
 - 2026-12: guide restructured. Ingest internals, call-quality logic and Flow assistant internals moved to `docker/api/src/CLAUDE.md`. Endpoint tables reconciled against `docker/api/src/routers/`.
 - 2026-11: `GET /v1/metrics/calls-active`; Homer number index (2026-11-03); admin redesign endpoints (`/numbers/subscribers`, `/numbers/drift`, trunk deletes; migrations 63 to 65).
 - 2026-10-25: Visual IVR, Flow assistant, voicemail East-outage path (`deposit-sealed`).

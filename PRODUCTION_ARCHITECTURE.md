@@ -1012,7 +1012,7 @@ drop-in `90-revup-32gb`: `shared_buffers=8GB`, `effective_cache_size=20GB`,
 `docs/SERVICES_VM_32GB_TUNING.md`; applier
 `scripts/services-tuning/apply_pg_32gb.sh`, inspector `show_pg_tuning.sh`).
 
-### 8.3 Migrations index (`docker/postgres/init/`, 01→57; files exist up to 65)
+### 8.3 Migrations index (`docker/postgres/init/`, 01→57; files exist up to 66)
 
 Init scripts run only on first initdb; on prod they're applied on the primary
 (`sudo -u postgres psql -d voip -f ...`) and replicate everywhere.
@@ -1073,11 +1073,11 @@ Init scripts run only on first initdb; on prod they're applied on the primary
 | 56 | 56_voicemail_transcription.sql | Voicemail transcription (per-mailbox opt-in, sealed transcripts) |
 | 57 | 57_trunk_dids_trunk_index.sql | `idx_trunk_dids_trunk` — the `number_routing` trunk arm's customer path |
 
-Migrations 58–65 (voicemail outage resilience, IVR, IVR assist, Verizon
-trunks, admin redesign, Tier 1, premium fallback) are not in the table above;
+Migrations 58–66 (voicemail outage resilience, IVR, IVR assist, Verizon
+trunks, admin redesign, Tier 1, premium fallback, customer account numbers) are not in the table above;
 see `docs/agents/DATABASE.md`.
 
-Check state on the primary with `scripts/db/check_migrations.sql` (22..65).
+Check state on the primary with `scripts/db/check_migrations.sql` (22..66).
 Since 45, replaying 40/44/45/52 fails on the `carrier_trunk_health` view, and
 replaying 53 silently drops 62's Verizon arms, so re-apply 53 and then 62 last. Replaying 50 reverts 55, so re-apply 55 after it.
 

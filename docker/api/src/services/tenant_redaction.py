@@ -54,6 +54,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Mapping, Optional
 
 from services import stir_outcome as stir_oc
+from services.customer_account_numbers import ACCOUNT_NUMBER_FIELDS
 
 _MS_PER_MIN = 60_000
 _HALF_MIN_MS = 30_000
@@ -331,13 +332,14 @@ STAFF_ROLES: frozenset[str] = frozenset({"admin", "support"})
 #: internal routing grade (owner decision 2026-09); `daily_limit` /
 #: `cpm_limit` are fraud/velocity guard thresholds (operations settings, not
 #: the customer's); `fraud_score` and the financial columns are already
-#: withheld by the tenant SELECTs. Enforcement for customer RECORDS is the
+#: withheld by the tenant SELECTs; the account numbers (migration 66: MACNUMs,
+#: Salesforce and ConnectWise ids) are Granite's own references. Enforcement for customer RECORDS is the
 #: allowlist below; this denylist is what the tests assert (and what
 #: `redact_customer_fields` strips from customer-JOINED rows such as
 #: GET /v1/rcf/{did}).
 FORBIDDEN_TENANT_CUSTOMER_KEYS: frozenset[str] = frozenset({
     "traffic_grade", "fraud_score", "fraud_flags", "balance", "credit_limit",
-    "daily_limit", "cpm_limit",
+    "daily_limit", "cpm_limit", *ACCOUNT_NUMBER_FIELDS,
 })
 
 #: The ONLY keys of a customer RECORD a tenant may receive (allowlist):

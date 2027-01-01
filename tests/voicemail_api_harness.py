@@ -1,7 +1,7 @@
 """Shared harness for the voicemail API test modules.
 
 An ephemeral PostgreSQL 16 built from the REAL init scripts (voicemail_db:
-02/03/09/17/20/22/24/31/34 + every voicemail migration: 54, 56), the API
+02/03/09/17/20/22/24/31/34 + every voicemail migration: 54, 56, + 66), the API
 pool connected as the runtime ``api`` role, and an httpx client over the
 REAL routers (voicemail at ``/v1/voicemail`` + ``/voicemail``, number
 inventory, customers) behind the REAL ``JWTAuthMiddleware`` — the same shape
@@ -39,6 +39,7 @@ if str(API_SRC) not in sys.path:
     sys.path.insert(0, str(API_SRC))
 
 from voicemail_db import (  # noqa: E402
+    INIT,
     EphemeralPG,
     apply_prerequisites,
     apply_voicemail_schema,
@@ -160,6 +161,8 @@ class Harness:
         try:
             await apply_prerequisites(conn)
             await apply_voicemail_schema(conn)
+            # routers/customers.py selects these columns
+            await conn.execute((INIT / "66_customer_account_numbers.sql").read_text())
             await conn.execute(
                 """
                 INSERT INTO customers (id, name, account_type, status) VALUES

@@ -128,6 +128,7 @@ docker/api/src/
   services/
     tenant_redaction.py   Customer-visible shapes
     customer_numbers.py   "A customer's numbers" over number_routing
+    customer_account_numbers.py  Account-number fields and input rules (migration 66)
     reporting.py          Reporting pure logic
     cdr_activity.py       /cdrs/activity windows, query, shaping
     call_quality.py       G.107 E-model, grades, per-leg rating rule
@@ -349,8 +350,8 @@ Owner rule: a tenant must never receive rates, costs, carrier cost, margin, rati
 
 - `TENANT_CUSTOMER_FIELDS` = `id, name, account_type, status, ucaas_enabled, created_at`. It is the only set a tenant gets.
 - `GET /v1/customers` tenant rows: `redact_customer_row`.
-- `GET /v1/customers/me`: `redact_my_customer` = the record allowlist plus `counts` limited to `TENANT_CUSTOMER_COUNT_KEYS` (`rcf, api_dids, trunks, numbers`), with `api_dids` forced to 0. The tenant SELECT does not even read `traffic_grade`, `daily_limit`, `cpm_limit`.
-- `FORBIDDEN_TENANT_CUSTOMER_KEYS` (`traffic_grade`, `daily_limit`, `cpm_limit`, `fraud_*`, `balance`, `credit_limit`) is the test denylist. `redact_customer_fields` strips them from customer-joined rows such as `GET /v1/rcf/{did}`.
+- `GET /v1/customers/me`: `redact_my_customer` = the record allowlist plus `counts` limited to `TENANT_CUSTOMER_COUNT_KEYS` (`rcf, api_dids, trunks, numbers`), with `api_dids` forced to 0. The tenant SELECT does not even read `traffic_grade`, `daily_limit`, `cpm_limit` or the account numbers.
+- `FORBIDDEN_TENANT_CUSTOMER_KEYS` (`traffic_grade`, `daily_limit`, `cpm_limit`, `fraud_*`, `balance`, `credit_limit`, and the five account numbers of migration 66) is the test denylist. `redact_customer_fields` strips them from customer-joined rows such as `GET /v1/rcf/{did}`.
 - `ucaas_enabled` stays: it is the customer's own add-on flag and My Account reads it.
 - Staff, including an admin using "View as Customer", keep the full shape.
 
@@ -546,6 +547,10 @@ Endpoint lists and per-route auth are in `docker/api/CLAUDE.md`. This section ho
 - `compute_billing_estimate` (`/me/billing`, `/{id}/billing`): an RCF line by provisioned `rcf_numbers`, a SIP Trunking line for trunk and hybrid, an API Calling line only when the flag is on.
 - Voicemail has no estimate line (owner decision O1). The commented-out block shows the shape if it is ever priced.
 - `traffic_grade` accepts `enterprise` or `premium` (`TRAFFIC_GRADES`). The validator maps legacy values.
+- **Account numbers** (migration 66): field names and input rules are in `services/customer_account_numbers.py`, shared by create and update through the `AccountNumbers` model. Never log them.
+  - `PUT` uses the fields actually sent for these five only, so `null` clears. Every other field keeps `exclude_none`.
+  - The validator raises `RequestValidationError` itself, so the 422 never repeats the refused value.
+  - Write to `customers` through `_write_customer`: PostgreSQL's constraint error carries the whole row, and that must not reach the log.
 - Delete is one transaction over `rcf_numbers`, `api_dids`, `trunk_dids`, `trunk_auth_ips`, `sip_trunks`, `api_credentials`.
 - Delete refuses with 409, never a foreign-key 500, when the customer has a live mailbox or an active voicemail key, or an erased key tombstone (migration 54 `ON DELETE RESTRICT`). The guard checks `voicemail_schema_present`, so it works before 54.
 - Balance: `available = balance + credit_limit`.
@@ -1153,6 +1158,7 @@ A raw TCP Event Socket client with no third-party library. Each command opens a 
 
 ## History
 
+- 2027-01: customer account numbers (migration 66, `services/customer_account_numbers.py`).
 - 2026-12: guide restructured. Endpoint lists moved to `docker/api/CLAUDE.md`; ingest internals, call quality and Flow assistant internals moved here. Directory map completed (`utils/`, the Homer helpers, `carrier_status.py`, `live_trunk_stats.py`, `stir.py`, `billing.py`, `freeswitch.py`). Middleware order corrected.
 - 2026-11: `metrics.py`; Homer number index; admin redesign (`/numbers/subscribers`, `/numbers/drift`, trunk deletes); `_apply_premium_fallback` (migration 65).
 - 2026-10-25: `ivr.py`, `ivr_assist.py`, sealed voicemail deposit.

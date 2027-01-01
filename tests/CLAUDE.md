@@ -89,7 +89,7 @@ There is no `pytest.ini`, `pyproject.toml` or `tests/__init__.py`. Modules put `
 | CDR export | `cdr_export` |
 | Tenant safety and auth | `tenant_redaction`, `tenant_write_guards`, `support_role_authz`, `user_status`, `access_log_redaction` |
 | Numbers, trunks, carriers | `customer_numbers`, `did_intake`, `number_drift`, `number_request_staff`, `trunks_delete`, `carrier_trunks`, `kamailio_trunk_auth_strip`, `classify_destination` |
-| Admin, reporting, billing | `admin_redesign_63`, `reports`, `ledger`, `metrics_calls_active` |
+| Admin, reporting, billing | `admin_redesign_63`, `customer_account_numbers`, `reports`, `ledger`, `metrics_calls_active` |
 | API Calling (retired) | `api_calling_retired`, `api_calls` |
 | Homer / SIP capture | `homer_pipeline`, `homer_number_search`, `homer_index_search`, `homer_leg_correlation`, `homer_pcap_export`, `homer_west_teardown` |
 | Voicemail | `voicemail_api`, `voicemail_auth`, `voicemail_billing`, `voicemail_crypto`, `voicemail_deposit`, `voicemail_retention`, `voicemail_migration54`, `voicemail_migration56` |
@@ -122,7 +122,7 @@ Tests that need TimescaleDB behaviour (compressed chunks) use a stand-in. See th
 |---|---|---|
 | `voicemail_db.apply_prerequisites(conn)` | Roles + base tables | `02`, `03`, `09`, `17`, `20`, `22`, `24`, `31`, `34`, `39` |
 | `voicemail_db.apply_voicemail_schema(conn)` | Voicemail tables | `54`, `56` |
-| `voicemail_api_harness.Harness(port)` | PostgreSQL, the API pool as the runtime `api` role, the app with real routers and `JWTAuthMiddleware`, an `httpx.AsyncClient`, tokens, customers `101` / `102` / `103` | Both of the above |
+| `voicemail_api_harness.Harness(port)` | PostgreSQL, the API pool as the runtime `api` role, the app with real routers and `JWTAuthMiddleware`, an `httpx.AsyncClient`, tokens, customers `101` / `102` / `103` | Both of the above, plus `66` |
 | `admin_redesign_harness.AdminHarness(port)` | Everything in `Harness`, plus `cdrs` and the customers, trunks, numbers and carrier-trunks routers | Adds `05`'s `CREATE TABLE cdrs`, `CDR_COLUMN_MIGRATIONS`, `25`, `26`, `40`, `41`, `42`, `44`, `59`, `60`, then the module's `EXTRA_MIGRATIONS` applied **twice** |
 | `cdr_schema.apply_cdr_column_migrations(conn)` | The `cdrs` column migrations on any scratch `cdrs` table, applied twice by default | `23`, `47`, `48`, `50`, `51`, `55`, `60`, `65` |
 

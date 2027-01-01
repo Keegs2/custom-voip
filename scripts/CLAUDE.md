@@ -17,7 +17,7 @@ Shell, SQL and Python that run outside the containers: on a VM host (installed a
 
 | Path | What it is for |
 |---|---|
-| `scripts/db/check_migrations.sql` | Read-only report of migrations 22..65. Run before every deploy. |
+| `scripts/db/check_migrations.sql` | Read-only report of migrations 22..66. Run before every deploy. |
 | `scripts/backup/install_backup_timers.sh` | Installs every backup and guard timer on the services VM. |
 | `scripts/backup/systemd/revup-alert@.service` | The shared "unit failed → page" relay. All three installers copy it. |
 | `scripts/fs-watchdog/fs_watchdog.sh` | Pages when the FreeSWITCH container or its ESL dies. |
@@ -103,7 +103,7 @@ Columns:
 
 | Path | What it does | Runs on | Effect | Status |
 |---|---|---|---|---|
-| `scripts/db/check_migrations.sql` | One row per migration 22..65: `applied` or `*** MISSING ***`. | PG primary | read-only | used (Gotcha 16) |
+| `scripts/db/check_migrations.sql` | One row per migration 22..66: `applied` or `*** MISSING ***`. | PG primary | read-only | used (Gotcha 16) |
 | `scripts/db/explain_cdr_activity_90d.sql` | `EXPLAIN ANALYZE` of the 90-day RCF activity query. It executes the SELECT. | PG primary | read-only, adds query load | one-off (`docs/runbooks/PR_COMPLETION_RUNBOOK_2026-10.md`) |
 | `scripts/db/repro_cq_refresh_compressed.sh` | Reproduces the 2026-10-23 WAL storm in a throwaway TimescaleDB container and proves migration 55. | local Docker only | writes only inside its own container, which it removes | used as a manual test (not CI) |
 

@@ -64,8 +64,9 @@ The second way to stop signing is Gotcha 15: recreating Kamailio without its key
 ## Gotcha 16 in detail: migrations
 
 - Files are in `docker/postgres/init/`. Init scripts only run on the first `initdb`; everything after is applied on the East primary by the owner and replicates to all zones.
-- `scripts/db/check_migrations.sql` reports migrations 22, 23 and 37 to 65. It has no check for 24 to 36.
+- `scripts/db/check_migrations.sql` reports migrations 22, 23 and 37 to 66. It has no check for 24 to 36.
 - 63, 64 and 65 touch no view and can be re-run in any order after 62. Apply them 63, 64, 65 at low traffic. They use short `lock_timeout`s: re-run on a timeout.
+- 66 (customer account numbers) must be applied before the API build that selects its columns. It touches no view and can be re-run at any time; same short `lock_timeout`.
 - Never re-run 43. It is a one-shot data backfill.
 - 40, 44, 45, 52, 53 and 62 each replace the `carrier_trunk_health` view. Since 45, every older file's view statement fails with "cannot drop columns from view" and the newer view stays. The trap is 53: its view has exactly 62's columns, so re-applying 53 succeeds and silently drops 62's Verizon arms. After re-applying any of 40 to 53, re-apply 53 and then 62 last. `check_migrations` reports `62_verizon_trunks` as missing until 62 is re-run.
 - Re-applying 50 reverts `cdr_refresh_call_quality()` to the body that caused the 2026-10-23 disk-full outage. Re-apply 55 after it. `check_migrations` flags this.

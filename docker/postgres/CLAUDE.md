@@ -19,7 +19,7 @@ The short cross-component rules (who reads and writes where, PgBouncer rules for
 
 | Path | What it is |
 |---|---|
-| `docker/postgres/init/NN_*.sql` | Schema and migrations, `01`..`65`, run in filename order on a fresh data directory |
+| `docker/postgres/init/NN_*.sql` | Schema and migrations, `01`..`66`, run in filename order on a fresh data directory |
 | `docker/postgres/backfill/*.psql` | Data backfills for migrations 50, 51 and 55. Outside `init/` on purpose: initdb never runs them |
 | `docker/postgres/migrations/2026-06-10_rates_prefix_index.sql` | One older hand-applied index migration from before the `init/` numbering was used for migrations |
 | `scripts/db/check_migrations.sql` | Read-only report: which hand-applied migrations are present on a database |
@@ -94,10 +94,10 @@ Local dev differences, from the files:
 
 ## Migration process
 
-1. **Number the file.** Next free number in `docker/postgres/init/`, name `NN_what_it_does.sql`. The last one is `65`.
+1. **Number the file.** Next free number in `docker/postgres/init/`, name `NN_what_it_does.sql`. The last one is `66`.
 2. **Write it idempotent.** `IF NOT EXISTS`, `CREATE OR REPLACE`, `ON CONFLICT DO NOTHING`, guarded `DO` blocks. A second run must be a no-op.
 3. **Guard role grants.** Wrap `GRANT ... TO api` / `grafana_ro` in a `pg_roles` check. An unguarded grant aborts the file on a cluster without that role (the test databases).
-4. **Bound the lock wait** when the file locks a call-path object (`customers`, `number_routing`, `cdrs`): `SET LOCAL lock_timeout`. Files 54–61 use `5s`, 63/64 use `1s`, 65 uses `3s`. On timeout the owner re-runs it.
+4. **Bound the lock wait** when the file locks a call-path object (`customers`, `number_routing`, `cdrs`): `SET LOCAL lock_timeout`. Files 54–61 use `5s`, 63/64/66 use `1s`, 65 uses `3s`. On timeout the owner re-runs it.
 5. **Put the production command in the header**, as one line, with the `hostname` guard.
 6. **Add it to `scripts/db/check_migrations.sql`** with a check that is true only when the file's last object exists.
 7. **Add a test** that applies the real file twice on a scratch database. If it changes `cdrs`, add it to `CDR_COLUMN_MIGRATIONS` in `tests/cdr_schema.py`.
@@ -105,7 +105,7 @@ Local dev differences, from the files:
 
 What `scripts/db/check_migrations.sql` covers:
 
-- It reports `22`, `23` and `37`..`65`. It has **no check for `24`..`36`** (`scripts/db/check_migrations.sql:6-37`).
+- It reports `22`, `23` and `37`..`66`. It has **no check for `24`..`36`** (`scripts/db/check_migrations.sql`).
 - It is read-only and safe to run at any time.
 - `43` shows `applied` only when its marker row exists in `data_migrations`.
 - `55` shows `applied` only when the function body carries the sentinel `cq-refresh-v55`, so a replay of `50` shows as MISSING.
@@ -161,7 +161,7 @@ Where each row comes from: `carrier_trunk_health` and `cdr_refresh_call_quality(
 
 Files in `init/` run in filename order on first database creation. The number is the migration id used everywhere else.
 
-### Index of migrations 22 and 40 to 65
+### Index of migrations 22 and 40 to 66
 
 One row per file; each has a section below. Two tests read these rows (`tests/test_cdr_refresh_call_quality_55.py`, `tests/test_customer_numbers.py`), so a new migration adds its row here.
 
@@ -192,6 +192,7 @@ One row per file; each has a section below. Two tests read these rows (`tests/te
 | `63_admin_redesign.sql` | See its section below. |
 | `64_carrier_tier1.sql` | See its section below. |
 | `65_cdr_premium_fallback.sql` | See its section below. |
+| `66_customer_account_numbers.sql` | account numbers on the customer record |
 
 ### 01–23: base schema
 
@@ -529,6 +530,23 @@ The column contract these files build is summarised in `docs/agents/DATABASE.md`
 
 `63`, `64` and `65` touch no view and are re-runnable in any order after `62`. The recorded order is 63 → 64 → 65.
 
+### 66: customer account numbers
+
+#### `66_customer_account_numbers.sql`
+
+- Five nullable TEXT columns on `customers`. No default, no backfill, no index, not unique. TED finds, shows and edits customers by them.
+
+| Column | CHECK (`customers_<column>_check`; NULL passes) |
+|---|---|
+| `macnum`, `parent_macnum` | 8 digits, zero-padded, not `00000000` |
+| `salesforce_account_id` | exactly 18 ASCII letters or digits |
+| `connectwise_account_number`, `connectwise_company_id` | at most 64 characters, no format rule |
+
+- Staff only. Tenants never receive them (`docker/api/src/CLAUDE.md` → Tenant redaction).
+- **Order:** apply before the new API build, which selects the columns (without them the staff list and `GET /v1/customers/{id}` answer 500). The old API keeps working after it. Nothing on the media VMs or SBCs reads them.
+- One transaction, `lock_timeout 1s`. Apply at low traffic, as `63`. Touches no view; safe to re-run at any time.
+- Tests: `tests/test_customer_account_numbers.py`.
+
 ---
 
 ## Applying migrations — recorded procedures
@@ -768,3 +786,4 @@ What transaction pooling requires from callers (prepared statements, explicit ca
 - 2026-10-30: Verizon trunks (62) verified against 01..61 in a throwaway TimescaleDB container, applied twice.
 - 2026-11-03: admin redesign (63), tier-1 carriers (64), premium fallback breadcrumb (65) committed.
 - 2026-12-22: guide restructured; rows added for migrations 24–39 and 43–46, which the previous version did not list.
+- 2027-01: customer account numbers (66).
