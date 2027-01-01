@@ -314,6 +314,8 @@ ALTER TABLE api_dids ADD enabled BOOLEAN DEFAULT true, ADD voice_url VARCHAR(512
 ALTER TABLE sip_trunks ADD enabled BOOLEAN DEFAULT true;
 """
 _MIG_22 = REPO / "docker" / "postgres" / "init" / "22_number_routing.sql"
+#: routers/customers.py selects its columns for staff; tenants must not see them.
+_MIG_66 = REPO / "docker" / "postgres" / "init" / "66_customer_account_numbers.sql"
 
 
 class _EphemeralPG:
@@ -391,6 +393,7 @@ def redact_db():
             await apply_cdr_column_migrations(conn)
             await conn.execute(_NUMBER_ROUTING_SETUP)
             await conn.execute(_MIG_22.read_text())
+            await conn.execute(_MIG_66.read_text())
             await conn.execute("GRANT ALL ON ALL TABLES IN SCHEMA public TO api")
 
             async def seed(uuid, cid, start, dur_ms, answered, trunk=None, rated=False):
@@ -423,9 +426,10 @@ def redact_db():
                 )
 
             await conn.execute(
-                "INSERT INTO customers (id, name, account_type, traffic_grade, fraud_score) "
-                "VALUES ($1, 'Tenant A', 'trunk', 'premium', 9), "
-                "($2, 'Tenant B', 'rcf', 'economy', 3)", CID_A, CID_B)
+                "INSERT INTO customers (id, name, account_type, traffic_grade, fraud_score, "
+                "macnum, salesforce_account_id) "
+                "VALUES ($1, 'Tenant A', 'trunk', 'premium', 9, '01234567', '001TESTtest0000AAA'), "
+                "($2, 'Tenant B', 'rcf', 'economy', 3, NULL, NULL)", CID_A, CID_B)
             await conn.execute(
                 "INSERT INTO rcf_numbers (customer_id, did, forward_to) "
                 "VALUES ($1, $2, '+17745550000')", CID_A, RCF_DID_A)

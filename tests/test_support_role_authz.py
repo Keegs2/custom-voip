@@ -51,6 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cdr_schema import apply_cdr_column_migrations  # noqa: E402
 API_SRC = REPO / "docker" / "api" / "src"
 MIG_SUPPORT_ROLE = REPO / "docker" / "postgres" / "init" / "39_users_support_role.sql"
+MIG_ACCOUNT_NUMBERS = REPO / "docker" / "postgres" / "init" / "66_customer_account_numbers.sql"
 
 sys.path.insert(0, str(API_SRC))
 
@@ -336,6 +337,8 @@ def authz_db():
             # The REAL migration under test — applied twice (idempotent).
             await conn.execute(MIG_SUPPORT_ROLE.read_text())
             await conn.execute(MIG_SUPPORT_ROLE.read_text())
+            # routers/customers.py selects these columns
+            await conn.execute(MIG_ACCOUNT_NUMBERS.read_text())
             await apply_cdr_column_migrations(conn)
 
             # Two tenants with distinct financial rows.

@@ -1,6 +1,10 @@
 """Customer management endpoints."""
+import logging
 from decimal import Decimal
+
+import asyncpg
 from fastapi import APIRouter, HTTPException, Depends
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, field_validator
 from typing import Optional
 from config import API_CALLING_RETIRED_MESSAGE, api_calling_enabled
@@ -8,7 +12,14 @@ from db import database as db
 from auth.dependencies import get_current_user, get_support_read_filter, require_admin
 from services import customer_numbers as cn
 from services import tenant_redaction as tr
+from services.customer_account_numbers import (
+    ACCOUNT_NUMBER_COLUMNS_SQL,
+    ACCOUNT_NUMBER_FIELDS,
+    normalize_account_number,
+)
 from services.voicemail.mailboxes import voicemail_schema_present
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -231,7 +242,49 @@ def _traffic_grade(v):
     raise ValueError("traffic_grade must be 'enterprise' or 'premium'")
 
 
-class CustomerCreate(BaseModel):
+class AccountNumbers(BaseModel):
+    """The five optional account numbers (migration 66), shared by create and
+    update. Staff only; rules in services/customer_account_numbers.py."""
+    macnum: Optional[str] = None
+    parent_macnum: Optional[str] = None
+    salesforce_account_id: Optional[str] = None
+    connectwise_account_number: Optional[str] = None
+    connectwise_company_id: Optional[str] = None
+
+    @field_validator(*ACCOUNT_NUMBER_FIELDS, mode="before")
+    @classmethod
+    def validate_account_number(cls, v, info):
+        """422 with a plain message. Raised as RequestValidationError, not
+        ValueError: pydantic would add the refused value to the answer as
+        ``input``, and some values (an unpaired surrogate, NaN) then fail to
+        serialize, turning the 422 into a 500."""
+        try:
+            return normalize_account_number(info.field_name, v)
+        except ValueError as exc:
+            raise RequestValidationError([{
+                "type": "value_error",
+                "loc": ("body", info.field_name),
+                "msg": str(exc),
+            }]) from None
+
+
+async def _write_customer(query: str, *values):
+    """Run an INSERT / UPDATE on customers and return its row.
+
+    When the database refuses a row (a bad ``status``, say), PostgreSQL's
+    error carries the whole row, account numbers included, and uvicorn would
+    log it with the traceback. Still a 500, but only the constraint's name is
+    logged.
+    """
+    try:
+        return await db.fetch_one(query, *values)
+    except asyncpg.IntegrityConstraintViolationError as exc:
+        logger.error("customers write refused by the database: sqlstate=%s constraint=%s",
+                     exc.sqlstate, exc.constraint_name)
+        raise HTTPException(status_code=500, detail="Internal Server Error") from None
+
+
+class CustomerCreate(AccountNumbers):
     name: str
     account_type: str = "rcf"  # rcf, api, trunk, hybrid, ucaas
     credit_limit: float = 0
@@ -261,7 +314,7 @@ class CustomerCreate(BaseModel):
         return _traffic_grade(v)
 
 
-class CustomerUpdate(BaseModel):
+class CustomerUpdate(AccountNumbers):
     name: Optional[str] = None
     status: Optional[str] = None
     credit_limit: Optional[float] = None
@@ -289,23 +342,26 @@ async def list_customers(
 
     Admins see every row with the full column set. Support sees every row but
     SLIM (financial/ops columns — balance, credit_limit, fraud_score,
-    daily_limit, cpm_limit — are withheld). Tenant users see only their own
-    row, also slim and additionally WITHOUT `traffic_grade` (internal routing
-    grade), rebuilt from the tenant allowlist
+    daily_limit, cpm_limit — are withheld). Both always get the five account
+    numbers, null when empty (TED reads a missing key as "not supported").
+    Tenant users see only their own row, also slim and additionally WITHOUT
+    `traffic_grade` (internal routing grade) and the account numbers, rebuilt
+    from the tenant allowlist
     (`tenant_redaction.TENANT_CUSTOMER_FIELDS`). Same response shape otherwise
     (id + name for dropdowns).
     """
     if user.get("role") == "admin":
-        select_cols = """id, name, account_type, balance, credit_limit, status,
+        select_cols = f"""id, name, account_type, balance, credit_limit, status,
                traffic_grade, daily_limit, cpm_limit, fraud_score,
-               ucaas_enabled, created_at"""
+               ucaas_enabled, created_at, {ACCOUNT_NUMBER_COLUMNS_SQL}"""
     elif customer_filter is None:
         # Support (staff): slim, but keeps the internal routing grade.
-        select_cols = """id, name, account_type, status,
-               traffic_grade, ucaas_enabled, created_at"""
+        select_cols = f"""id, name, account_type, status,
+               traffic_grade, ucaas_enabled, created_at, {ACCOUNT_NUMBER_COLUMNS_SQL}"""
     else:
         # Tenant: the allowlist columns only (tenant_redaction
-        # .TENANT_CUSTOMER_FIELDS) — no traffic_grade (internal routing grade).
+        # .TENANT_CUSTOMER_FIELDS) — no traffic_grade (internal routing grade),
+        # no account numbers.
         select_cols = """id, name, account_type, status,
                ucaas_enabled, created_at"""
 
@@ -346,14 +402,17 @@ async def create_customer(customer: CustomerCreate, admin: dict = Depends(requir
     """Create a new customer. Admin-only: provisioning."""
     # UCaaS account type always has UCaaS enabled implicitly
     ucaas_flag = True if customer.account_type == "ucaas" else customer.ucaas_enabled
-    result = await db.fetch_one(
-        """
-        INSERT INTO customers (name, account_type, credit_limit, traffic_grade, daily_limit, cpm_limit, ucaas_enabled)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        RETURNING id, name, account_type, balance, status, traffic_grade, ucaas_enabled, created_at
+    result = await _write_customer(
+        f"""
+        INSERT INTO customers (name, account_type, credit_limit, traffic_grade, daily_limit, cpm_limit, ucaas_enabled,
+                               {ACCOUNT_NUMBER_COLUMNS_SQL})
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text, $9::text, $10::text, $11::text, $12::text)
+        RETURNING id, name, account_type, balance, status, traffic_grade, ucaas_enabled, created_at,
+                  {ACCOUNT_NUMBER_COLUMNS_SQL}
         """,
         customer.name, customer.account_type, customer.credit_limit,
-        customer.traffic_grade, customer.daily_limit, customer.cpm_limit, ucaas_flag
+        customer.traffic_grade, customer.daily_limit, customer.cpm_limit, ucaas_flag,
+        *(getattr(customer, field) for field in ACCOUNT_NUMBER_FIELDS),
     )
     return dict(result)
 
@@ -471,10 +530,10 @@ async def get_customer(customer_id: int, admin: dict = Depends(require_admin)):
     """Get customer by ID (admin only — full row incl. financials; customers
     read their own record via /me)."""
     result = await db.fetch_one(
-        """
+        f"""
         SELECT id, name, account_type, balance, credit_limit, status,
                traffic_grade, daily_limit, cpm_limit, fraud_score,
-               ucaas_enabled, created_at
+               ucaas_enabled, created_at, {ACCOUNT_NUMBER_COLUMNS_SQL}
         FROM customers WHERE id = $1
         """,
         customer_id
@@ -500,13 +559,20 @@ async def get_customer_billing(customer_id: int, admin: dict = Depends(require_a
 async def update_customer(
     customer_id: int, customer: CustomerUpdate, admin: dict = Depends(require_admin)
 ):
-    """Update customer settings. Admin-only: billing/limits-affecting."""
+    """Update customer settings. Admin-only: billing/limits-affecting.
+
+    An account number that is sent is written, null included (null or ""
+    clears it). Every other field ignores null.
+    """
     updates = []
     values = []
     idx = 1
 
-    for field, value in customer.model_dump(exclude_none=True).items():
-        updates.append(f"{field} = ${idx}")
+    changes = customer.model_dump(exclude_none=True)
+    changes.update(customer.model_dump(include=set(ACCOUNT_NUMBER_FIELDS), exclude_unset=True))
+    for field, value in changes.items():
+        cast = "::text" if field in ACCOUNT_NUMBER_FIELDS else ""
+        updates.append(f"{field} = ${idx}{cast}")
         values.append(value)
         idx += 1
 
@@ -517,10 +583,11 @@ async def update_customer(
     query = f"""
         UPDATE customers SET {', '.join(updates)}, updated_at = NOW()
         WHERE id = ${idx}
-        RETURNING id, name, account_type, status, traffic_grade, ucaas_enabled
+        RETURNING id, name, account_type, status, traffic_grade, ucaas_enabled,
+                  {ACCOUNT_NUMBER_COLUMNS_SQL}
     """
 
-    result = await db.fetch_one(query, *values)
+    result = await _write_customer(query, *values)
     if not result:
         raise HTTPException(status_code=404, detail="Customer not found")
     return dict(result)

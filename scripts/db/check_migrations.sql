@@ -1,4 +1,4 @@
--- Read-only: reports which hand-applied migrations (22..65) are present on this database.
+-- Read-only: reports which hand-applied migrations (22..66) are present on this database.
 -- Run on the East primary: sudo -u postgres psql -d voip -f /opt/revup/scripts/db/check_migrations.sql
 -- Init scripts only run on first initdb; every later migration is applied by hand, so check before assuming.
 -- 43 is a one-shot data backfill (jitter units) — if MISSING, read its header before running; never re-run it.
@@ -33,5 +33,6 @@ WITH c AS (SELECT table_name t, column_name col FROM information_schema.columns 
 ('62_verizon_trunks', CASE WHEN to_regclass('public.carrier_trunks') IS NULL THEN false ELSE (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM carrier_trunks WHERE carrier=''verizon''', false, true, '')))[1]::text::int > 0 END AND CASE WHEN to_regclass('public.carrier_trunk_health') IS NULL THEN false ELSE pg_get_viewdef(to_regclass('public.carrier_trunk_health')) LIKE '%verizon-unmapped-%' END),
 ('63_admin_redesign', CASE WHEN to_regclass('public.live_trunk_stats') IS NULL OR NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='api') THEN false ELSE has_table_privilege('api', 'public.live_trunk_stats', 'DELETE') END AND EXISTS(SELECT 1 FROM pg_constraint WHERE conname='customers_traffic_grade_check' AND pg_get_constraintdef(oid) LIKE '%enterprise%')),
 ('64_carrier_tier1', EXISTS(SELECT 1 FROM c WHERE t='carrier_trunks' AND col='tier1')),
-('65_cdr_premium_fallback', EXISTS(SELECT 1 FROM c WHERE t='cdrs' AND col='term_premium_fallback'))
+('65_cdr_premium_fallback', EXISTS(SELECT 1 FROM c WHERE t='cdrs' AND col='term_premium_fallback')),
+('66_customer_account_numbers', (SELECT count(*) FROM c WHERE t='customers' AND col IN ('macnum','parent_macnum','salesforce_account_id','connectwise_account_number','connectwise_company_id')) = 5 AND (SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.customers') AND conname IN ('customers_macnum_check','customers_parent_macnum_check','customers_salesforce_account_id_check','customers_connectwise_account_number_check','customers_connectwise_company_id_check')) = 5)
 ) SELECT m AS migration, CASE WHEN ok THEN 'applied' ELSE '*** MISSING ***' END AS status FROM chk;

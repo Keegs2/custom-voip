@@ -19,6 +19,13 @@ export interface Customer {
   fraud_score: number;
   created_at: string;
   ucaas_enabled: boolean | null;
+  /** Account numbers (migration 66) — staff-only; absent from tenant
+   *  responses. Edited in TED; no portal screen shows them. */
+  macnum?: string | null;
+  parent_macnum?: string | null;
+  salesforce_account_id?: string | null;
+  connectwise_account_number?: string | null;
+  connectwise_company_id?: string | null;
 }
 
 export interface CustomerCreate {
