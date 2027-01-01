@@ -62,6 +62,16 @@ Flag these to the owner in the PR, every time:
 - Anything that drops live calls when deployed.
 - Any new migration, new environment variable, or new GCP resource.
 
+## Working through TED OS
+
+This repository is a TED OS Project (`custom-voip`), so several agents may work on it at once. Skip this section if you are not in a TED OS session.
+
+- **Start:** read **Where things stand**. The owner's Standing rules there outrank this file on what needs the owner. Declare your work with `tedos intent "<what>" --path <paths>`.
+- **Checks run under a Lock**, because the whole Mac shares them: `tedos lock run heavy --wait -- <build or npm ci>` and `tedos lock run test-run --wait -- <pytest or Lua harness>`. The commands themselves are in `docs/agents/TESTING.md`.
+- **Portal dev server:** `tedos dev up ui` runs Vite for `docker/ui/app` on a port TED OS assigns (`.tedos/dev.json`). It proxies `/api/` to `$VITE_API_PROXY_TARGET`, default `http://localhost:8088`. Stop it with `tedos dev down ui`.
+- **Do not start the docker-compose `ui` service on the owner's Mac.** It binds 8080, which TED OS uses.
+- **Merged is not deployed.** There is no staging, and the Deployments session is off for this Project: do not use `tedos deploy request`. The owner deploys by hand (`docs/agents/DEPLOY.md`).
+
 ## What CI checks
 
 `.github/workflows/ci.yml` runs on every PR into `RCF-V1` and on every push to it. It only verifies; it has no secrets and cannot reach production.
